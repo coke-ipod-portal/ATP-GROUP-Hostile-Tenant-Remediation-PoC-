@@ -79,7 +79,7 @@
     "G-051": "PASSING"
   },
   "guards_summary": {
-    "PASSING": 53,
+    "PASSING": 59,
     "PLANNED": 2
   },
   "implementation": {
@@ -106,9 +106,9 @@
     "block_rules_sha256": "350256bb300e56180659656ed52c1ccea1fc847c10f1d3b139a5c589cd85f457",
     "check_count": 51,
     "check_split": {
-      "pass": 48,
+      "pass": 49,
       "fail": 0,
-      "not_run": 3
+      "not_run": 2
     },
     "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
     "merger_sha256": "ca030255f4ef721466b7e9ba9c67a14c2e094ae5d9fe3006540ad9da348f8d7c",
@@ -116,12 +116,12 @@
     "po_c_bytes": 165659,
     "po_c_file": "Invoke-AdversarialTenantIR.ps1",
     "po_c_lines": 3222,
-    "po_c_sha256": "aadb77d549b33e53e6f2a60632b7d754aab3e95e6819da912d034212efadfb59",
-    "research_sha256": "0c8f102277a30986161aa290754f0f229b88b6d26d5805b838b5978782614b1b",
+    "po_c_sha256": "d5f6793cd02d4be07a80a6a4c46f784980901cf67969a3187d8f1ba2726e4a0a",
+    "research_sha256": "a6c0959568ffdcb6f978ba0d8694b9912f99ed3ec61d81f61452f465cd21c56e",
     "runbook_sha256": "2db71978395b9c2b37ffc89cc6a1fbc240da3f2f198150c5cffc2a570957762d",
     "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae",
     "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-    "test_suite": "296 tests",
+    "test_suite": "323 tests",
     "test_suite_exit": 0,
     "validator_exit": 0,
     "validator_sha256": "50d436d433ae2ea0ee7cc8a6818f0a3ac401e661f176bcdefa33c5aaa209ee00"

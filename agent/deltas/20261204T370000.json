@@ -1,0 +1,124 @@
+{
+ "turn": "2026-12-04T00s170",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2",
+     "S7"
+    ],
+    "severity": "HIGH",
+    "pid": "PB-0081",
+    "src": [
+     "R-0031"
+    ],
+    "trigger": "A detection row names a set of registry keys, firmware variables, or files, and every published source appears to agree on the set.",
+    "wrong_assumption": "The published list is the complete list, so probing exactly those names is complete coverage.",
+    "root_cause": "Device Link is the clearest case and the general rule: Microsoft's removal guidance names four variables, community guidance names three that only partly overlap (sharing just one name), and field tooling uses five and was observed leaving DeviceLinkCreationTimeUtc behind - cleared only by a separate call, after the tool reported success. Each list is a snapshot of one author's device, not a schema. A detector built on one list does not report 'unknown'; it reports 'not present' on a device that has the association under a name that author never saw.",
+    "correction": "Probe the UNION of every published name set, tag which sources publish each name, and record present/absent per name. Then report absence as 'no KNOWN variable present' and never as 'clean', because the incompleteness of the set is already proven. Where sources disagree, the disagreement is the finding.",
+    "oracle": "bash: drop DeviceLinkBlob/DeviceLinkUtc from $script:DeviceLinkVariableNames and ::test_probes_the_full_union_of_six_names fails (mutation M1/M12)",
+    "guard": "tests/test_device_link.py::DeviceLinkDeclarationTest::test_probes_the_full_union_of_six_names + ::test_each_name_records_which_lists_publish_it - mutation M1/M12",
+    "sig": "963c30730e43688a7c2f6d0e172371ce8ef82287"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2",
+     "S7"
+    ],
+    "severity": "HIGH",
+    "pid": "PB-0082",
+    "src": [
+     "R-0032"
+    ],
+    "trigger": "A detector finds a persistence artifact in firmware, and the natural summary is 'the device is clean once this is removed'.",
+    "wrong_assumption": "Removing the local marker removes the management relationship.",
+    "root_cause": "The firmware marker IS the affiliation, not the relationship. Clearing Device Link does not reset the TPM, unenroll the device, or delete Entra/Intune records - and if any MDM channel survives, the provider rewrites the marker on the next check-in, so the artifact returns and the remediation looks like a failure when in fact it worked. Order is load-bearing: unenroll first, clear locally second, delete the cloud record third.",
+    "correction": "State the clearing scope in the same output as the finding, not in a README: an operator who reads 'ASSOCIATED' must not conclude that deleting it unenrolls the device. Put the re-association warning on the detector result itself and assert it with a test, because the sentence that prevents a wrong action is a safety control and belongs in the guard set.",
+    "oracle": "bash: remove the re-association sentence from Get-DeviceLinkState and ::test_clearing_scope_is_stated_where_the_finding_is fails",
+    "guard": "tests/test_device_link.py::DeviceLinkThreeValuedTest::test_clearing_scope_is_stated_where_the_finding_is - mutation-tested",
+    "sig": "f8f3d649d86b0fc2c998d17baf9cf1c453d8a0cf"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "helpful": 1,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2"
+    ],
+    "severity": "MED",
+    "pid": "PB-0083",
+    "src": [
+     "R-0033"
+    ],
+    "trigger": "A contract section names a firmware variable, GUID, or path, and a source exists that appears to confirm it.",
+    "wrong_assumption": "If one source asserts the GUID and the variable name, that is enough to ship them.",
+    "root_cause": "The contract's S2 names Autopilot_Marker / FORCED_NETWORK_FLAG, and the sources that mention it are one practitioner blog and a forum thread that DISAGREE about which name is the variable. Contract text is a CLAIM, not evidence (section 5.1). Shipping a firmware namespace from one blog means a probe that returns 203 everywhere and a report that says 'no marker' - a false clean on the exact artifact the row exists to find, and firmware writes based on it are irreversible.",
+    "correction": "Treat contract-named firmware constants as L1 until two independent primaries agree. Record the claim with the disagreement inside it (R-0033), IMPLEMENT NOTHING, and add a test asserting the namespace does not appear in executable code, so re-adding it requires a new source rather than a new memory.",
+    "oracle": "bash: add the 616e2ea6 namespace to $script:DeviceLinkVariableNames and ::test_excluded_marker_namespace_never_reaches_code fails",
+    "guard": "tests/test_device_link.py::DeviceLinkSafetyTest::test_excluded_marker_namespace_never_reaches_code + ::test_the_marker_claim_is_l1_and_therefore_unimplemented",
+    "sig": "a1bd3181f295e85d925f84da0fca1788d3d53091"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "pid": "PB-0084",
+    "src": [
+     "R-0031"
+    ],
+    "trigger": "A test asserts that a safety field is PRESENT, that an API is not called, or that a phrase appears - and mutation testing is skipped because the suite went green on the first run.",
+    "wrong_assumption": "19 tests passing on the first attempt means the behaviour is guarded.",
+    "root_cause": "Presence is not value. Three of the first-pass tests asserted that IsPartialRead existed, that a NOT RUN status line was somewhere in the phase, and that value_sha256 was not a $variable - and three mutations walked through all of it: flipping $true to $false, replacing NOT RUN with a false completion claim, and setting the hash to a string literal. A green suite on the first run is evidence about the TESTS, not the code; the only way to learn which is to mutate.",
+    "correction": "Write the mutation before believing the test. For every assertion ask what single edit would satisfy the assertion while breaking the behaviour, then run it. Assert declared VALUES with a regex, assert the CONSEQUENCE inside the branch that produces it, and require the harness to verify count==1 per pattern so a stale pattern reports as a broken mutant rather than a survivor.",
+    "oracle": "bash: python3 /tmp/mutS201/run.py -> 13/13 killed; any survivor means a test asserted presence where it should have asserted value",
+    "guard": "tests/test_device_link.py (27 tests) + mutation 13/13 + 6 privilege mutants - survivors M9/M10/M13 and P3/P5 fixed by hardening the assertions",
+    "sig": "abadd408c5b36052b4aa8348a6dfaad331237330"
+   }
+  }
+ ]
+}

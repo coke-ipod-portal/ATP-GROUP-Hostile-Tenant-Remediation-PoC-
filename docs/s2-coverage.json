@@ -1,0 +1,42 @@
+{
+  "schema": 1,
+  "note": "S2 coverage. Same discipline as docs/s1-coverage.json: detector NONE and PARTIAL rows are stated, not hidden.",
+  "rows": [
+    {
+      "id": "S2-01",
+      "artifact": "UEFI Device Link namespace {B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7}",
+      "detector": "LOGIC Get-DeviceLinkState probes the SIX-name union of three disagreeing published lists; records per-variable Present/Absent/Unreadable and a namespace-level verdict",
+      "remediation": "NONE (irreversible; gated)",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::DeviceLinkDeclarationTest::test_probes_the_full_union_of_six_names",
+      "note": "The only local proof of tenant affiliation, and the only artifact that survives a wipe (R-0032). Absence is reported as NO-KNOWN-VARIABLE-PRESENT, never 'clean': R-0031 is direct evidence that the published name lists are already incomplete, so a vendor variable outside all three cannot be ruled out. Misreading this as health is the failure mode the row exists to prevent."
+    },
+    {
+      "id": "S2-02",
+      "artifact": "DeviceLinkJwtCompressed (signed association token)",
+      "detector": "LOGIC present/absent only; value never parsed and never emitted",
+      "remediation": "NONE",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::DeviceLinkSafetyTest::test_token_contents_are_hashed_never_emitted",
+      "note": "PARTIAL BY DESIGN. The JWT is a signed token; printing or journalling it is exfiltration (§17.2) and parsing it without signature validation invites a report to quote UNVERIFIED claims as fact. This turn reads presence and length only. Claim extraction + signature status is a later row and must carry sig_status explicitly."
+    },
+    {
+      "id": "S2-03",
+      "artifact": "Autopilot OOBE network guard ({616e2ea6-...} / FORCED_NETWORK_FLAG / Autopilot_Marker)",
+      "detector": "NONE",
+      "remediation": "NONE",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::DeviceLinkSafetyTest::test_excluded_marker_namespace_never_reaches_code",
+      "note": "DELIBERATELY NOT IMPLEMENTED. Two non-Microsoft sources assert a GUID and a name and disagree about the name (R-0033, L1). Shipping it would mean asserting a firmware location from one blog. The test asserts the namespace is absent from executable code, so it cannot be added back without a new source."
+    },
+    {
+      "id": "S2-04",
+      "artifact": "DFCI settings / identity / permission variables",
+      "detector": "NONE",
+      "remediation": "NONE (highest-consequence surface in the PoC)",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::DeviceLinkSafetyTest::test_phase_is_registered_and_its_hazard_flags_survive",
+      "note": "NOT IMPLEMENTED. Only the DFCI hazard banner exists, and it is unconditional for any firmware phase so that an operator reading a plan is warned before touching Intune. Every DFCI constant in the contract is L1 until sourced."
+    }
+  ]
+}

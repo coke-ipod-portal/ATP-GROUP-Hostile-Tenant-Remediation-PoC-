@@ -384,6 +384,48 @@
    "pid": "PB-0080",
    "status": "PASSING",
    "where": "DeclaredConfigurationTest - the documented RefreshInterval URI is a CONFIGURATION INTENT, the applied cadence is never derived from the documented default, and IsPartialRead stays true; mutation-tested P5/P6/P7/P8/P9/P10"
+  },
+  {
+   "clause": "§8 S2",
+   "id": "G-055",
+   "pid": "PB-0081",
+   "status": "PASSING",
+   "where": "DeviceLinkDeclarationTest - the six-name union of three disagreeing lists is probed, and each name records which sources publish it; mutation M1/M12"
+  },
+  {
+   "clause": "§8 S2 step 1",
+   "id": "G-056",
+   "pid": "PB-0079",
+   "status": "PASSING",
+   "where": "DeviceLinkPrivilegeTest - SeSystemEnvironmentPrivilege is enabled before any firmware read, the prior state is RECORDED before being changed, restore sits in a finally block, and 1300 ERROR_NOT_ALL_ASSIGNED is treated as failure; found by V-026, 6/6 mutants killed"
+  },
+  {
+   "clause": "§2.4, §17.2",
+   "id": "G-057",
+   "pid": "PB-0060",
+   "status": "PASSING",
+   "where": "DeviceLinkSafetyTest - no SetFirmwareEnvironmentVariableW reachable from the S2 phase, no token reader, nothing formats the firmware buffer, journal carries variable NAMES only with null sha/length; mutation M6/M8/M13"
+  },
+  {
+   "clause": "S2",
+   "id": "G-058",
+   "pid": "PB-0083",
+   "status": "PASSING",
+   "where": "DeviceLinkSafetyTest::test_excluded_marker_namespace_never_reaches_code - the L1 Autopilot-marker namespace is asserted absent from executable code, so it cannot be re-added without a new source"
+  },
+  {
+   "clause": "§6.1",
+   "id": "G-059",
+   "pid": "PB-0079",
+   "status": "PASSING",
+   "where": "DeviceLinkThreeValuedTest - absent is Win32 203 and nothing else; every other error is Unreadable; API-missing and all-unreadable both yield UNKNOWN, never a clean verdict; mutation M2/M3/M4/M5"
+  },
+  {
+   "clause": "§6.1",
+   "id": "G-060",
+   "pid": "PB-0085",
+   "status": "PASSING",
+   "where": "DeviceLinkPrivilegeTest::test_privilege_failure_is_unknown_not_clean - slices to a newline-anchored closing brace, not the first '}', which sits inside a '{0}' format placeholder; mutation P5 still killed after the fix"
   }
  ],
  "version": 1

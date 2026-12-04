@@ -1,0 +1,35 @@
+{
+ "turn": "2026-12-04T00s175",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0031"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0085",
+    "scope": [
+     "S8",
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A test isolates a block of PowerShell by slicing source text from a marker to the next closing brace, or by index arithmetic on punctuation.",
+    "wrong_assumption": "The next '}' is the end of the block, so the slice contains the code under test.",
+    "root_cause": "Brace characters appear inside string literals and format operators. `$result.Note = ('{0} - ... UNKNOWN, not clean' -f $priv.Reason)` contains a '}' in the '{0}' placeholder, so slicing to the first '}' truncated the block BEFORE the phrase being asserted - the test failed against correct code, and the same shape silently passes when the asserted text happens to sit earlier in the block. This is the SECOND sighting of this failure in this repository (turn 31 line 1838), which is what makes it a guard-level lesson rather than an incident.",
+    "correction": "Slice to a delimiter that cannot occur inside the code under test: a newline-anchored closing brace (\\n + indent + }), a blank line, or the next `function `. Prefer asserting on a structurally extracted region. When a test fails against code you believe is correct, check the SLICE before changing the code - this failure reports as a code defect and gets 'fixed' by weakening the test.",
+    "oracle": "bash: change the slice back to seg.index('}') and ::test_privilege_failure_is_unknown_not_clean fails while the code is correct",
+    "guard": "tests/test_device_link.py::DeviceLinkPrivilegeTest::test_privilege_failure_is_unknown_not_clean (newline-anchored slice) - still kills mutant P5 after the fix",
+    "sig": "53b0b4d17140686989140c4d2ef73c089cfb2796"
+   }
+  }
+ ]
+}

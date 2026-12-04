@@ -8,7 +8,57 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added
+- **S2 begins — `Get-DeviceLinkState`, a read-only UEFI Device Link detector
+  (surface advance out of S1).** Device Link is the only *local* proof of tenant
+  affiliation and the only artifact that survives a wipe, a reinstall and an
+  unenroll (R-0032), so it is the first thing S2 must get right. Three findings
+  shaped the implementation:
+  - **The published variable lists disagree, and none is complete.** Microsoft
+    names four (`DeviceLinkId`, `DeviceLinkJwtCompressed`,
+    `DeviceLinkJwtLastWrite`, `DeviceLinkCreationTimeUtc`), widely-circulated
+    community guidance names three that share only *one* name with that set
+    (`DeviceLinkId`, `DeviceLinkBlob`, `DeviceLinkUtc`), and field tooling uses
+    five and was observed leaving `DeviceLinkCreationTimeUtc` behind — cleared
+    only by a separate call, *after* the tool reported success (R-0031). The
+    detector therefore probes the **six-name union** and tags each name with the
+    sources that publish it. Any single-list probe reports "no association" on an
+    associated device.
+  - **Absence is not health.** A clean result is reported as
+    `NO-KNOWN-VARIABLE-PRESENT`, never "clean", because the incompleteness of the
+    name set is already proven. Absent is Win32 **203** and nothing else; every
+    other error is `Unreadable`, and `UNKNOWN` is a distinct verdict for both
+    "no firmware API" and "every probe failed".
+  - **A firmware read still needs `SeSystemEnvironmentPrivilege`.** V-026 failed
+    the build for its absence, correctly: without the privilege every probe
+    errors, so an unprivileged run reports `UNKNOWN` on a *clean* device — the
+    failure presents as a finding. The privilege is enabled, the prior state is
+    **recorded before** being changed, restore sits in a `finally` block, and
+    `1300 ERROR_NOT_ALL_ASSIGNED` is treated as failure even though
+    `AdjustTokenPrivileges` returns TRUE.
+- `docs/s2-coverage.json` — four rows with the same discipline as S1: detected /
+  PARTIAL / deliberately-NONE stated rather than hidden.
+
+### Not implemented, on purpose
+- **Autopilot OOBE marker namespace** (`{616e2ea6-…}` / `FORCED_NETWORK_FLAG` /
+  `Autopilot_Marker`). The contract names it; the two sources that mention it
+  disagree about the variable name, and both are non-Microsoft (R-0033, **L1**).
+  Shipping it would mean asserting a firmware location from one blog. A test
+  asserts the namespace is absent from executable code, so it cannot come back
+  without a new source.
+- **DFCI variable probing** — irreversible and the highest-consequence surface in
+  the PoC; remains unprobed, with only the unconditional hazard banner.
+- **JWT claim extraction** — deferred to S2-02. The token is a signed credential:
+  printing or journalling it is exfiltration (§17.2), and quoting unvalidated
+  claims invites a report to state UNVERIFIED evidence as fact.
+
 ### Fixed
+- **A mutation harness reverted a committed fix (PB-0075, recurring).** After the
+  privilege work was added, `run.py` restored a snapshot taken *before* it, so
+  V-026 failed again on code that had been correct. The harness now snapshots at
+  run time, asserts `count == 1` per pattern, and verifies the restored file
+  equals the file it captured.
+
 - **S1-04: two defects in the per-GUID EnterpriseMgmt task probe, neither of them
   the one the coverage row named.** Writing the missing test found (a) the task
   path written as a **literal** while `$script:EnterpriseMgmtTaskRoot` (SRC

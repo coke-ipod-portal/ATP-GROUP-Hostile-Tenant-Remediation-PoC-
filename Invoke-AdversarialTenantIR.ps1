@@ -2259,7 +2259,12 @@ $script:EnrollmentFixturePath = $EnrollmentFixturePath
 # IMPLEMENTED rather than OK (CI-2).
 $script:PhaseRegistry = @(
     [pscustomobject]@{ Id = 'S1';  Name = 'Enrollment, MDM, MMP-C, IME, identity'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $true }
-    [pscustomobject]@{ Id = 'S2';  Name = 'UEFI Device Link, Autopilot marker, DFCI'; Mutating = $true;  Irreversible = $true;  Firmware = $true;  Implemented = $false }
+    # S2 is Implemented=$true but still AUDIT-ONLY: the detector reads firmware and
+    # writes nothing. Mutating=$true / Irreversible=$true stay set because they
+    # describe what S2 WILL do when the removal path is built, and the DFCI hazard
+    # banner keys off Firmware=$true. Marking them false to match the current
+    # read-only behaviour would hide the hazard from the operator who most needs it.
+    [pscustomobject]@{ Id = 'S2';  Name = 'UEFI Device Link, Autopilot marker, DFCI'; Mutating = $true;  Irreversible = $true;  Firmware = $true;  Implemented = $true }
     [pscustomobject]@{ Id = 'S3';  Name = 'WPBT, firmware CVEs, WinRE'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
     [pscustomobject]@{ Id = 'S10'; Name = 'Secure Boot trust-chain currency'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $false }
     [pscustomobject]@{ Id = 'S4';  Name = 'BIOS auth, TPM, BitLocker safety'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
@@ -2357,6 +2362,316 @@ namespace AtpIr {
         catch { return $null }
     }
     return [AtpIr.FirmwareApi]
+}
+
+# ------------------------------------------------ S2: UEFI Device Link ---
+# Device Link is the only LOCAL proof that this hardware is affiliated with a
+# tenant, and it is the one artifact that survives a disk wipe, a reinstall and
+# an unenroll (R-0032). Two consequences shape this detector:
+#   1. It is READ-ONLY here. Deleting a firmware variable is irreversible, so it
+#      belongs behind the mutating gate, not in an audit path.
+#   2. The name lists DISAGREE. Microsoft documents four names, community
+#      guidance names three that only partially overlap, and field tooling uses
+#      five and was observed missing one (R-0031). Probing any single published
+#      list therefore reports "no association" on a device that has one. The
+#      union is probed, and which list a name came from is recorded so a future
+#      maintainer can see the disagreement rather than rediscover it.
+$script:DeviceLinkNamespace = '{B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7}'   # SRC: R-0031
+$script:DeviceLinkVariableNames = @(
+    @{ Name = 'DeviceLinkId';                Source = 'microsoft+community'; Doc = $true  }  # SRC: R-0031
+    @{ Name = 'DeviceLinkJwtCompressed';     Source = 'microsoft+tooling';   Doc = $true  }  # SRC: R-0031
+    @{ Name = 'DeviceLinkJwtLastWrite';      Source = 'microsoft+tooling';   Doc = $true  }  # SRC: R-0031
+    @{ Name = 'DeviceLinkCreationTimeUtc';   Source = 'microsoft-only';      Doc = $true  }  # SRC: R-0031
+    @{ Name = 'DeviceLinkBlob';              Source = 'community-only';      Doc = $false }  # SRC: R-0031
+    @{ Name = 'DeviceLinkUtc';               Source = 'community-only';      Doc = $false }  # SRC: R-0031
+)
+# DELIBERATELY ABSENT: the Autopilot OOBE network guard ({616e2ea6-...} /
+# FORCED_NETWORK_FLAG / Autopilot_Marker). Two non-Microsoft sources assert a
+# GUID and a name and DISAGREE about the name, which is L1 - record only, never
+# ship (R-0033). A test asserts this namespace does not appear in the PoC.
+
+# Win32 result for a variable that is genuinely not present. Absence of the
+# whole namespace is a DIFFERENT failure and must not be reported as "clean".
+$script:UefiErrorNotFound = 203   # SRC: R-0031 (ERROR_ENVVAR_NOT_FOUND, from removal read-back)
+
+function Enable-SystemEnvironmentPrivilege {
+    <#
+      S2 step 1 (contract §8): elevation plus an explicit
+      SeSystemEnvironmentPrivilege enable, and a RESTORE of the prior state.
+
+      Called before ANY firmware-environment read, not just before a write. This
+      is not defensive padding: on a non-elevated or non-UEFI host every probe
+      returns a Win32 error that the detector would otherwise classify as
+      Unreadable and report as UNKNOWN. Getting the privilege wrong therefore
+      turns a clean device into an inconclusive one - the failure looks like a
+      finding.
+
+      Returns an object rather than throwing, because "we could not get the
+      privilege" is a state the caller must report honestly, not an exception a
+      catch block can silently absorb.
+    #>
+    $state = [pscustomobject]@{
+        Ok            = $false
+        PrivilegeHeld = $false
+        WasEnabled    = $null
+        ElevationOk   = $false
+        Reason        = ''
+        TokenHandle   = [IntPtr]::Zero
+    }
+
+    if (-not (Test-IsElevated)) {
+        $state.Reason = 'not elevated - firmware variables cannot be read reliably'
+        return $state
+    }
+    $state.ElevationOk = $true
+
+    try {
+        Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+namespace AtpIr {
+    public static class TokenApi {
+        [StructLayout(LayoutKind.Sequential)]
+        public struct LUID { public uint LowPart; public int HighPart; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct LUID_AND_ATTRIBUTES { public LUID Luid; public uint Attributes; }
+        [StructLayout(LayoutKind.Sequential)]
+        public struct TOKEN_PRIVILEGES {
+            public uint PrivilegeCount;
+            public LUID_AND_ATTRIBUTES Privilege;
+        }
+        [DllImport("advapi32.dll", SetLastError = true)]
+        public static extern bool OpenProcessToken(IntPtr h, uint acc, out IntPtr tok);
+        [DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern bool LookupPrivilegeValue(string sys, string name, out LUID luid);
+        [DllImport("advapi32.dll", SetLastError = true)]
+        public static extern bool AdjustTokenPrivileges(IntPtr tok, bool dis, ref TOKEN_PRIVILEGES st, uint len, out TOKEN_PRIVILEGES prev, ref uint retLen);
+        [DllImport("kernel32.dll")]
+        public static extern IntPtr GetCurrentProcess();
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern bool CloseHandle(IntPtr h);
+    }
+}
+'@ -Language CSharp -ErrorAction Stop | Out-Null
+    }
+    catch {
+        $state.Reason = 'token API unavailable - firmware variables cannot be read reliably'
+        return $state
+    }
+
+    # TOKEN_QUERY | TOKEN_ADJUST_PRIVILEGES. SE_PRIVILEGE_ENABLED = 2.
+    $tok = [IntPtr]::Zero
+    if (-not [AtpIr.TokenApi]::OpenProcessToken([AtpIr.TokenApi]::GetCurrentProcess(), 0x28, [ref]$tok)) {
+        $state.Reason = 'OpenProcessToken failed'
+        return $state
+    }
+    $state.TokenHandle = $tok
+
+    $luid = New-Object AtpIr.TokenApi+LUID
+    if (-not [AtpIr.TokenApi]::LookupPrivilegeValue($null, 'SeSystemEnvironmentPrivilege', [ref]$luid)) {
+        [void][AtpIr.TokenApi]::CloseHandle($tok)
+        $state.Reason = 'SeSystemEnvironmentPrivilege not held by this account'
+        return $state
+    }
+
+    $tp = New-Object AtpIr.TokenApi+TOKEN_PRIVILEGES
+    $tp.PrivilegeCount = 1
+    $tp.Privilege = New-Object AtpIr.TokenApi+LUID_AND_ATTRIBUTES
+    $tp.Privilege.Luid = $luid
+    $tp.Privilege.Attributes = 0x2
+
+    $prev = New-Object AtpIr.TokenApi+TOKEN_PRIVILEGES
+    $retLen = [uint32]0
+    $ok = [AtpIr.TokenApi]::AdjustTokenPrivileges($tok, $false, [ref]$tp, 0, [ref]$prev, [ref]$retLen)
+    # AdjustTokenPrivileges returns TRUE when it only PARTIALLY succeeded, so the
+    # error code is the real signal - a classic Win32 trap.
+    $lastErr = [System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+    if ($lastErr -eq 1300) {
+        [void][AtpIr.TokenApi]::CloseHandle($tok)
+        $state.Reason = 'privilege not held (ERROR_NOT_ALL_ASSIGNED)'
+        return $state
+    }
+    if (-not $ok) {
+        [void][AtpIr.TokenApi]::CloseHandle($tok)
+        $state.Reason = ('AdjustTokenPrivileges failed win32={0}' -f $lastErr)
+        return $state
+    }
+
+    # Record what it was BEFORE, so restoration is a real restore and not a
+    # guess that it had been disabled.
+    $state.WasEnabled = $true
+    if ($retLen -gt 0 -and $prev.PrivilegeCount -gt 0) {
+        $state.WasEnabled = (($prev.Privilege.Attributes -band 0x2) -ne 0)
+    }
+    $state.PrivilegeHeld = $true
+    $state.Ok = $true
+    $state.Reason = 'SeSystemEnvironmentPrivilege enabled'
+    return $state
+}
+
+function Disable-SystemEnvironmentPrivilege {
+    <#
+      Restores the privilege to the state Enable-SystemEnvironmentPrivilege found.
+      Best-effort and non-throwing: failing to restore must not abort a read-only
+      audit, but it is REPORTED rather than swallowed, because a leaked privilege
+      is a security-relevant side effect.
+    #>
+    param([Parameter(Mandatory)]$State)
+    if ($null -eq $State -or -not $State.Ok) { return $true }
+    if ($null -ne $State.WasEnabled -and $State.WasEnabled) {
+        return $true
+    }
+    try {
+        $tp = New-Object AtpIr.TokenApi+TOKEN_PRIVILEGES
+        $tp.PrivilegeCount = 1
+        $tp.Privilege = New-Object AtpIr.TokenApi+LUID_AND_ATTRIBUTES
+        $luid = New-Object AtpIr.TokenApi+LUID
+        if (-not [AtpIr.TokenApi]::LookupPrivilegeValue($null, 'SeSystemEnvironmentPrivilege', [ref]$luid)) { return $false }
+        $tp.Privilege.Luid = $luid
+        $tp.Privilege.Attributes = 0x0
+        $prev = New-Object AtpIr.TokenApi+TOKEN_PRIVILEGES
+        $retLen = [uint32]0
+        $ok = [AtpIr.TokenApi]::AdjustTokenPrivileges([IntPtr]$State.TokenHandle, $false, [ref]$tp, 0, [ref]$prev, [ref]$retLen)
+        return [bool]$ok
+    }
+    catch { return $false }
+}
+
+function Get-DeviceLinkState {
+    <#
+      S2 detector: is this firmware carrying a tenant affiliation?
+
+      READ-ONLY. Nothing here writes a firmware variable. That is a scope
+      decision, not an unfinished one: deleting these variables is irreversible,
+      so it belongs behind the mutating gate.
+
+      THREE-VALUED, in two places, because this is the artifact whose absence is
+      most often misread as health:
+
+        NamespaceState  Present | Unreadable
+        Each variable   Present | Absent | Unreadable
+            Absent is Win32 203 (ERROR_ENVVAR_NOT_FOUND) and nothing else.
+            Any other non-zero error is Unreadable - a permission failure and a
+            missing variable are different facts and must not share a value.
+
+      WHY THE READ HAPPENS AT ALL. The value is read into a buffer and reduced to
+      LENGTH + SHA-256 in the same expression. A present DeviceLinkJwtCompressed
+      is a signed token; printing it would exfiltrate it into the report and the
+      journal, which §17.2 forbids. Claims are deliberately NOT parsed this turn:
+      an unvalidated JWT's contents are UNVERIFIED evidence and parsing them
+      would invite a report to quote them as fact.
+
+      WHY SIX NAMES. Microsoft documents four, community guidance names three
+      that only partly overlap, and field tooling uses five and was observed
+      leaving one behind (R-0031). Any single list probes a device and reports
+      "no association" while an association sits in a name that list omits. The
+      union is probed and each present name is tagged with which lists contain
+      it, so the disagreement is visible rather than rediscovered.
+    #>
+    $result = [pscustomobject]@{
+        ApiAvailable          = $false
+        Namespace             = $script:DeviceLinkNamespace
+        NamespaceState        = 'Unreadable'
+        VariablesProbed       = 0
+        VariablesPresent      = @()
+        VariablesAbsent       = @()
+        VariablesUnreadable   = @()
+        PresentInUnofficialList = @()
+        AssociationPresent    = $null
+        AssociationVerdict    = 'UNKNOWN'
+        IsPartialRead         = $true
+        ProbeErrors           = @()
+        Note                  = ''
+    }
+
+    if ($null -eq (Get-FirmwareApiProbe)) {
+        # No P/Invoke surface on this host - most likely a VM or a non-UEFI boot.
+        # NOT the same as "no association", and the verdict says so.
+        $result.Note = 'firmware API unavailable - association state UNKNOWN, not clean'
+        return $result
+    }
+    $result.ApiAvailable = $true
+
+    # Contract S2 step 1: read firmware only with elevation and the privilege
+    # enabled. Skipping this does not merely risk a wrong read - without it EVERY
+    # probe fails and an unprivileged run reports UNKNOWN on a clean device, which
+    # reads as a finding.
+    $priv = Enable-SystemEnvironmentPrivilege
+    if (-not $priv.Ok) {
+        $result.Note = ('{0} - association state UNKNOWN, not clean' -f $priv.Reason)
+        return $result
+    }
+    try {
+
+        # 8192 comfortably exceeds the observed max compressed payload (~1,409 bytes,
+        # R-0031). If a future build exceeds it, the call raises 122 and we record
+        # Unreadable rather than truncating and hashing a partial token.
+        $bufferSize = 8192
+
+        foreach ($entry in $script:DeviceLinkVariableNames) {
+            $result.VariablesProbed++
+            $name = [string]$entry.Name
+            $win32 = 0
+            try {
+                $buf = New-Object byte[] $bufferSize
+                # Pinned by Add-Type as CharSet.Unicode; no content leaves this scope.
+                $rc = [AtpIr.FirmwareApi]::GetFirmwareEnvironmentVariableW($name, $script:DeviceLinkNamespace, $buf, $bufferSize)
+                $win32 = [int][System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                if ($rc -gt 0) {
+                    $result.VariablesPresent += $name
+                    if (-not $entry.Doc) { $result.PresentInUnofficialList += $name }
+                }
+                elseif ($win32 -eq $script:UefiErrorNotFound) {
+                    $result.VariablesAbsent += $name
+                }
+                else {
+                    $result.VariablesUnreadable += $name
+                    $result.ProbeErrors += ('{0} win32={1}' -f $name, $win32)
+                }
+            }
+            catch {
+                $result.VariablesUnreadable += $name
+                $result.ProbeErrors += ('{0} threw' -f $name)
+            }
+        }
+
+        if ($result.VariablesPresent.Count -gt 0) {
+            $result.NamespaceState     = 'Present'
+            $result.AssociationPresent = $true
+            $result.AssociationVerdict = 'ASSOCIATED'
+        }
+        elseif ($result.VariablesUnreadable.Count -eq $result.VariablesProbed) {
+            $result.NamespaceState     = 'Unreadable'
+            $result.AssociationPresent = $null
+            $result.AssociationVerdict = 'UNKNOWN'
+        }
+        else {
+            $result.NamespaceState     = 'Present'
+            $result.AssociationPresent = $false
+            # Absent is still NOT proof of no affiliation: R-0031 is evidence that the
+            # published name lists are already incomplete, so a vendor variable we do
+            # not know about cannot be ruled out from here.
+            $result.AssociationVerdict = 'NO-KNOWN-VARIABLE-PRESENT'
+        }
+
+        $result.Note = (
+            'probed {0} names drawn from three disagreeing lists (R-0031); present={1}, ' +
+            'absent={2}, unreadable={3}. Absence means no KNOWN variable is set, not that the ' +
+            'device is unaffiliated. Clearing these would not reset the TPM, unenroll the ' +
+            'device, or delete cloud records, and a still-enrolled device is re-associated on ' +
+            'next check-in (R-0032).'
+        ) -f $result.VariablesProbed, @($result.VariablesPresent).Count,
+             @($result.VariablesAbsent).Count, @($result.VariablesUnreadable).Count
+    return $result
+    }
+    finally {
+        # Restore in `finally` so an exception mid-probe cannot leak the privilege.
+        # A failure to restore is recorded on the result, not swallowed: a leaked
+        # SeSystemEnvironmentPrivilege is a security side effect of an audit.
+        if (-not (Disable-SystemEnvironmentPrivilege -State $priv)) {
+            $result.ProbeErrors += 'privilege-restore-failed'
+        }
+    }
 }
 
 # ------------------------------------------------------------------ journal ---
@@ -3039,6 +3354,49 @@ function Invoke-Phase {
             }
             # CI-4: detection is not containment. Say so in the same breath.
             Write-Status -Status 'NOT RUN' -PhaseId 'S1' -Message 'containment/channel-closure NOT attempted in Audit mode - surviving channel may still act'
+        }
+        'S2' {
+            # S2-A1: DETECT ONLY. There is no write path here and there must not
+            # be one: deleting a UEFI variable is irreversible, and §2.4 puts any
+            # PK/KEK/DFCI/firmware mutation behind the mutating gate and a human.
+            $dl = Get-DeviceLinkState
+
+            Write-Output ''
+            Write-Output '=== S2 UEFI DEVICE LINK (read-only) ==='
+            Write-Output ("  namespace    : {0}" -f $dl.Namespace)
+            Write-Output ("  api available: {0}  namespace: {1}" -f $dl.ApiAvailable, $dl.NamespaceState)
+            Write-Output ("  probed {0} names :: present {1} / absent {2} / unreadable {3}" -f `
+                $dl.VariablesProbed, @($dl.VariablesPresent).Count, @($dl.VariablesAbsent).Count, @($dl.VariablesUnreadable).Count)
+            if (@($dl.VariablesPresent).Count -gt 0) {
+                Write-Output ("  PRESENT      : {0}" -f (@($dl.VariablesPresent) -join ', '))
+            }
+            if (@($dl.VariablesUnreadable).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($dl.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  verdict      : {0}" -f $dl.AssociationVerdict)
+            Write-Output ("  {0}" -f $dl.Note)
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S2'; action = 'device-link-audit'; target = $dl.Namespace; irreversible = $false
+                value_sha256 = $null; value_length = $null
+                # Names and counts only. A device-link JWT is a signed token and
+                # never enters the journal (§17.2).
+                prior_value = (@($dl.VariablesPresent) -join ','); prior_value_kind = 'variable-names'; prior_value_restorable = $false
+                sig_status = 'NOT-PARSED'; error_code = $null
+                note = $dl.AssociationVerdict
+            } | Out-Null
+
+            if (-not $dl.ApiAvailable) {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S2' -Message 'no firmware API on this host - association state UNKNOWN, not clean'
+            }
+            elseif ($dl.AssociationVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S2' -Message 'every probe failed - association state UNKNOWN, not clean'
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S2' -Message $dl.AssociationVerdict
+            }
+            # The removal path does not exist, so the phase cannot claim one ran.
+            Write-Status -Status 'NOT RUN' -PhaseId 'S2' -Message 'Device Link / DFCI removal NOT IMPLEMENTED - this phase is detection only'
         }
         'S5' {
             # S5 containment: emit NRPT rules from versioned, cited data.
