@@ -16,6 +16,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   binding, reversal plan) · S2/S3/S10/S4/S5/S6/S8 not started or partial
 - last 3 completed: G-006 whatif, PB-0024 prior-value defect, G-007 reversal body
 - open P1/P2: 1/2 · drift 3 (normal work resumes)
+- **continuation bridge: `HANDOFF.md`** — a fresh model reads this file, then
+  HANDOFF.md, then the failing guard. Nothing else is required.
 
 ## ARCHIVE
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
