@@ -93,7 +93,7 @@
   "runbook_sha256": "ea5a1b22a665e938b89c08f9f9e07624e805d67f207c7a4085d0801c34ad7788",
   "s1_coverage_sha256": "faa3a138f9b8ea6fae07d48fd31c2f186ad384601f8795a59ba6fda8d63bc896",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-  "test_suite": "Ran 161 tests in 0.250s",
+  "test_suite": "Ran 161 tests in 0.248s",
   "test_suite_exit": 0,
   "validator_exit": 0,
   "validator_sha256": "159520a23ab4afed8021a8771d7ffd51b3905dc78448c3612f4e335028e826e6"
