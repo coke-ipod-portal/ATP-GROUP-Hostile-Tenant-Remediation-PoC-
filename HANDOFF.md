@@ -1,5 +1,5 @@
 cursor: S2 / Lap 3 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: 965b572
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: eca0474
 next action (single): S2-03 — implement the UTF-8 and Deflate decode paths that R-0035 shows are required, then decide whether `ClaimsUnexpected` may name claims once a source publishes the full claim set. `Read-DeviceLinkAssociationToken` currently returns `PLAINTEXT-UNSUPPORTED`/`DEFLATE-UNSUPPORTED` for those encodings, which is honest but leaves a device holding a plaintext association reported as unsupported. Do NOT add signature verification: no issuer key ships and the tool makes no network calls.
 start command: python3 tools/state.py && PATH=/tmp/tsvenv/bin:$PATH python3 tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift -- never hand-type a number (PB-0016, V-097, V-107). V-109 fails if validation/records.json digests go stale.
