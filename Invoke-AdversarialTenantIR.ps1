@@ -997,6 +997,261 @@ function ConvertFrom-DsregStatus {
     }
 }
 
+# MDM push channel (R-0015, R-0016, R-0017). The EnterpriseMgmt task folder is
+# named after the enrollment GUID and each enrollment gets its own folder, so
+# the FOLDER is the join key and the task NAME is the thing to look for inside
+# it. Two enrollments (classic Intune + MMP-C) therefore means two folders, each
+# with its own PushLaunch - a count of one is not a count of all.
+$script:EnterpriseMgmtTaskRoot  = '\Microsoft\Windows\EnterpriseMgmt\'           # SRC: R-0015
+$script:EnterpriseMgmtQueueRoot = '\Microsoft\Windows\EnterpriseMgmtNonCritical\' # SRC: R-0015
+$script:EnterpriseMgmtPushTasks = @('PushLaunch', 'PushRenewal')                 # SRC: R-0015
+$script:MdmPushServiceName      = 'dmwappushservice'                             # SRC: R-0016
+
+# Result-code tables (R-0017). 0x82AC0204 is 'queued' and is NOT a Task
+# Scheduler constant at all: every SCHED_S_ success code begins 0x0004. It is
+# an OMA-DM client code surfacing as the task's exit code, so it is an
+# error-SHAPED HRESULT with a high bit set that means 'later', not 'broken'.
+# It is classified BY VALUE. A non-zero test would report every healthy,
+# throttled device as failed - the exact mistake the contract warns about.
+$script:OmadmQueuedResult   = [uint32]0x82AC0204  # SRC: R-0017  # queued, not failed
+$script:OmadmResultPrefix   = [uint32]0x82AC0000  # SRC: R-0017  # OMA-DM family; no published per-code table
+$script:MenrollResultPrefix = [uint32]0x80180000  # SRC: R-0017  # documented MENROLL_E_* table
+$script:TaskSchedResultHigh = [uint32]0x00040000  # SRC: R-0017  # SCHED_S_*/SCHED_E_* live here
+$script:ResultFamilyMask    = [uint32]0xFFFF0000  # SRC: R-0017
+
+# Microsoft's documented Task Scheduler status codes. These describe the
+# SCHEDULER, not the work: a task can report 'READY' and never have synced.
+# Anything in the 0x0004xxxx range that is not here is version drift, not a
+# failure, so it gets its own verdict instead of being lumped with errors.
+$script:TaskSchedResultTable = @{   # SRC: R-0017
+    0x00000000 = 'COMPLETED'            # SRC: R-0017
+    0x00041300 = 'READY'                # SRC: R-0017
+    0x00041301 = 'RUNNING'              # SRC: R-0017
+    0x00041302 = 'DISABLED'             # SRC: R-0017
+    0x00041303 = 'HAS-NOT-RUN'          # SRC: R-0017
+    0x00041304 = 'NO-MORE-RUNS'         # SRC: R-0017
+    0x00041305 = 'NOT-SCHEDULED'        # SRC: R-0017
+    0x00041306 = 'TERMINATED'           # SRC: R-0017
+    0x00041307 = 'NO-VALID-TRIGGERS'    # SRC: R-0017
+    0x0004131B = 'SOME-TRIGGERS-FAILED' # SRC: R-0017
+    0x0004131C = 'BATCH-LOGON-PROBLEM'  # SRC: R-0017
+    0x00041325 = 'QUEUED'               # SRC: R-0017  # the SCHEDULER's queued, not 0x82AC0204
+}
+
+function Get-MdmTaskResultClass {
+    <#
+      Classifies ONE scheduled-task result code against sourced tables (R-0017).
+
+      The temptation this refuses is the one-line detector: "LastTaskResult is
+      not 0, therefore the task failed". 0x82AC0204 is the counter-example that
+      makes that line wrong on healthy devices, and the contract names it for
+      exactly that reason.
+
+      Microsoft publishes no table at all for the 0x82ACxxxx family, so after
+      the one documented value the honest answer is UNRECOGNISED. An unknown
+      code is not a failure and not a pass; it is a code a human must look up.
+      FailurePerSourcedTable is therefore true ONLY for the MENROLL family,
+      whose values come from Microsoft's own error table.
+
+      LastTaskResult is signed: 0x82AC0204 reads back as -2102656508, so the
+      value is masked to 32 bits before any comparison.
+
+      Returns fixed keys on every path (V-103).
+    #>
+    param([Parameter(Mandatory = $true)][int]$Code)
+
+    $u = [uint32]($Code -band 0xFFFFFFFF)
+    $hex = ('0x{0:X8}' -f $u)
+    $family = 'UNRECOGNISED'
+    $verdict = 'UNRECOGNISED'
+
+    if ($u -eq $script:OmadmQueuedResult) {
+        $family = 'OMA-DM'
+        $verdict = 'QUEUED-NOT-FAILED'
+    }
+    elseif (($u -band $script:ResultFamilyMask) -eq $script:MenrollResultPrefix) {
+        $family = 'MENROLL'
+        $verdict = 'MENROLL-ERROR'
+    }
+    elseif (($u -band $script:ResultFamilyMask) -eq $script:OmadmResultPrefix) {
+        $family = 'OMA-DM'
+        $verdict = 'OMADM-UNRECOGNISED'
+    }
+    elseif (($u -band $script:ResultFamilyMask) -eq $script:TaskSchedResultHigh) {
+        $family = 'TASK-SCHEDULER'
+        if ($script:TaskSchedResultTable.ContainsKey([int]$u)) {
+            $verdict = [string]$script:TaskSchedResultTable[[int]$u]
+        }
+        else { $verdict = 'SCHED-UNRECOGNISED' }
+    }
+    else {
+        # No high bit and not a scheduler code: the ACTION's own exit code.
+        # 0 is success; anything else needs the program's documentation, which
+        # this function does not have, so it is not called a failure here.
+        $family = 'ACTION'
+        if ($u -eq 0) { $verdict = 'COMPLETED' } else { $verdict = 'ACTION-NONZERO' }
+    }
+
+    return [pscustomobject]@{
+        Code                   = [int]$Code
+        Hex                    = $hex
+        Family                 = $family
+        Verdict                = $verdict
+        FailurePerSourcedTable = ($verdict -eq 'MENROLL-ERROR')
+    }
+}
+
+function Get-MdmPushTaskState {
+    <#
+      Read-only inventory of the MDM push channel (S1-05, R-0015/R-0016/R-0017).
+
+      Answers three separate questions and never conflates them:
+        - does a PushLaunch/PushRenewal task exist, in which enrollment folder;
+        - what did its LAST run actually return, classified by value;
+        - if no task exists, is there a NAMED cause for that.
+
+      The third question is the one that matters for a hostile-tenant audit. A
+      missing PushLaunch task is not proof of a hostile unenrollment and not
+      proof of a healthy one: dmwappushservice disabled before enrollment means
+      the tasks were never created, sync fails, and NOTHING is written to any
+      log (R-0016). Without that service read, an absent task is an unexplained
+      absence - which is why TasksAbsentCause exists as a field rather than a
+      sentence.
+
+      Deliberately does NOT: start or stop the service, start, register, modify
+      or delete a task, write policy, invoke schtasks/deviceenroller/omadmclient,
+      or trigger a sync. Starting PushLaunch is a management action, and in
+      Audit mode (CI-4) a read is the whole mandate.
+
+      Returns fixed keys on every path (V-103).
+    #>
+    param()
+
+    $result = [pscustomobject]@{
+        ScheduledTasksAvailable = $null
+        EnrollmentFolders       = @()
+        PushTaskCount           = 0
+        TaskStates              = @()
+        QueueTaskCount          = $null
+        PushServicePresent      = $null
+        PushServiceStatus       = $null
+        PushServiceStartType    = $null
+        PushServiceDisabled     = $null
+        TasksAbsentCause        = $null
+        Note                    = ''
+    }
+
+    $taskCmd = Get-Command -Name Get-ScheduledTask -ErrorAction SilentlyContinue
+    $result.ScheduledTasksAvailable = ($null -ne $taskCmd)
+
+    if ($result.ScheduledTasksAvailable) {
+        $tasks = @(Get-ScheduledTask -TaskPath $script:EnterpriseMgmtTaskRoot -ErrorAction SilentlyContinue)
+        $result.EnrollmentFolders = @($tasks | ForEach-Object { [string]$_.TaskPath } | Sort-Object -Unique)
+
+        foreach ($folder in @($result.EnrollmentFolders)) {
+            foreach ($short in $script:EnterpriseMgmtPushTasks) {
+                $hits = @($tasks | Where-Object { [string]$_.TaskPath -eq $folder -and [string]$_.TaskName -eq $short })
+                foreach ($h in $hits) {
+                    $entry = [pscustomobject]@{
+                        Folder        = $folder
+                        Task          = $short
+                        State         = [string]$h.State
+                        LastRunTime   = $null
+                        ResultCode    = $null
+                        ResultVerdict = 'NO-RECORD'
+                        ResultFamily  = 'NO-RECORD'
+                    }
+                    $info = $null
+                    try { $info = Get-ScheduledTaskInfo -TaskName $h.TaskName -TaskPath $h.TaskPath -ErrorAction Stop }
+                    catch { $info = $null }
+                    if ($null -ne $info) {
+                        $cls = Get-MdmTaskResultClass -Code ([int]$info.LastTaskResult)
+                        $entry.ResultCode    = $cls.Hex
+                        $entry.ResultVerdict = $cls.Verdict
+                        $entry.ResultFamily  = $cls.Family
+                        try {
+                            if ($info.LastRunTime -gt [datetime]'1900-01-01') {
+                                $entry.LastRunTime = $info.LastRunTime.ToString('o')
+                            }
+                        }
+                        catch { $entry.LastRunTime = $null }
+                    }
+                    $result.TaskStates += $entry
+                    $result.PushTaskCount += 1
+                }
+            }
+        }
+
+        # A task here is the corroboration that a push was queued for later.
+        # Its presence is the observable half of 0x82AC0204; the task result is
+        # the other half, and they can disagree if the queue was cleaned up.
+        $queue = @(Get-ScheduledTask -TaskPath $script:EnterpriseMgmtQueueRoot -ErrorAction SilentlyContinue)
+        $result.QueueTaskCount = $queue.Count
+    }
+
+    $svc = Get-Service -Name $script:MdmPushServiceName -ErrorAction SilentlyContinue
+    if ($null -ne $svc) {
+        $result.PushServicePresent = $true
+        $result.PushServiceStatus  = [string]$svc.Status
+        try { $result.PushServiceStartType = [string]$svc.StartType } catch { $result.PushServiceStartType = $null }
+        # Three-valued on purpose: an unreadable start type must not become
+        # 'not disabled'. That is the unasserted-field trap in data form.
+        if ($null -ne $result.PushServiceStartType) {
+            $result.PushServiceDisabled = ($result.PushServiceStartType -eq 'Disabled')
+        }
+        else { $result.PushServiceDisabled = $null }
+    }
+    else {
+        $result.PushServicePresent = $false
+        $result.PushServiceDisabled = $null
+    }
+
+    if ($result.PushTaskCount -eq 0 -and $result.ScheduledTasksAvailable) {
+        if ($result.PushServiceDisabled -eq $true) { $result.TasksAbsentCause = 'SERVICE-DISABLED' }
+        elseif ($result.PushServicePresent -eq $false) { $result.TasksAbsentCause = 'SERVICE-MISSING' }
+        elseif ($result.EnrollmentFolders.Count -eq 0) { $result.TasksAbsentCause = 'NO-ENROLLMENT-FOLDER' }
+    }
+
+    $bits = @()
+    if (-not $result.ScheduledTasksAvailable) {
+        $bits += 'ScheduledTasks module unavailable: the push task result is UNKNOWN, which is not the same as absent and not the same as healthy'
+    }
+    elseif ($result.PushTaskCount -eq 0) {
+        $bits += ('no PushLaunch/PushRenewal task under {0} - absent, and NOT evidence of a working push channel' -f $script:EnterpriseMgmtTaskRoot)
+    }
+
+    $queued = @($result.TaskStates | Where-Object { $_.ResultVerdict -eq 'QUEUED-NOT-FAILED' })
+    if ($queued.Count -gt 0) {
+        $bits += ('0x82AC0204 on {0} task(s): QUEUED, not failed. The sync runs a few minutes later from the EnterpriseMgmtNonCritical queue. It is not a Task Scheduler constant at all (R-0017), so a non-zero test would misreport it' -f $queued.Count)
+    }
+
+    $unrec = @($result.TaskStates | Where-Object { $_.ResultFamily -eq 'OMA-DM' -and $_.ResultVerdict -ne 'QUEUED-NOT-FAILED' })
+    if ($unrec.Count -gt 0) {
+        $codes = @($unrec | ForEach-Object { $_.ResultCode }) -join ', '
+        $bits += ('{0} OMA-DM result code(s) ({1}) are in no Microsoft-published table: reported UNRECOGNISED for a human to look up, never called failed (R-0017)' -f $unrec.Count, $codes)
+    }
+
+    switch ($result.TasksAbsentCause) {
+        'SERVICE-DISABLED' { $bits += 'dmwappushservice start type is Disabled, which explains the missing tasks: MDM sync fails and NOTHING is written to the event log (R-0016). Re-enabling it is a management action, not part of this read' }
+        'SERVICE-MISSING'  { $bits += 'dmwappushservice is not installed, which explains the missing tasks: no push channel exists on this build' }
+        'NO-ENROLLMENT-FOLDER' { $bits += 'no EnterpriseMgmt enrollment folder exists, so there is no enrollment to carry a push task' }
+    }
+
+    if ($result.PushServiceDisabled -eq $true -and $result.TaskStates.Count -gt 0) {
+        $bits += 'dmwappushservice is Disabled while push tasks still exist: the tasks cannot run and sync fails with no logged error (R-0016)'
+    }
+    elseif ($result.PushServiceStatus -eq 'Stopped' -and $result.PushServiceDisabled -eq $false) {
+        $bits += 'service is Stopped but not Disabled: it is trigger-started, so stopped at rest is normal and NOT a fault'
+    }
+
+    if ($bits.Count -eq 0) {
+        $bits += ('push tasks present in {0} enrollment folder(s) and no queued or unrecognised code on the last run' -f @($result.EnrollmentFolders).Count)
+    }
+    $result.Note = ($bits -join ' | ')
+
+    return $result
+}
+
 function Get-MmpcChannelState {
     <#
       Reads the MMP-C / Declared Configuration linked-enrollment state for ONE
@@ -1877,6 +2132,33 @@ function Invoke-Phase {
                     } | Out-Null
                     return
                 }
+            }
+
+            # S1-05: the push channel is measured LIVE even when the enrollment
+            # inventory came from a fixture, because a fixture cannot replay a
+            # scheduled task result. The header says which is which so a
+            # replayed record is never mistaken for a live task reading.
+            if (-not $script:EnrollmentFixturePath) {
+                $push = Get-MdmPushTaskState
+                Write-Output ("[PUSH] tasks={0} folders={1} service={2}/{3}/{4}" -f `
+                    $push.PushTaskCount, @($push.EnrollmentFolders).Count, $push.PushServicePresent,
+                    $push.PushServiceStatus, $push.PushServiceStartType)
+                # $pt, not the shorter name: that name is bound to
+                # Test-TenantBinding elsewhere in this file, and V-103 refused
+                # the ambiguity rather than guessing which producer a bare
+                # member access belonged to (caught 2026-12-04). V-103 also
+                # reads comments, so naming the variable here would re-trip it.
+                foreach ($pt in @($push.TaskStates)) {
+                    Write-Output ("  pushTask {0} :: {1} state={2} lastRun={3} result={4} [{5}/{6}]" -f `
+                        $pt.Task, $pt.Folder, $pt.State, $pt.LastRunTime, $pt.ResultCode, $pt.ResultFamily, $pt.ResultVerdict)
+                }
+                Write-Output ("  queueTasks={0} absentCause={1}" -f $push.QueueTaskCount, $push.TasksAbsentCause)
+                Write-Output ("  {0}" -f $push.Note)
+                Add-JournalEntry -Journal $Journal -Entry @{
+                    phase = 'S1'; action = 'mdm-push-channel-observed'; target = $script:EnterpriseMgmtTaskRoot; irreversible = $false
+                    value_sha256 = $null; value_length = $push.PushTaskCount; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
+                    note = ("pushTasks={0};queue={1};service={2};cause={3}" -f $push.PushTaskCount, $push.QueueTaskCount, $push.PushServiceStatus, $push.TasksAbsentCause)
+                } | Out-Null
             }
 
             $records = @($src.Records)

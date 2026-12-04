@@ -103,6 +103,12 @@ def apply_op(entries: list[dict], op: dict, turn: str) -> bool:
             if other.get("sig") == entry["sig"]:
                 raise Refusal(
                     f"ADD {pid}: duplicate sig of {other['pid']} — bump that entry instead (§6.4)")
+        # A new entry is ACTIVE by definition: §6.2 makes status part of the
+        # schema, and ADD silently omitting it produced three entries that
+        # `state.py` counted as neither ACTIVE nor anything else - 62 ACTIVE/65
+        # with no failing check to say why (found 2026-12-04). Defaulting here
+        # is the fix; the guard is V-110.
+        entry.setdefault("status", "ACTIVE")
         entry.setdefault("applied", [])
         _mark(entry, turn)
         entries.append(entry)

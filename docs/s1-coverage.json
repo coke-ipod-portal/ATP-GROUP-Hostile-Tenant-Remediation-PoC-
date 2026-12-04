@@ -46,11 +46,11 @@
   {
    "id": "S1-05",
    "artifact": "PushLaunch / PushRenewal tasks and result code 0x82AC0204 ('queued', not 'failed')",
-   "detector": "NONE",
-   "remediation": "NONE",
-   "test": null,
+   "detector": "Get-MdmPushTaskState + Get-MdmTaskResultClass",
+   "remediation": "GATED (not implemented: starting PushLaunch or re-enabling dmwappushservice is a management write, not an audit read)",
+   "test": "tests/test_enrollment_fixture.py::MdmPushTaskTest::test_failure_requires_a_sourced_table_not_a_nonzero_test",
    "evidence": "L0",
-   "note": "GAP: contract explicitly warns against reporting 0x82AC0204 as an error; no code reads task result codes at all."
+   "note": "Inventories the EnterpriseMgmt push channel per enrollment folder (PushLaunch/PushRenewal), the EnterpriseMgmtNonCritical queue folder, and dmwappushservice (R-0015/R-0016). 0x82AC0204 is classified BY VALUE as QUEUED-NOT-FAILED and never by a zero/non-zero test: it is not a Task Scheduler constant at all (every SCHED_S_ code begins 0x0004; the scheduler's queued code is 0x00041325) but an OMA-DM client code surfacing as the task exit code, so it arrives SIGNED as -2102656508 and is masked with 0xFFFFFFFF before comparison (R-0017). Microsoft publishes no table for the 0x82ACxxxx family, so every other code there is reported OMADM-UNRECOGNISED for a human to look up and NEVER called failed; only the documented MENROLL 0x8018xxxx family sets FailurePerSourcedTable. An absent task is given a cause (SERVICE-DISABLED / SERVICE-MISSING / NO-ENROLLMENT-FOLDER) or left explicitly unexplained, and is stated in the output to be NOT evidence of a working channel. An unloadable ScheduledTasks module is UNKNOWN, not absent. Missing tasks + disabled dmwappushservice is a named cause because sync then fails with nothing logged. No task is started, registered or deleted, no service is started or stopped, no sync is triggered. Mutation matrix 17/17. STILL L0: never run on Windows."
   },
   {
    "id": "S1-06",

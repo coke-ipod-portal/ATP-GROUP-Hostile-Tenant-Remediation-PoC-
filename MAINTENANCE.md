@@ -12,12 +12,12 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 ## STATE-INDEX
 - cursor: S1 / Lap 3 (unchanged - 2026-12-04 was a STABILIZATION turn, §6.9).
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: S1 **9 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (49 checks, 223 tests) · S5 reviewed + runbook written, unrun ·
-  S2/S3/S10/S4/S6 not started · **S1 rows: 18 total, 7 lack a test, 5 have no
-  detector at all** (S1-05, S1-10, S1-11, S1-16, S1-17).
-- last 3 completed: S1-15 NGC/WHfB + 16/16 mutation matrix · S1-14 PRT/WAM
-  inventory · S1-09 MDM certificates
+- surface status: S1 **10 detectors, 0 executed** (never on Windows) · S7 complete
+  (L1) · S8 strong (49 checks, 237 tests) · S5 reviewed + runbook written, unrun ·
+  S2/S3/S10/S4/S6 not started · **S1 rows: 18 total, 6 lack a test, 4 have no
+  detector at all** (S1-10, S1-11, S1-16, S1-17).
+- last 3 completed: S1-05 MDM push channel + 17/17 mutation matrix · S1-15
+  NGC/WHfB · S1-14 PRT/WAM inventory
 - open P1/P2: 1/3 · drift 2 (normal work)
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
@@ -26,12 +26,18 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. **S1-16 .ppkg / CSP caches, S1-17 rogue-device artifacts** — the remaining S1
-   rows with no detector. S1-05 (PushLaunch `0x82AC0204` = "queued") and S1-10/11
-   are constant-only and need their detectors widened, not new files.
-2. **Resolve Q-4 (contract vs Microsoft on the NGC container path)** — the human
+1. **S1-10 / S1-11** — root\cimv2\mdm\dmmap and dmwappushservice. Both are
+   constant-only widenings of existing detectors, not new files. S1-11's service
+   half is already measured by `Get-MdmPushTaskState` (S1-05), so wiring it in is
+   the cheap half; the namespace read is the new part.
+2. **S1-16 .ppkg / CSP caches, S1-17 rogue-device artifacts** — the remaining
+   rows with no detector. NOTE S1-17: its artifact list is named in the contract
+   with file extensions only and carries no Microsoft source, so under §7.4 it is
+   L1 and cannot be implemented as written. It needs a sourced pattern table
+   first (the S1-15 route), not a filename glob.
+3. **Resolve Q-4 (contract vs Microsoft on the NGC container path)** — the human
    owns this one. Until then S1-15 reports the discrepancy rather than guessing.
-3. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked; it raises no
+4. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked; it raises no
    evidence level until a human runs it. Human step, queued not blocked.
 
 ## IMPLEMENTED-VS-CLAIMED (read this before believing any output)
@@ -109,6 +115,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 22 (2026-12-04T00, STABILIZATION): **drift 3** — advisory_debt 3
 - turn 23 (2026-12-04T00, ADOPT): **drift 2** — advisory_debt 2
 - turn 24 (2026-12-04T00, ADOPT): **drift 2** — advisory_debt 2
+- turn 25 (2026-12-04T00s118, ADOPT): **drift 2** — advisory_debt 2
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **12 claims, 11 VALID, 1 EXPIRED**. R-0001–R-0012 cover

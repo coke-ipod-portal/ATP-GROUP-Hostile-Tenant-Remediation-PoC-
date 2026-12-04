@@ -11,10 +11,10 @@ than to argue it away.
 ## Totals
 
 - Rows: **18**
-- No detector: **5** — the artifact is named in the contract
+- No detector: **4** — the artifact is named in the contract
   and nothing in the PoC looks for it.
 - Detector is a constant only (path string held, never queried): **2**
-- No test: **7**
+- No test: **6**
 - Evidence above L0: **0** — no S1 row has executed on Windows, and
   `validation/records.json::lab_attestation` is null.
 
@@ -30,7 +30,7 @@ be the defect.
 | S1-02 | Enrollments\{GUID}\EnrollmentType value | logic | NONE | `test_type_14_is_unverified_never_interpreted` | L0 |
 | S1-03 | Enrollments sibling scopes (Status, Context, EnterpriseResourceManager\Tracked, PolicyManager\Providers, OMADM\{Accounts,Sessions,Logger}) | constant only | NONE | `test_required_fields_present_on_every_record` | L0 |
 | S1-04 | \Microsoft\Windows\EnterpriseMgmt\{GUID} scheduled task | logic | NONE | **none** | L0 |
-| S1-05 | PushLaunch / PushRenewal tasks and result code 0x82AC0204 ('queued', not 'failed') | **NONE** | NONE | **none** | L0 |
+| S1-05 | PushLaunch / PushRenewal tasks and result code 0x82AC0204 ('queued', not 'failed') | logic | GATED (not implemented: starting PushLaunch or re-enabling dmwappushservice is a management write, not an audit read) | `test_failure_requires_a_sourced_table_not_a_nonzero_test` | L0 |
 | S1-06 | MMP-C / MicrosoftManagementPlatformCloud second channel (LinkedEnrollment, EnrollStatus, LastError, MMPCLocked) | logic | NONE | `test_fixture_carries_a_dual_enrollment_case` | L0 |
 | S1-07 | Declared Configuration engine (service dcsvc, DCv1/DCv2 cache, RefreshInterval policy, MmpcEnrollmentFlag) | constant only | NONE | **none** | L0 |
 | S1-08 | Intune Management Extension (C:\ProgramData\Microsoft\IntuneManagementExtension, service, scheduled task) | logic | NONE | `test_log_contents_are_never_read` | L0 |
@@ -47,8 +47,6 @@ be the defect.
 
 ## Gaps, in the order they cost the most
 
-- **S1-05** — PushLaunch / PushRenewal tasks and result code 0x82AC0204
-  GAP: contract explicitly warns against reporting 0x82AC0204 as an error; no code reads task result codes at all.
 - **S1-10** — root\cimv2\mdm\dmmap
   GAP.
 - **S1-11** — dmwappushservice

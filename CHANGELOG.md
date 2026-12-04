@@ -9,6 +9,21 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-05 MDM push channel.** `Get-MdmPushTaskState` + `Get-MdmTaskResultClass`
+  inventory `PushLaunch`/`PushRenewal` per EnterpriseMgmt enrollment folder, the
+  `EnterpriseMgmtNonCritical` retry queue, and `dmwappushservice`. Result codes are
+  classified **by value against sourced tables**, never by zero-ness: `0x82AC0204`
+  is `QUEUED-NOT-FAILED`, arrives **signed** as `-2102656508` (Int32) and is masked
+  before comparison. Every undocumented `0x82ACxxxx` code is `OMADM-UNRECOGNISED`
+  for a human to look up; only the published `MENROLL` family sets
+  `FailurePerSourcedTable`. An absent task gets a **named cause**
+  (`SERVICE-DISABLED` / `SERVICE-MISSING` / `NO-ENROLLMENT-FOLDER`) or is left
+  explicitly unexplained, and is stated in the output to be *not evidence of a
+  working channel*. No task started, registered or deleted; no service started or
+  stopped; no sync triggered. `MdmPushTaskTest` (14 tests), mutation-tested
+  **17/17**.
+- **V-110** — every playbook entry must carry a §6.2 status. `playbook.py apply
+  ADD` now defaults to `ACTIVE`.
 - **S1-15 Windows Hello for Business credential surface.** `Get-NgcKeyState`
   inventories the PassportForWork policy (CSP and GPO), the per-user Hello state
   (`NgcSet`, `KeySignTest`, `CanReset`, `AzureAdPrt`) from an already-parsed
@@ -19,6 +34,17 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   mutation-tested **16/16**.
 
 ### Fixed
+- **The contract's "queued, not failed" warning invites the bug it warns about.**
+  `0x82AC0204` is not a Task Scheduler constant: every `SCHED_S_` success code
+  begins `0x0004` and the scheduler's queued code is `0x00041325`. It is an OMA-DM
+  client code surfacing as the task exit code, and being error-**shaped** it cannot
+  be told from a failure by sign or by a non-zero test — the two shortest
+  implementations both misreport every healthy, throttled device. Recorded as
+  R-0017 and PB-0063.
+- **`playbook.py ADD` wrote entries with no `status`, and nothing noticed.**
+  `state.py` happily printed `62 ACTIVE/65`; the three entries were counted in the
+  total and invisible to every ACTIVE-filtered view. Field checked only when
+  present ⇒ an entry that never had it passes. V-110 now enforces the enum.
 - **The contract is wrong about where NGC keys live, and now says so out loud.**
   §8 S1 names `HKLM\SOFTWARE\Microsoft\Cryptography\Ngc\*`; Microsoft states
   *"There are no physical containers on disk, in the registry, or elsewhere."*

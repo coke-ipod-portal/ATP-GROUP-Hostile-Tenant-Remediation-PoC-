@@ -1625,6 +1625,39 @@ def verify_records(report: Report) -> None:
                       "; ".join(bad[:3]) if bad else "recorded digests and counts match this repository"))
 
 
+def check_playbook_status(report: Report) -> None:
+    """V-110: every playbook entry carries a status from the §6.2 enum.
+
+    Found 2026-12-04: `playbook.py apply ADD` never set a default status, so
+    three new entries landed with no `status` key at all. Nothing failed -
+    `tools/state.py` reported "62 ACTIVE/65", which is arithmetic nobody reads
+    twice, and the entries were invisible to every ACTIVE-filtered view while
+    still being counted in the total. A field that is only checked when present
+    cannot notice an entry that never had it.
+    """
+    pb = ROOT / "agent" / "PLAYBOOK.jsonl"
+    if not pb.exists():
+        report.add(Result("V-110", "§6.2", "NOT RUN", "playbook absent"))
+        return
+    allowed = {"ACTIVE", "ADVISORY", "CONTESTED", "SUPERSEDED", "RETIRED"}
+    bad, total = [], 0
+    for line in pb.read_text(encoding="utf-8").splitlines():
+        if not line.strip():
+            continue
+        total += 1
+        e = json.loads(line)
+        st = e.get("status")
+        if st is None:
+            bad.append(f"{e.get('pid')} has no status key")
+        elif st not in allowed:
+            bad.append(f"{e.get('pid')} status {st!r} is not in the §6.2 enum")
+    if total == 0:
+        bad.append("playbook is empty")
+    report.add(Result("V-110", "§6.2",
+                      "FAIL" if bad else "PASS",
+                      "; ".join(bad[:3]) if bad else f"{total} entries, every status in the enum"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
@@ -1632,7 +1665,8 @@ def main() -> int:
                check_delta_determinism, check_test_suite,
                check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage,
                check_no_network_identity_probe, check_research_expiry,
-               check_memory_freshness, check_handoff_is_current):
+               check_memory_freshness, check_handoff_is_current,
+               check_playbook_status):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

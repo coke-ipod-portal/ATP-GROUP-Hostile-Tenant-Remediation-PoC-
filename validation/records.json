@@ -50,11 +50,25 @@
   "G-022": "PASSING",
   "G-023": "PASSING",
   "G-024": "PASSING",
-  "G-025": "PASSING"
+  "G-025": "PASSING",
+  "G-026": "PASSING",
+  "G-027": "PASSING",
+  "G-028": "PASSING",
+  "G-029": "PASSING",
+  "G-030": "PASSING",
+  "G-031": "PASSING",
+  "G-032": "PASSING",
+  "G-033": "PASSING",
+  "G-034": "PASSING",
+  "G-035": "PASSING",
+  "G-036": "PASSING",
+  "G-037": "PASSING",
+  "G-038": "PASSING",
+  "G-039": "PASSING",
+  "G-040": "PASSING"
  },
  "guards_summary": {
-  "FAILING": 0,
-  "PASSING": 35,
+  "PASSING": 39,
   "PLANNED": 2
  },
  "implementation": {
@@ -76,27 +90,27 @@
  "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them. Digests and counts here are checked against the repository by V-109; a stale record fails the build rather than reading as audited.",
  "runtime": {
   "block_rules_sha256": "350256bb300e56180659656ed52c1ccea1fc847c10f1d3b139a5c589cd85f457",
-  "check_count": 49,
+  "check_count": 50,
   "check_split": {
    "fail": 0,
    "not_run": 3,
-   "pass": 46
+   "pass": 47
   },
   "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
-  "merger_sha256": "cbf976244ba6d7e404c84ea1444ff2ebd16ee36d35585ae8b38af50ef26d2cfc",
-  "oracle_tier": "UNIT (Ran 223 tests) + 49 python structural checks incl. tree-sitter PS parse; PS RUNTIME on Windows NOT RUN",
-  "po_c_bytes": 103610,
+  "merger_sha256": "ca030255f4ef721466b7e9ba9c67a14c2e094ae5d9fe3006540ad9da348f8d7c",
+  "oracle_tier": "UNIT (Ran 237 tests) + 50 python structural checks incl. tree-sitter PS parse; PS RUNTIME on Windows NOT RUN",
+  "po_c_bytes": 118856,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
-  "po_c_lines": 2132,
-  "po_c_sha256": "8033a8603d7313bd6b49a8159382eb1aa346e18e587743c63c574e51e3421ba6",
-  "research_sha256": "6b0c19799ce9b54a65d58045c1c0e04e24bfc57bfb9449ce99aa719b6e0eb698",
+  "po_c_lines": 2414,
+  "po_c_sha256": "2d1d06a3089abeee65c4b97eb4d57bfa2d90763fb234456fc38567b17ffcdc8c",
+  "research_sha256": "ca6e97124aed97bf7c7969f99ff0d4a3d1d773134682cb3dcc8b33a3ba8eb3bd",
   "runbook_sha256": "ea5a1b22a665e938b89c08f9f9e07624e805d67f207c7a4085d0801c34ad7788",
-  "s1_coverage_sha256": "74a99d99c23ce160a8265bd557b1c08e46623bfebcd192dbca19b51b03f792b8",
+  "s1_coverage_sha256": "8d0fcca07ed87c7e4d4b433513b86ad57caa397ef4df29faa3d7be1142843cc2",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-  "test_suite": "Ran 223 tests",
+  "test_suite": "Ran 237 tests",
   "test_suite_exit": 0,
   "validator_exit": 0,
-  "validator_sha256": "9d107ba60c8358e84c91f6d792b3110c99f45d15e8e6f5b9c0e1cb1001456c9f"
+  "validator_sha256": "fca462f016da060354ba8b60d0198068d6ce432e7461e45bdbc88a1f67c3fe6a"
  },
  "schema": "1"
 }

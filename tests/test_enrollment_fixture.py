@@ -954,6 +954,231 @@ class NgcKeyStateTest(_PsFunctionAssertions):
 if __name__ == "__main__":
     unittest.main()
 
+class MdmPushTaskTest(_PsFunctionAssertions):
+    """S1-05: the push task result must be classified by VALUE, never by zero-ness.
+
+    The contract warns that 0x82AC0204 means 'queued', and the warning is easy
+    to "satisfy" in a way that does not work: a detector that tests
+    `-ne 0 -and -ne 0x82AC0204` still calls the next unknown OMA-DM code a
+    failure. R-0017 is the reason the classifier has an UNRECOGNISED bucket and
+    a sourced table, so these tests bind to the classification logic rather than
+    to the presence of a constant.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.fn = self._fn()
+
+    def _fn(self):
+        i = self.src.index("function Get-MdmPushTaskState")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def _classifier(self):
+        i = self.src.index("function Get-MdmTaskResultClass")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_queued_code_is_defined_and_documented_as_not_a_scheduler_code(self):
+        # The CONSTANTS are declared at file scope, above the functions; the
+        # first draft of this test sliced the classifier body and then asserted
+        # a file-level declaration inside it, which fails for the right reason
+        # but for the wrong author (fixed 2026-12-04).
+        # findall(...)[-1], not index(): a mutation that APPENDS a second
+        # declaration is executed by PowerShell while index() reads the first,
+        # so the guard passes on the original and the file runs the mutant
+        # (same trap as PB-0060's M4, and M16 reproduced it here 2026-12-04).
+        decls = re.findall(r"^\$script:OmadmQueuedResult\s*=\s*\[uint32\](0x[0-9A-Fa-f]+)", self.src, re.MULTILINE)
+        self.assertEqual(len(decls), 1,
+                         f"$script:OmadmQueuedResult must be declared exactly once, found {decls}")
+        self.assertEqual(decls[-1].upper(), "0X82AC0204")
+        k = self.src[self.src.index("$script:OmadmQueuedResult"):self.src.index("function Get-MdmTaskResultClass")]
+        self.assertRegex(k, r"\$script:OmadmQueuedResult\s*=\s*\[uint32\]0x82AC0204",
+                         "the queued value must be pinned verbatim, not matched by range")
+        # The whole finding: 0x82AC0204 is absent from the Task Scheduler table
+        # because every SCHED_S_ constant begins 0x0004. If someone 'tidies' the
+        # comment away, the next reader re-introduces the non-zero test.
+        # The scheduler's own queued code must be IN THE TABLE, distinct from
+        # the OMA-DM value above; if the two ever merge, the table has quietly
+        # accepted a code Microsoft does not publish.
+        self.assertRegex(k, r"0x00041325\s*=\s*'QUEUED'",
+                         "SCHED_S_TASK_QUEUED (0x00041325) must be a table row, not a comment")
+        self.assertRegex(k, r"0x00041325[^\n]*not 0x82AC0204",
+                         "the table must say which queued value it is NOT")
+        # The queued branch must compare against the CONSTANT. Comparing the
+        # masked value to a bare literal (or to 0) is a mutation that keeps every
+        # other assertion true while the documented code stops being recognised.
+        self.assertRegex(self.code_only(self._classifier()),
+                         re.escape("if ($u -eq $script:OmadmQueuedResult)"),
+                         "the queued verdict must be keyed on the constant, not a literal")
+
+    def test_result_is_masked_before_comparison(self):
+        # LastTaskResult is Int32; 0x82AC0204 arrives as -2102656508. Comparing
+        # the signed value to an unsigned constant silently never matches, and
+        # the detector would then report the healthy code as UNRECOGNISED - a
+        # quieter failure than calling it broken, but still wrong.
+        k = self._classifier()
+        self.assertRegex(k, r"\$u\s*=\s*\[uint32\]\s*\(\s*\$Code\s*-band\s*0xFFFFFFFF\s*\)",
+                         "the code must be masked to 32 bits before it is compared")
+
+    def test_failure_requires_a_sourced_table_not_a_nonzero_test(self):
+        rhs = self.probe_literal_rhs(self._classifier(), "FailurePerSourcedTable")
+        self.assertIn("MENROLL-ERROR", rhs,
+                      "failure must be asserted only for the MENROLL family, whose codes "
+                      "come from Microsoft's published table")
+        for bad in ("-ne 0", "-gt 0", "-lt 0", "-ne $null"):
+            self.assertNotIn(bad, rhs, f"a zero-ness test is not a classification: {bad}")
+
+    def test_unknown_oma_dm_code_is_not_reported_as_failure(self):
+        # code_strings_stripped() blanks every literal, so searching the
+        # stripped text for a VERDICT NAME can never succeed - the first draft
+        # did exactly that and proved nothing (fixed 2026-12-04). Ask the
+        # structure instead: which verdict does each elseif branch assign?
+        fn = self.code_only(self._classifier())
+        # Built by concatenation on purpose: in a RAW string "\\$" is an
+        # escaped backslash followed by an end-of-string anchor, not a literal
+        # dollar, so the hand-written pattern below silently matched nothing and
+        # the test passed vacuously on an empty dict (found 2026-12-04).
+        pat = (re.escape("elseif (($u -band $script:ResultFamilyMask) -eq $script:")
+               + r"(\w+)\) \{\s*\$family = '([^']*)'\s*\$verdict = '([^']*)'")
+        branches = re.findall(pat, fn)
+        got = {const: (fam, verdict) for const, fam, verdict in branches}
+        self.assertIn("OmadmResultPrefix", got, "the OMA-DM family branch must exist")
+        self.assertEqual(got["OmadmResultPrefix"][1], "OMADM-UNRECOGNISED",
+                         "an undocumented OMA-DM code gets its own verdict")
+        self.assertEqual(got["MenrollResultPrefix"][1], "MENROLL-ERROR",
+                         "only the published MENROLL family carries the failure verdict")
+        self.assertNotEqual(got["OmadmResultPrefix"][1], got["MenrollResultPrefix"][1],
+                            "the OMA-DM family must not borrow the MENROLL failure verdict")
+
+
+    def test_no_management_verb_anywhere_in_the_detector(self):
+        code = self.code_strings_stripped(self.fn)
+        for forbidden in ("Start-ScheduledTask", "Stop-ScheduledTask", "Register-ScheduledTask",
+                          "Unregister-ScheduledTask", "Set-ScheduledTask", "schtasks",
+                          "deviceenroller", "omadmclient", "Set-Service", "Start-Service",
+                          "Stop-Service", "sc.exe", "Set-ItemProperty", "New-Item"):
+            self.assertNotIn(forbidden, code, f"the push detector must not {forbidden}")
+
+    def test_task_inventory_is_scoped_to_the_enrollment_folders(self):
+        fn = self.code_only(self.fn)
+        self.assertRegex(fn, r"Get-ScheduledTask\s+-TaskPath\s+\$script:EnterpriseMgmtTaskRoot",
+                         "the scan must be scoped to EnterpriseMgmt, or every task on the box matches")
+        self.assertIn("$script:EnterpriseMgmtQueueRoot", fn,
+                      "the queue folder is the corroborating observable for a queued push")
+
+    def test_absent_tasks_are_given_a_cause_or_left_explicitly_unexplained(self):
+        # The dangerous middle is "no task, no comment": an absence with no
+        # explanation reads as a clean bill of health.
+        # The derivation lives in the IF CONDITIONS, not in the assignment
+        # right-hand sides - those are just three string literals. A first draft
+        # searched the RHS list and so could never pass (fixed 2026-12-04).
+        # Each consequence must be gated on the service read, so that a fixed
+        # string can never be emitted for a service state nobody measured.
+        fn = self.code_only(self.fn)
+        gates = re.findall(r"if \(([^\n]*)\)\s*\{\s*\$result\.TasksAbsentCause\s*=\s*'([^']+)'", fn)
+        self.assertGreaterEqual(len(gates), 2, "attribution must be a chain, not one guess")
+        for cond, cause in gates:
+            self.assertTrue("PushServiceDisabled" in cond or "PushServicePresent" in cond
+                            or "EnrollmentFolders" in cond,
+                            f"cause {cause} is not gated on anything measured (cond: {cond.strip()})")
+        # Cause and condition must ALSO be paired correctly. Both causes are
+        # service-related strings, so a mutation that swaps them satisfies the
+        # loop above while telling the operator the opposite of the truth - the
+        # same class of error as rewording a caveat (M2, PB-0060).
+        pairs = dict((cause, cond.strip()) for cond, cause in gates)
+        self.assertIn("PushServiceDisabled -eq $true", pairs.get("SERVICE-DISABLED", ""),
+                      "SERVICE-DISABLED must require a measured Disabled start type")
+        self.assertIn("PushServicePresent -eq $false", pairs.get("SERVICE-MISSING", ""),
+                      "SERVICE-MISSING must require a measured absent service")
+        # A cause is only honest when the tasks are genuinely absent AND the
+        # scan actually ran; an unloadable module must not manufacture a cause.
+        self.assertRegex(self.code_only(self.fn),
+                         r"PushTaskCount -eq 0 -and \$result\.ScheduledTasksAvailable",
+                         "cause attribution must require an absence that was actually observed")
+        self.assertIn("'SERVICE-DISABLED'", self.code_only(self.fn),
+                      "a disabled dmwappushservice must be named as the cause it is")
+        self.assertIn("'SERVICE-MISSING'", self.code_only(self.fn),
+                      "a missing service is recorded by Intune as a failed start-type change (R-0016)")
+
+    def test_absent_task_is_stated_to_be_non_evidence(self):
+        # Both directions of the wrong inference are already in this repo's
+        # history (PB-0058): absence of a witness is not evidence of health, and
+        # presence of a witness is not proof the channel works.
+        self.assertRegex(self.code_only(self.fn), r"NOT evidence of a working",
+                         "an absent task must be labelled non-evidence in the code, not only in docs")
+
+    def test_every_cause_has_an_operator_explanation(self):
+        # A cause that is computed but never explained is a label with no
+        # meaning in the output: the operator sees "absentCause=SERVICE-DISABLED"
+        # and nothing that tells them what it implies. Renaming the switch case
+        # is a perfectly plausible edit and nothing above notices it - mutation
+        # M7 survived until this test (2026-12-04).
+        fn = self.code_only(self.fn)
+        causes = set(re.findall(r"\$result\.TasksAbsentCause\s*=\s*'([A-Z-]+)'", fn))
+        self.assertGreaterEqual(len(causes), 3, "the three attribution branches must exist")
+        switch = fn[fn.index("switch ($result.TasksAbsentCause)"):]
+        explained = set(re.findall(r"^\s+'([A-Z-]+)'\s*\{", switch, re.MULTILINE))
+        self.assertEqual(causes, explained,
+                         f"cause(s) {sorted(causes - explained)} are emitted with no explanation")
+
+    def test_service_is_three_valued_not_two(self):
+        # PushServiceDisabled must be $null when the start type is unreadable.
+        # A naive `= ($_.StartType -eq 'Disabled')` on a $null start type yields
+        # $false, which asserts 'not disabled' about something never read.
+        fn = self.code_only(self.fn)
+        self.assertNotRegex(fn, r"\$result\.PushServiceDisabled\s*=\s*\(\s*\$svc\.StartType\s+-eq",
+                            "reading the start type off $svc skips the null guard")
+        self.assertRegex(fn, r"else\s*\{\s*\$result\.PushServiceDisabled\s*=\s*\$null\s*\}",
+                         "an unreadable start type must be $null, not 'not disabled'")
+        # The branch existing is not the same as the branch being reachable.
+        # Mutating the condition to $true leaves the else present but dead, and
+        # every assertion above still passes - found by mutation 2026-12-04.
+        self.assertRegex(fn, re.escape("if ($null -ne $result.PushServiceStartType)"),
+                         "the three-valued guard must test the start type for null")
+
+    def test_missing_scheduledtasks_module_is_unknown_not_absent(self):
+        fn = self.code_only(self.fn)
+        self.assertRegex(fn, r"Get-Command\s+-Name\s+Get-ScheduledTask\s+-ErrorAction\s+SilentlyContinue",
+                         "module availability must be probed, not assumed")
+        # Probing and then discarding the probe is worse than not probing: the
+        # field would read $true while the module is absent. Mutation M10
+        # replaced the derivation with a literal and survived until 2026-12-04.
+        rhs = self.probe_rhs(self.fn, "ScheduledTasksAvailable")
+        self.assertIn("$taskCmd", rhs, "the availability field must derive from the probe result")
+        # The probe is written null-first ($null -ne $taskCmd), so accept the
+        # comparison in either order. A first draft demanded "test -ne $null"
+        # and failed on correct code (2026-12-04).
+        self.assertRegex(rhs, r"\$null\s+-ne\s+\$taskCmd|\$taskCmd\s+-ne\s+\$null|\[bool\]",
+                         "the probe result must be tested, not assumed")
+        self.assertIn("ScheduledTasks module unavailable", self.fn,
+                      "an unloadable module must be reported UNKNOWN in the operator-visible note")
+
+    def test_constants_carry_provenance(self):
+        for line in self.src.splitlines():
+            if re.search(r"\$script:(EnterpriseMgmt|MdmPushServiceName|Omadm|Menroll|TaskSched|ResultFamily)\w*\s*=", line):
+                if line.strip().startswith("#"):
+                    continue
+                self.assertIn("# SRC: R-00", line, f"unsourced MDM constant: {line.strip()[:90]}")
+
+    def test_every_row_of_the_scheduler_table_is_sourced(self):
+        # A table is a declaration: every entry needs provenance, or an entry
+        # can be invented by anyone who edits the hash. Mirrors the rule the
+        # enrollment-type table already obeys.
+        start = self.src.index("$script:TaskSchedResultTable")
+        table = self.src[start:self.src.index("}", start)]
+        rows = [l for l in table.splitlines() if re.match(r"\s*0x[0-9A-Fa-f]{8}\s*=", l)]
+        self.assertGreaterEqual(len(rows), 10, "the scheduler table must enumerate the documented codes")
+        for line in rows:
+            self.assertIn("# SRC: R-0017", line, f"unsourced scheduler constant: {line.strip()[:80]}")
+
+    def test_detector_is_wired_into_the_live_s1_path(self):
+        branch = self.src[self.src.index("'S1' {"):self.src.index("'S5' {")]
+        self.assertIn("Get-MdmPushTaskState", branch, "S1-05 has no detector if it is never called")
+        # A fixture replay cannot carry a live task result, so the call must be
+        # guarded - otherwise a replayed run prints live-looking task data.
+        guard = branch[branch.index("Get-MdmPushTaskState") - 400:branch.index("Get-MdmPushTaskState")]
+        self.assertIn("EnrollmentFixturePath", guard,
+                      "the push read must be skipped on a fixture replay and say so")
+
 class CoverageMatrixTest(unittest.TestCase):
     """The S1 coverage matrix must stay truthful as the surface changes.
 
