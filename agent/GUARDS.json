@@ -531,6 +531,13 @@
    "pid": "PB-0102",
    "status": "PASSING",
    "where": "tests/test_device_link.py::SecureBootKeyStoreTest (8 tests) - PK/KEK/db/dbx read from TWO namespaces, hash over returned bytes only, no write path, absent dbx rendered legitimate, revocation currency UNKNOWN by construction; mutation 10/10 (/tmp/mut42.py)"
+  },
+  {
+   "id": "G-076",
+   "clause": "§8 S3 (S3-01)",
+   "pid": "PB-0103",
+   "status": "PASSING",
+   "where": "tests/test_device_link.py::WpbtForensicsTest (10 tests) - WPBT detected from the ACPI enumeration with the count taken from EnumSystemFirmwareTables (never the single-table read), the size probe treated as a required-size not a failure, NOT-SEEN and UNKNOWN rendered differently, an absent wpbbin.exe rendered as proving nothing, DisableWpbtExecution read and never set; mutation 10/10 on first pass (/tmp/mut43.py)"
   }
  ],
  "version": 1

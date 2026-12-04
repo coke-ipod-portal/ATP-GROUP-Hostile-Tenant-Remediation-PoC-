@@ -1,0 +1,15 @@
+{
+ "schema": 1,
+ "note": "S3 coverage. Same discipline as docs/s2-coverage.json: detector NONE and PARTIAL rows are stated, not hidden.",
+ "rows": [
+  {
+   "id": "S3-01",
+   "artifact": "WPBT ACPI table ('WPBT' signature) and C:\\Windows\\System32\\wpbbin.exe",
+   "detector": "Get-WpbtState enumerates ACPI tables via EnumSystemFirmwareTables('ACPI'), counts every table carrying the WPBT signature (GetSystemFirmwareTable returns only the FIRST, so it is used for bytes and never for the count), records the table Length field and a SHA-256 over exactly the header-declared bytes, and separately reports wpbbin.exe presence/size/SHA-256 and the DisableWpbtExecution value READ-ONLY",
+   "remediation": "NONE BY CONSTRUCTION (user-mode code cannot write an ACPI table; the only local blocker is undocumented and is never set)",
+   "evidence": "L0",
+   "test": "tests/test_device_link.py::WpbtForensicsTest::test_size_probe_is_not_read_as_absence",
+   "note": "S3-01, turn 43, first S3 artifact. THREE FACTS NEVER COLLAPSED: a published table, a binary on disk, a configured blocker - and two of the three have negatives that prove nothing. (a) The size probe: EnumSystemFirmwareTables(NULL,0) returns the REQUIRED SIZE, so rc==0 is a failure and resolves to UNKNOWN, never to NOT-SEEN. (b) GetSystemFirmwareTable returns only the first table per signature, so counting with it undercounts; the count comes from the enumeration. (c) TABLE-NOT-SEEN is not absence: the Windows loader finds WPBT by scanning LOW MEMORY for the signature plus a valid length and checksum, a wider view than the enumerable ACPI list (R-0041, R-0042). (d) wpbbin.exe ABSENT PROVES NOTHING - Session Manager rewrites the file every boot it launches and sources report it can delete itself, so the render says so explicitly and a test forbids the phrase 'no WPBT' in that branch. (e) DisableWpbtExecution is undocumented in EVERY source that documents it, so it is read, rendered with the caveat, and NEVER set; setting it cannot clean the current boot because the binary has already run. Firmware (vendor option/update) or DFCI is the real lever, and DFCI is the controlling tenant's setting. Mutation 10/10 on FIRST PASS - assertions were written against live branches from the outset, unlike turns 38-42."
+  }
+ ]
+}

@@ -2265,7 +2265,13 @@ $script:PhaseRegistry = @(
     # banner keys off Firmware=$true. Marking them false to match the current
     # read-only behaviour would hide the hazard from the operator who most needs it.
     [pscustomobject]@{ Id = 'S2';  Name = 'UEFI Device Link, Autopilot marker, DFCI'; Mutating = $true;  Irreversible = $true;  Firmware = $true;  Implemented = $true }
-    [pscustomobject]@{ Id = 'S3';  Name = 'WPBT, firmware CVEs, WinRE'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
+    # S3 is Implemented=$true for the WPBT half only (S3-01). Read-only and
+    # non-mutating BY CONSTRUCTION: user-mode code cannot write an ACPI table, and
+    # the only local blocker setting is undocumented, so this phase reports and
+    # never sets. Firmware=$true because WPBT IS firmware-sourced - the hazard
+    # banner must fire for an operator planning a firmware step, not stay silent
+    # because the current code happens to be read-only.
+    [pscustomobject]@{ Id = 'S3';  Name = 'WPBT forensics (read-only); firmware CVEs, WinRE pending'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
     # S10 is Implemented=$true and READ-ONLY: it reads servicing values and the
     # Secure Boot ban on key-store writes (CI-5) means there is no mutating path.
     [pscustomobject]@{ Id = 'S10'; Name = 'Secure Boot trust-chain currency'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
@@ -2334,6 +2340,17 @@ function Test-IsElevated {
     return $pr.IsInRole([System.Security.Principal.WindowsBuiltInRole]::Administrator)
 }
 
+# ------------------------------------------------ S3: WPBT persistence ---
+# WPBT is a FIXED ACPI table. Firmware publishes a signed PE image in physical
+# memory, Windows writes it to System32\wpbbin.exe and Session Manager launches
+# it at EVERY boot before security software is up - from firmware, so re-imaging
+# the OS does not remove it (R-0041). 'WPBT' as an ACPI signature, big-endian in
+# the table header, so it is a DWORD constant.
+$script:WpbtAcpiSignature   = 0x54504257            # SRC: R-0041  ('WPBT' little-endian DWORD)
+$script:AcpiProviderSignature = 0x49504341          # SRC: R-0042  ('ACPI')
+$script:WpbtBinPath         = 'C:\Windows\System32\wpbbin.exe'   # SRC: R-0041
+$script:WpbtSessionManagerKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'  # SRC: R-0042
+
 function Get-FirmwareApiProbe {
     <#
       Declares the P/Invoke surface used by S2 without calling it. Declared-only on
@@ -2374,6 +2391,18 @@ namespace AtpIr {
         [DllImport("ntdll.dll")]
         public static extern int NtEnumerateSystemEnvironmentValuesEx(
             uint informationClass, [Out] byte[] buffer, ref uint bufferLength);
+
+        // S3-01: WPBT. Two DOCUMENTED Win32 calls, both from kernel32, neither
+        // requiring elevation and neither able to write (R-0042). The ACPI
+        // provider returns DWORD table signatures, not names.
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern uint EnumSystemFirmwareTables(
+            uint FirmwareTableProviderSignature, [Out] byte[] pFirmwareTableEnumBuffer, uint BufferSize);
+
+        [DllImport("kernel32.dll", SetLastError = true)]
+        public static extern uint GetSystemFirmwareTable(
+            uint FirmwareTableProviderSignature, uint FirmwareTableID,
+            [Out] byte[] pFirmwareTableBuffer, uint BufferSize);
     }
 }
 '@
@@ -3032,6 +3061,197 @@ function Get-DfciState {
         $result.Note = ('probed {0} names across {1} namespaces; DFCI control {2} present, {3} absent, {4} unreadable; _SPP/_IPCVN present: {5}' -f `
             $result.VariablesProbed, $result.NamespacesProbed, @($result.VariablesPresent).Count, `
             @($result.VariablesAbsent).Count, @($result.VariablesUnreadable).Count, @($result.SppPresent).Count)
+    }
+    return $result
+}
+
+function Get-WpbtState {
+    <#
+      S3-01: WPBT forensics, read-only, contract §8 S3.
+
+      WHY THIS IS FIRST ON S3. WPBT is the one S3 persistence that a disk wipe
+      does not touch: the payload lives in firmware and is re-published into the
+      OS on every boot (R-0041). An operator who re-images the machine and sees
+      the same binary return has not missed a remnant - they are looking at the
+      table.
+
+      THREE SEPARATE FACTS, NEVER COLLAPSED INTO ONE:
+
+        1. Is a WPBT table published? Answered by reading ACPI. This is the only
+           question with a hard answer, and even that answer is one-sided: the
+           Windows loader scans LOW MEMORY for the signature plus a valid length
+           and checksum, while EnumSystemFirmwareTables reports what the ACPI
+           namespace enumerates. A table the loader would accept can be missing
+           from the enum, so TABLE-NOT-SEEN is reported as not-seen, never as
+           absent (R-0041, R-0042).
+
+        2. Is a platform binary on disk? wpbbin.exe is REWRITTEN every boot in
+           which it executes, and sources report it can delete itself after
+           running. So PRESENT is evidence a table is being published; ABSENT IS
+           NOT EVIDENCE OF ANYTHING. Reporting an absent wpbbin.exe as "no WPBT"
+           is the exact class of error this repository keeps finding: a negative
+           drawn from a file that was never guaranteed to persist.
+
+        3. Is a blocker configured? DisableWpbtExecution is the only known local
+           switch. EVERY source that documents it calls it undocumented - that
+           is L1, and §7.4 forbids implementing it. This function READS and
+           REPORTS the value; it never sets it. A missing value is reported as
+           NOT-SET, which is a state, not a finding, because the value cannot be
+           authoritative for the current boot: Microsoft states Session Manager
+           has already launched the binary from the last boot, and setting the
+           value now only affects the next one.
+
+      WHAT IT WILL NOT DO. No write to any ACPI surface (impossible from user
+      mode anyway), no Set-ItemProperty on DisableWpbtExecution, no firmware
+      interaction, no WDAC policy deployment. WPBT is also a DFCI-controllable
+      setting - record the state, never change it (§8 S3).
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        ApiAvailable      = $false
+        TableEnumerated   = 'UNKNOWN'   # SEEN / NOT-SEEN / UNKNOWN - never 'ABSENT'
+        TableCount        = $null       # from EnumSystemFirmwareTables, the only counter
+        TableLength       = $null       # first table's Length field, if readable
+        PayloadSha256     = $null       # of the table bytes; the image, never executed
+        BinPresent        = $null       # $true / $false / $null = never checked
+        BinSha256         = $null
+        BinLength         = $null
+        BlockerValue      = $null       # DisableWpbtExecution, read only
+        BlockerState      = 'UNKNOWN'   # SET / NOT-SET / UNKNOWN
+        SessionManagerKeyPresent = $null
+        IsPartialRead     = $true
+        ProbeErrors       = @()
+        Note              = ''
+    }
+
+    if ($null -eq (Get-FirmwareApiProbe)) {
+        $result.Note = 'no firmware API on this host - WPBT state UNKNOWN, which is NOT the same as no WPBT table'
+        return $result
+    }
+    $result.ApiAvailable = $true
+
+    # ---- 1. enumerate ACPI tables. The first call is a SIZE PROBE (R-0042):
+    # rc>0 with a NULL buffer is the required size, not a failure and not zero.
+    try {
+        $need = [AtpIr.FirmwareApi]::EnumSystemFirmwareTables($script:AcpiProviderSignature, $null, 0)
+        if ($need -eq 0) {
+            $win32 = [int][System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+            $result.TableEnumerated = 'UNKNOWN'
+            $result.ProbeErrors += ('acpi-size-probe win32={0}' -f $win32)
+        }
+        else {
+            $buf = New-Object byte[] $need
+            $got = [AtpIr.FirmwareApi]::EnumSystemFirmwareTables($script:AcpiProviderSignature, $buf, $need)
+            if ($got -eq 0 -or $got -gt $need) {
+                # Either an error, or the namespace grew between the two calls.
+                # Both mean the list is not trustworthy - do not loop and do not
+                # guess a count from a partial buffer.
+                $win32 = [int][System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                $result.TableEnumerated = 'UNKNOWN'
+                $result.ProbeErrors += ('acpi-enum rc={0} need={1} win32={2}' -f $got, $need, $win32)
+            }
+            else {
+                $sigs = @()
+                for ($i = 0; $i + 3 -lt $got; $i += 4) {
+                    $sigs += ([uint32]$buf[$i] -bor ([uint32]$buf[$i+1] -shl 8) -bor
+                              ([uint32]$buf[$i+2] -shl 16) -bor ([uint32]$buf[$i+3] -shl 24))
+                }
+                $wpbt = @($sigs | Where-Object { $_ -eq $script:WpbtAcpiSignature })
+                # The COUNT comes from the enumeration. GetSystemFirmwareTable
+                # returns only the FIRST table per signature, so counting with it
+                # undercounts - the documented trap (R-0042).
+                $result.TableCount = $wpbt.Count
+                $result.TableEnumerated = $(if ($wpbt.Count -gt 0) { 'SEEN' } else { 'NOT-SEEN' })
+                $result.IsPartialRead = $true   # the loader's low-memory scan is wider than this list
+
+                if ($wpbt.Count -gt 0) {
+                    $tb = New-Object byte[] 8192
+                    $tlen = [AtpIr.FirmwareApi]::GetSystemFirmwareTable($script:AcpiProviderSignature, $script:WpbtAcpiSignature, $null, 0)
+                    if ($tlen -eq 0) {
+                        $result.ProbeErrors += 'wpbt-size-probe returned 0'
+                    }
+                    else {
+                        $tb = New-Object byte[] $tlen
+                        $tgot = [AtpIr.FirmwareApi]::GetSystemFirmwareTable($script:AcpiProviderSignature, $script:WpbtAcpiSignature, $tb, $tlen)
+                        if ($tgot -gt 0) {
+                            $result.TableLength = [int]$tgot
+                            # The table's own Length field is the first DWORD of
+                            # the ACPI header. Windows requires it to be >= 52 for
+                            # revision 1; a shorter table would not have been
+                            # accepted by the loader, so say so rather than
+                            # hashing whatever came back.
+                            if ($tgot -ge 4) {
+                                $hdr = [uint32]$tb[0] -bor ([uint32]$tb[1] -shl 8) -bor ([uint32]$tb[2] -shl 16) -bor ([uint32]$tb[3] -shl 24)
+                                if ($hdr -ge 52 -and $hdr -le $tgot) {
+                                    $slice = New-Object byte[] $hdr
+                                    [System.Array]::Copy($tb, 0, $slice, 0, $hdr)
+                                    $sha = [System.Security.Cryptography.SHA256]::Create()
+                                    try {
+                                        $result.PayloadSha256 = ([System.BitConverter]::ToString($sha.ComputeHash($slice)) -replace '-', '').ToLowerInvariant()
+                                    }
+                                    finally { $sha.Dispose() }
+                                }
+                                else {
+                                    $result.ProbeErrors += ('wpbt-header Length={0} vs returned {1} - not a table the loader would accept' -f $hdr, $tgot)
+                                }
+                            }
+                        }
+                        else {
+                            $win32 = [int][System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                            $result.ProbeErrors += ('wpbt-read win32={0}' -f $win32)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    catch {
+        $result.TableEnumerated = 'UNKNOWN'
+        $result.ProbeErrors += 'acpi enumeration threw'
+    }
+
+    # ---- 2. the platform binary on disk. ABSENT PROVES NOTHING (R-0041).
+    try {
+        if (Test-Path -LiteralPath $script:WpbtBinPath -PathType Leaf) {
+            $result.BinPresent = $true
+            $fi = Get-Item -LiteralPath $script:WpbtBinPath -Force
+            $result.BinLength = [int]$fi.Length
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try {
+                $fs = [System.IO.File]::OpenRead($fi.FullName)
+                try {
+                    $result.BinSha256 = ([System.BitConverter]::ToString($sha.ComputeHash($fs)) -replace '-', '').ToLowerInvariant()
+                }
+                finally { $fs.Dispose() }
+            }
+            finally { $sha.Dispose() }
+        }
+        else { $result.BinPresent = $false }
+    }
+    catch { $result.ProbeErrors += 'wpbbin probe threw' }
+
+    # ---- 3. the blocker. READ ONLY - see the header for why this is never set.
+    try {
+        if (Test-Path -LiteralPath $script:WpbtSessionManagerKey) {
+            $result.SessionManagerKeyPresent = $true
+            $v = Get-ItemProperty -LiteralPath $script:WpbtSessionManagerKey -Name 'DisableWpbtExecution' -ErrorAction SilentlyContinue
+            if ($null -ne $v -and $null -ne $v.PSObject.Properties['DisableWpbtExecution']) {
+                $result.BlockerValue = $v.DisableWpbtExecution
+                $result.BlockerState = $(if ([int]$v.DisableWpbtExecution -ne 0) { 'SET' } else { 'NOT-SET' })
+            }
+            else { $result.BlockerState = 'NOT-SET' }
+        }
+        else { $result.SessionManagerKeyPresent = $false; $result.BlockerState = 'UNKNOWN' }
+    }
+    catch { $result.ProbeErrors += 'session-manager probe threw' }
+
+    if (-not $result.Note) {
+        $result.Note = ('acpi enum: {0} WPBT table(s) [{1}]; wpbbin.exe {2}; DisableWpbtExecution {3} (undocumented - reported, never set)' -f `
+            $(if ($null -ne $result.TableCount) { $result.TableCount } else { '?' }), $result.TableEnumerated, `
+            $(if ($true -eq $result.BinPresent) { 'present' } elseif ($false -eq $result.BinPresent) { 'not present - proves nothing' } else { 'unchecked' }), `
+            $result.BlockerState)
     }
     return $result
 }
@@ -4571,6 +4791,87 @@ function Invoke-Phase {
             }
             # The removal path does not exist, so the phase cannot claim one ran.
             Write-Status -Status 'NOT RUN' -PhaseId 'S2' -Message 'Device Link / DFCI removal NOT IMPLEMENTED - this phase is detection only'
+        }
+        'S3' {
+            # S3-01: WPBT. Read-only, and the reading order matters: the ACPI table
+            # is the fact, the on-disk binary is corroboration only, and the
+            # blocker value is a report of a setting this tool will not touch.
+            $wp = Get-WpbtState
+            Write-Output ''
+            Write-Output '=== S3 WPBT (read-only, firmware-sourced persistence) ==='
+            Write-Output ("  api available: {0}" -f $wp.ApiAvailable)
+            Write-Output ("  acpi table   : {0}  count={1}" -f $wp.TableEnumerated, $(if ($null -ne $wp.TableCount) { $wp.TableCount } else { '?' }))
+            if ($wp.TableEnumerated -eq 'SEEN') {
+                # The sentence that must not be missed.
+                Write-Output '  ^ WPBT is PUBLISHED. Firmware hands Windows a binary that Session Manager'
+                Write-Output '  ^ launches at every boot, before security software. It comes from firmware, so'
+                Write-Output '  ^ a re-image does NOT remove it, and this is the one S3 persistence that'
+                Write-Output '  ^ survives a disk wipe.'
+                if ($wp.PayloadSha256) {
+                    Write-Output ("  ^ table sha256 : {0}  (length {1})" -f $wp.PayloadSha256, $wp.TableLength)
+                }
+            }
+            elseif ($wp.TableEnumerated -eq 'NOT-SEEN') {
+                # A negative that must not be read as proof (R-0041).
+                Write-Output '  ^ NOT-SEEN, not absent. The Windows loader finds WPBT by scanning LOW'
+                Write-Output '  ^ MEMORY for the signature; the enumerable ACPI list is a narrower view.'
+                Write-Output '  ^ A table the loader accepts can be missing from this list.'
+            }
+            else {
+                Write-Output '  ^ state UNKNOWN - the ACPI enumeration did not complete. This is NOT'
+                Write-Output '  ^ "no WPBT table": an unreadable list and an empty list are different facts.'
+            }
+            if ($true -eq $wp.BinPresent) {
+                Write-Output ("  wpbbin.exe   : present  len={0}" -f $wp.BinLength)
+                if ($wp.BinSha256) { Write-Output ("  ^ sha256     : {0}" -f $wp.BinSha256) }
+            }
+            elseif ($false -eq $wp.BinPresent) {
+                # The trap. This file is rewritten every boot it runs and can
+                # delete itself; its absence asserts nothing.
+                Write-Output '  wpbbin.exe   : not present - AND THAT PROVES NOTHING'
+                Write-Output '  ^ Session Manager rewrites this file every boot it launches; sources report'
+                Write-Output '  ^ it can delete itself after running. Absence is not evidence either way.'
+            }
+            else {
+                Write-Output '  wpbbin.exe   : unchecked'
+            }
+            Write-Output ("  blocker      : DisableWpbtExecution = {0}" -f $wp.BlockerState)
+            Write-Output '  ^ This registry value is UNOFFICIAL in every source that documents it, so it is'
+            Write-Output '  ^ reported and NEVER set here. Setting it now cannot clean the current boot: the'
+            Write-Output '  ^ binary has already run, and the change would only affect the NEXT one.'
+            Write-Output '  ^ The supported lever is firmware - a vendor option or update - or DFCI, which'
+            Write-Output '  ^ is the controlling tenant''s setting, not the owner''s.'
+            if ($wp.BlockerState -eq 'UNKNOWN') {
+                Write-Output '  ^ blocker state UNKNOWN: the Session Manager key could not be read.'
+            }
+            if (@($wp.ProbeErrors).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($wp.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  {0}" -f $wp.Note)
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S3'; action = 'wpbt-audit'; target = 'ACPI:WPBT'; irreversible = $false
+                # The table hash and the binary hash are fingerprints, not
+                # payloads: neither is executable and neither discloses content.
+                value_sha256 = $(if ($wp.PayloadSha256) { $wp.PayloadSha256 } else { $null })
+                value_length = $(if ($null -ne $wp.TableLength) { $wp.TableLength } else { $null })
+                prior_value = $wp.TableEnumerated; prior_value_kind = 'acpi-table-presence'; prior_value_restorable = $false
+                sig_status = 'not-applicable'; error_code = $null
+                note = ('{0}; count={1}; wpbbin={2}; blocker={3}' -f $wp.TableEnumerated, $wp.TableCount, $wp.BinPresent, $wp.BlockerState)
+            } | Out-Null
+
+            if (-not $wp.ApiAvailable) {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message 'no firmware API on this host - WPBT state unknown, not clean'
+            }
+            elseif ($wp.TableEnumerated -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message 'ACPI enumeration failed - WPBT state unknown, not clean'
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S3' -Message ('WPBT table {0}' -f $wp.TableEnumerated)
+            }
+            # No write path exists: user-mode code cannot modify an ACPI table, and
+            # the only local blocker is undocumented and deliberately unset.
+            Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message 'WPBT removal not implemented - firmware-side only; this phase is detection'
         }
         'S10' {
             # S10-A1: AUDIT ONLY. A device that has not completed rotation cannot

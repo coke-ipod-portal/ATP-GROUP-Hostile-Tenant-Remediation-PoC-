@@ -9,6 +9,38 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S3-01 — WPBT forensics, read-only (turn 43, R-0041/R-0042).** The first S3
+  artifact, and the right one to start with: WPBT is the only S3 persistence a
+  disk wipe does not touch. Firmware publishes a signed PE image in physical
+  memory; Windows writes it to `System32\wpbbin.exe` and Session Manager
+  launches it **every boot, before security software initialises**. Re-imaging
+  the OS does not remove it.
+  `Get-WpbtState` enumerates ACPI tables through `EnumSystemFirmwareTables`, and
+  the design turns on four traps that each produce a confident false negative:
+  - **`EnumSystemFirmwareTables(NULL, 0)` returns the REQUIRED SIZE.** It is a
+    size probe, not a failure, and not an empty list. `rc == 0` resolves to
+    UNKNOWN, never to NOT-SEEN.
+  - **`GetSystemFirmwareTable` returns only the FIRST table per signature**, so
+    it can never produce a count. The count comes from the enumeration; the
+    get-call supplies bytes only.
+  - **NOT-SEEN is not absent.** The Windows loader finds WPBT by scanning low
+    memory for the signature plus a valid length and checksum — a *wider* view
+    than the enumerable ACPI list. A table the loader accepts can be missing
+    from it.
+  - **An absent `wpbbin.exe` proves nothing.** The file is rewritten every boot
+    it executes and sources report it can delete itself. The render says so, and
+    a test forbids the phrase "no WPBT" in that branch.
+  The only known local blocker, `DisableWpbtExecution`, is **undocumented in
+  every source that documents it**, so it is L1 and is **read and reported but
+  never set** — and setting it now could not clean the current boot anyway, as
+  the binary has already run. The real levers are firmware (vendor option or
+  update) or DFCI, which is the controlling tenant's setting, not the owner's.
+  10 tests (419 total), coverage row S3-01, guard G-076, PB-0103.
+  **Mutation: 10/10 on the first pass** — the first time this lap — because the
+  assertions were written against live branches and predicates *before* the
+  mutation ran, rather than repaired after a survivor appeared.
+  `docs/S3-COVERAGE.md` records the honest position: **1 of S3's 4 artifacts**
+  implemented, the other three NOT IMPLEMENTED, and the cursor does not advance.
 - **S2 EXIT clause 4 — read-only Secure Boot key-store audit (turn 42, R-0040).**
   The S2 wrap audited each of the five §8 S2 EXIT clauses against the source
   instead of assuming detector coverage exhausted them. Clause 4 was **unmet**:

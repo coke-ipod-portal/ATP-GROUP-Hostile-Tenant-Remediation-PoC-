@@ -1465,5 +1465,135 @@ class SecureBootKeyStoreTest(unittest.TestCase):
                          "the fingerprint itself must be printed, not a stand-in")
 
 
+
+class WpbtForensicsTest(unittest.TestCase):
+    """S3-01: WPBT forensics, the first S3 artifact.
+
+    WPBT is the only S3 persistence a disk wipe does not touch: firmware
+    publishes a PE image, Windows writes it to System32\wpbbin.exe and Session
+    Manager launches it every boot, before security software (R-0041).
+
+    The tests defend three SEPARATE questions that a careless implementation
+    collapses into one verdict: is a table published, is a binary on disk, and is
+    a blocker configured. Two of the three have negatives that prove nothing.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-WpbtState")
+        cls.code = strip_comments(cls.fn)
+        cls.s3 = cls.src[cls.src.index("'S3' {"):]
+        cls.s3 = cls.s3[:cls.s3.index("'S10' {")]
+
+    # ---- the size probe. A documented trap, not a style preference.
+    def test_size_probe_is_not_read_as_absence(self):
+        """EnumSystemFirmwareTables(NULL,0) returning 0 is the required size, not a failure.
+
+        The API returns the required size when the buffer is too small, which on
+        the first call is always. Treating rc==0 as "no tables" would report a
+        clean device on one that publishes WPBT.
+        """
+        probe = self.code[self.code.index("$need = "):]
+        probe = probe[:probe.index("else {")]
+        self.assertIn("$need -eq 0", probe)
+        # A zero from the probe must resolve to UNKNOWN, never to NOT-SEEN.
+        self.assertIn("'UNKNOWN'", probe)
+        self.assertNotIn("'NOT-SEEN'", probe,
+                         "a failed size probe cannot conclude there is no table")
+
+    def test_wpbt_count_comes_from_enumeration_not_from_the_get_call(self):
+        """GetSystemFirmwareTable returns only the FIRST table per signature.
+
+        Counting with the get-call undercounts whenever firmware publishes more
+        than one WPBT, which the ACPI provider explicitly supports enumerating.
+        """
+        self.assertIn("$wpbt = @($sigs |", self.code)
+        self.assertIn("$result.TableCount = $wpbt.Count", self.code)
+        # The get-call's return must never be assigned to TableCount.
+        for line in self.code.splitlines():
+            if "TableCount" in line and "=" in line:
+                self.assertNotIn("$tgot", line,
+                                 "a single-table read cannot produce a count")
+                self.assertNotIn("$tlen", line)
+
+    # ---- the negative that proves nothing.
+    def test_absent_wpbbin_is_rendered_as_proving_nothing(self):
+        """The file is rewritten every boot it runs and can delete itself.
+
+        If absence were rendered as "no WPBT", every machine where wpbbin.exe
+        self-deleted would look clean while still booting the payload.
+        """
+        seg = self.s3[self.s3.index("elseif ($false -eq $wp.BinPresent)"):]
+        seg = seg[:seg.index("else {")]
+        self.assertIn("PROVES NOTHING", seg)
+        self.assertIn("can delete itself", seg)
+        # And it must NOT appear in the same breath as a clean verdict.
+        self.assertNotIn("no WPBT", seg.lower().replace("proves nothing", ""))
+
+    def test_not_seen_is_not_absent(self):
+        """The loader scans low memory; the enum is a narrower view (R-0041)."""
+        seg = self.s3[self.s3.index("elseif ($wp.TableEnumerated -eq 'NOT-SEEN')"):]
+        seg = seg[:seg.index("else {")]
+        self.assertIn("NOT-SEEN, not absent", seg)
+        self.assertIn("LOW", seg)
+        self.assertIn("narrower", seg)
+
+    def test_unreadable_enumeration_never_renders_like_an_empty_one(self):
+        """UNKNOWN and NOT-SEEN must take different branches."""
+        self.assertIn("if ($wp.TableEnumerated -eq 'SEEN')", self.s3)
+        self.assertIn("elseif ($wp.TableEnumerated -eq 'NOT-SEEN')", self.s3)
+        # The wording lives across a line break in the source, so assert the
+        # stable fragments rather than one exact sentence.
+        self.assertIn("state UNKNOWN", self.s3)
+        self.assertIn("different facts", self.s3)
+        self.assertIn("an unreadable list and an empty list", self.s3)
+
+    # ---- the blocker: reported, never set.
+    def test_blocker_is_never_written(self):
+        """DisableWpbtExecution is undocumented in EVERY source (R-0042).
+
+        §7.4 forbids implementing an L1 claim. Reading it is reporting a
+        defensible fact; writing it would be shipping an unsourced behaviour
+        change to the Session Manager key.
+        """
+        for banned in ("Set-ItemProperty", "New-ItemProperty", "Remove-ItemProperty",
+                       "reg add"):
+            self.assertNotIn(banned, self.code,
+                             f"{banned} reaches an undocumented blocker setting")
+        self.assertIn("Get-ItemProperty", self.code, "the value must still be READ")
+
+    def test_blocker_absent_is_reported_as_a_state_not_a_finding(self):
+        self.assertIn("'NOT-SET'", self.code)
+        self.assertIn("BlockerState = 'UNKNOWN'", self.code)
+        # The render must explain why setting it now cannot fix the current boot.
+        self.assertIn("cannot clean the current boot", self.s3)
+
+    # ---- no write path anywhere in the phase.
+    def test_phase_acquires_no_firmware_write_path(self):
+        for banned in ("SetFirmwareEnvironmentVariable", "Set-SecureBootUEFI",
+                       "bcdedit", "New-Service", "schtasks"):
+            self.assertNotIn(banned, self.code)
+            self.assertNotIn(banned, self.s3)
+
+    # ---- capability delivery.
+    def test_wpbt_state_reaches_the_operator_and_the_journal(self):
+        self.assertRegex(self.s3, r"\$wp = Get-WpbtState\s*\n")
+        self.assertNotRegex(self.s3, r"if \(\$false\) \{[^}]*Get-WpbtState")
+        self.assertIn("S3 WPBT", self.s3)
+        self.assertIn("wpbt-audit", self.s3)
+        # The table fingerprint, not just its presence, must be printed.
+        # {0} is the placeholder; the ARGUMENT after -f is what must be the hash.
+        rendered = re.search(r"table sha256 : \{0\}[^\n]*-f \$wp\.(\w+)", self.s3)
+        self.assertIsNotNone(rendered, "the table hash must reach the report")
+        self.assertEqual(rendered.group(1), "PayloadSha256")
+
+    def test_phase_ends_not_run_for_the_removal_it_cannot_do(self):
+        """S3 removes nothing; a green status would be a false completion."""
+        tail = self.s3[self.s3.index("Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message 'WPBT removal"):]
+        self.assertIn("detection", tail)
+        self.assertNotRegex(self.s3.lower(), r"wpbt removed|removal complete|cleared successfully")
+
+
 if __name__ == "__main__":
     unittest.main()

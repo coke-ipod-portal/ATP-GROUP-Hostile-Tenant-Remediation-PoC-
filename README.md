@@ -109,6 +109,30 @@ What it does report is presence, length, and a SHA-256 over exactly the bytes th
 firmware returned, per variable. That is enough to prove a key store *changed*
 between two runs without putting a certificate into a report.
 
+### WPBT: the persistence a re-image does not remove
+
+The Windows Platform Binary Table is an ACPI table. Firmware publishes a signed
+PE image in physical memory; Windows writes it to `C:\Windows\System32\wpbbin.exe`
+and Session Manager launches it at every boot, *before* security software
+initialises. Because the payload lives in firmware, reinstalling Windows does not
+remove it (R-0041).
+
+Reading it honestly means resisting three tempting negatives:
+
+- `EnumSystemFirmwareTables` with a null buffer returns the **required size**, so
+  a zero is a failure, not an empty list.
+- `GetSystemFirmwareTable` returns only the **first** table per signature, so it
+  cannot count them.
+- The Windows loader finds WPBT by scanning **low memory**, a wider search than
+  the enumerable ACPI list — so "not in the list" is not "not present", and an
+  absent `wpbbin.exe` proves nothing at all, because the file is rewritten every
+  boot it runs and can delete itself.
+
+The only local switch, `DisableWpbtExecution`, is undocumented in every source
+that describes it. This tool reads and reports it and never sets it. The
+supported lever is firmware — a vendor option or update — or DFCI, which is the
+controlling tenant's setting rather than the owner's.
+
 ### Validation reality
 
 The sandbox is Linux. Windows PowerShell, DISM, WMI, UEFI variable access, VM,
