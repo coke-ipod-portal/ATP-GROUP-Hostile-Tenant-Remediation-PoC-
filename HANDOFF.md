@@ -1,5 +1,5 @@
 cursor: S1 / Lap 3 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: d7b31b2
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: 6a64ca5
 next action (single): S1-17 (rogue-device / device-code artifacts) in docs/s1-coverage.json — the ONLY row left without a detector, and it needs research BEFORE code: the contract names it by file extension only (.pem/.key/.json/.pfx with roadtx, GraphSpy, iAuthFlow-Device) and carries no Microsoft source, so §7.4 makes it L1 and a filename glob is not a detector. Establish a sourced pattern table first (the S1-16 route), then implement — and when a path cannot be sourced, name the absence and assert it with a test rather than guessing. After S1-17 the remaining gap is tests only: S1-04 and S1-07.
 start command: python3 tools/state.py && /tmp/tsvenv/bin/python tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift -- never hand-type a number (PB-0016, V-097, V-107). V-109 fails if validation/records.json digests go stale.
