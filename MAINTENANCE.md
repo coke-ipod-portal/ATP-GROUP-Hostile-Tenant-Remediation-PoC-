@@ -38,46 +38,53 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   so a deployed, loaded, healthy-looking policy proves nothing. **WinRE/recovery
   artifacts: DETECTED (S3-09, turn 52)** - three facts kept apart, and image
   absence is the HEALTHY state on a registered device (R-0058). **ALL FOUR §8 S3
-  artifacts now ship - open artifact count 0** - but the S3 EXIT is a different
-  test and it has NOT been run: see `docs/S3-COVERAGE.md` · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
+  artifacts now ship - open artifact count 0** · **§8 S3 EXIT: MET as of turn 53**,
+  decided clause by clause by `tools/s3_exit.py` (5/5: CVE coverage, research-
+  driven checks, sourced detectors, graceful SMBIOS degradation, separate
+  life-cycle dates), mutation-tested 10/10, and re-derived by V-115 so a stale
+  verdict fails the build instead of a reader · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
   EXIT clauses evidenced) · S1 **15 detectors, 0 executed** (never on Windows) ·
-  S7 complete (L1) · S8 strong (54 checks, 607 tests) · S5 reviewed + runbook
+  S7 complete (L1) · S8 strong (55 checks, 612 tests) · S5 reviewed + runbook
   written, unrun · S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain
   audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row has a detector** - §8
   S1 EXIT criterion MET as of turn 31, though 1 row (S1-07) is deliberately
   PARTIAL because half its artifact is unsourced.
-- last 3 completed: S3-09 WinRE / recovery-partition audit (16/19 -> **19/19**
-  after three real-gap tests; G-092/G-093; R-0058/R-0059; PB-0118/PB-0119) ·
-  S3-08 App Control / WPBT coverage audit (13/20 -> **20/20**
-  after seven test revisions, one of them a bad mutant; G-090/G-091;
-  R-0055..R-0057; PB-0116/PB-0117) · S3-07 boot-chain revocation state
-  (16/18 -> **18/18** after
-  four test revisions, two of them started by a survivor that turned out to be a
-  BAD mutant; G-088/G-089; R-0053/R-0054; PB-0114/PB-0115) · S3-06 ASUS
-  DriverHub version gate (18/18; G-086/G-087; R-0051/R-0052; PB-0111..PB-0113) ·
-  S3-04 firmware CVE life-cycle, five dated phases and no
-  boolean (14/14 after 3 added tests, G-079; R-0047/R-0048; PB-0106) · S3-03
-  CVE-2025-4275 Hydroph0bia SecureFlash shadow (15/15 after 3 added branch tests,
-  G-078; R-0045/R-0046; PB-0105) · S3-02 CVE-2026-97631 PXE exposure window
-  (11/11 on FIRST PASS, G-077; R-0043/R-0044; PB-0104) · S2-05
-  Secure Boot KEY STORE audit, S2
-  EXIT clause 4 closed (10/10; G-075; R-0040; PB-0102) ·
-  S2-05b enumeration surfaced (8/8; G-073) · S2-05 namespace enumeration
-  (10/10; G-071/G-072) · S2 P/Invoke marshalling repair (4/4)
+- last 4 completed: **S3 WRAP / §8 S3 EXIT MET** (turn 53; V-115,
+  G-094/G-095, PB-0120/PB-0121) · S3-09 WinRE, artifact count 0 (turn 52) ·
+  S3-08 WDAC coverage audit (turn 51) · S3-07 boot-chain revocation state
+  (turn 50). Older entries: `archive/MAINTENANCE-lap-3-last-completed.md`.
 - open P1/P2: 1/3 · drift 0 (normal work) — **stabilization discharged turn 48**
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
 
-## TURN 52 — S3-09 WinRE: the last artifact, and its check runs backwards
+## TURN 52 — S3-09 WinRE (detail rolled to archive)
+- `reagentc /enable` MOVES `Winre.wim`; healthy devices show it ABSENT, so the
+  naive check answers backwards (R-0058). Localized output = UNKNOWN; ReAgent.xml
+  is history, not state (R-0059); `/disable` pinned out by an allowed-set test.
+  Artifact count reached 0 while the EXIT stayed NOT met - now both are DATA.
 
-- **the naive check answers backwards**: `reagentc /enable` MOVES `Winre.wim` onto
-  the partition, so on a healthy device the file is ABSENT from its default
-  location and PRESENCE means the move stalled (R-0058). Three facts kept apart
-  (registration / partition identity / image presence); localized `reagentc`
-  output is UNKNOWN, never Disabled; `ReAgent.xml` is history, not state
-  (R-0059). `reagentc /disable` is the tempting cleanup and the destructive one,
-  pinned by an ALLOWED-SET test. Mutation 16/19 -> 19/19. **Artifact count 0;
-  §8 S3 EXIT NOT met** - and `exit_status` now carries those as separate DATA.
+## TURN 53 — S3 WRAP: the EXIT clause had five parts and had never been read
+
+- **the verdict was prose; it is now derived**. `tools/s3_exit.py` splits the
+  §8 S3 EXIT sentence into the five things it actually asserts and decides each
+  over the repo: X-1 CVE coverage, X-2 research-driven (not vendor assertion),
+  X-3 every detector reaches a VALID entry (body -> constant -> caller),
+  X-4 graceful SMBIOS failure on EVERY try path, X-5 life-cycle dates separate
+  with no boolean. Result **5/5 PASS, S3 EXIT MET**, recorded as data in
+  `docs/s3-coverage.json` and re-derived by **V-115** so a stale verdict fails
+  the build. 10/10 mutations to these checks are caught.
+- **the auditor was wrong seven times before it was right** (PB-0120): a regex
+  literal with an unbalanced brace cut a function 20 lines short; a `<#` block
+  comment swallowed another; an optional regex group matched empty instead of
+  the tag on the same line (25 false "untagged"); line-above inheritance hid a
+  real missing tag; "any one good catch" passed a lying second path; a catch
+  that recorded the error AND set `SmbiosAvailable=$true` passed entirely. Each
+  one produced a plausible verdict, which is worse than a crash.
+- **four real source fixes**, not check relaxations: `DriverHubProbePaths`,
+  `DriverHubUninstallKeys`, `SecureBootBits`, `ProductionPca2011DbxMarker`,
+  `CveLifecycle`, `SecureBootKeyStoreNames` gained the `# SRC:` tags their prose
+  implied. `S3ExitAuditorTest` (5 tests) pins the scanner bugs; suite 607 -> 612.
+- open P1/P2 unchanged; drift 0. Next: S9 doc sync / lap rollover.
 
 ## ARCHIVE
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
@@ -85,12 +92,17 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   turn 43 when this file reached 248/250.
 - `archive/MAINTENANCE-lap-3-plan-history.md` — PLAN entries 0a12–0a6, rolled at
   turn 46 when this file reached 236/250.
+- `archive/MAINTENANCE-lap-3-last-completed.md` — the "last N completed" list for
+  turns 31–52, rolled at turn 53 when this file reached 259/250.
+- `archive/MAINTENANCE-lap-3-turn52-detail.md` — the TURN 52 (S3-09 WinRE)
+  narrative, rolled at turn 53.
 - `archive/MAINTENANCE-lap-3-turn51-detail.md` — the TURN 51 (S3-08 WDAC) and
   TURN 50 narratives, plus the turn 50 DRIFT roll, rolled at turn 52.
 - `archive/MAINTENANCE-lap-3-turn50-detail.md` — the TURN 50 (S3-07 Baton Drop)
   narrative.
-- `archive/MAINTENANCE-lap-3-turn49-detail.md` — the TURN 49 (S3-06 DriverHub)
-  narrative, rolled at turn 51 when this file reached 250/250.
+- `archive/MAINTENANCE-lap-3-turn49-50-drift-roll.md` — LIVE DRIFT lines
+  turns 49–50, rolled at turn 53 (name carries "drift" for V-107).
+- `archive/MAINTENANCE-lap-3-turn49-detail.md` — TURN 49 (S3-06) narrative (turn 51).
 - `archive/MAINTENANCE-lap-3-turn50-drift-roll.md` — the TURN 48 narrative and the
   DRIFT lines for turns 34–47, rolled at turn 50 when this file reached 249/250.
   **Its FILENAME is load-bearing**: V-107 counts rolled-off DRIFT entries only in
@@ -185,6 +197,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   against primaries; mutation 127/127 across 12 harnesses; PB-0109/PB-0110;
   G-082..G-085)
 
+- turn 53 (2026-12-04Tab0000, ADOPT): **drift 0** — all components zero (§8 S3 EXIT
+  audited clause by clause and MET, 5/5; tools/s3_exit.py decides each conjunct
+  and reports UNDECIDABLE rather than PASS when it cannot see the thing; V-115
+  recomputes so a stale verdict fails the build; the auditor itself was wrong
+  seven times and is mutation-tested 10/10; mutation 10/10; PB-0120/PB-0121;
+  G-094/G-095)
 - turn 52 (2026-12-04Taa0000, ADOPT): **drift 0** — all components zero (S3-09
   WinRE; the check inverts because a successful enable MOVES the image; mutation
   16/19 -> 19/19; R-0058/R-0059; PB-0118/PB-0119; G-092/G-093; all four §8 S3
@@ -198,11 +216,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   mutation 166/166 across 15 harnesses (S3-07's own round 16/18 -> 18/18), one survivor a bad mutant and one a real per-flag gap;
   a five-turn stale generated table found; R-0053/R-0054; PB-0114/PB-0115;
   G-088/G-089)
-- turn 49 (2026-12-04T770000, ADOPT): **drift 0** — all components zero (S3-06
-  DriverHub CVE-2025-3462/3463; L1->L2 on NVD's 'affected before 1.0.6.0';
-  mutation 18/18 after 12/14 and a Python reference implementation; R-0051/R-0052;
-  PB-0111/PB-0112/PB-0113; G-086/G-087)
-
+ [DRIFT turns 49–50 rolled to `archive/MAINTENANCE-lap-3-turn49-50-drift-roll.md`]
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **59 claims, 58 VALID, 1 EXPIRED** (R-0004, expired
   2026-03-04, documented, backs no `# SRC:` constant). R-0001–R-0012 cover

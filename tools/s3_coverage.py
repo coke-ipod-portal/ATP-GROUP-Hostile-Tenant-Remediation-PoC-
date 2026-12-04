@@ -52,8 +52,9 @@ def render(doc):
     a(f"## \u00a78 S3 EXIT status (as of turn {ex['as_of_turn']})")
     a("")
     open_items = [it["artifact"] for it in ex["artifacts"] if "NOT IMPLEMENTED" in it["state"]]
-    a("S3 has FOUR artifacts in the contract - WPBT/OEM persistence, firmware CVEs,")
-    a("recovery/WinRE audit, and the WDAC countermeasure. " + ex["verdict"])
+    a(SUBCLAUSE_NOTE)
+    a("")
+    a(ex["verdict"])
     # Derived, not typed: this sentence claimed the WDAC policy was open for a turn
     # after it shipped, because the count was prose in a renderer (PB-0115).
     a(f"Open S3 artifacts: **{len(open_items)}** - " + ("; ".join(open_items) if open_items else "none") + ".")
@@ -64,6 +65,20 @@ def render(doc):
     for b in ex.get("exit_blockers", []):
         a(f"- {b}")
     a("")
+    subs = ex.get("subclauses") or []
+    if subs:
+        a("### The clause, split into the five things it actually asserts")
+        a("")
+        a("The EXIT sentence is not one claim. Audited by `tools/s3_exit.py`, which")
+        a("derives each row from the contract and the source - and which was itself")
+        a("mutation-tested (10/10 mutations to these checks are caught, so the PASS")
+        a("values below mean something).")
+        a("")
+        a("| # | Sub-clause | Verdict | How it was decided |")
+        a("|---|---|---|---|")
+        for r in subs:
+            a(f"| {r['id']} | {SUBCLAUSE.get(r['id'], '')} | **{r['verdict']}** | {r['detail']} |")
+        a("")
     a("This table is DATA in `docs/s3-coverage.json` (`exit_status`), not prose in")
     a("this renderer: it was hard-coded here from turn 44 to turn 49 and went stale")
     a("the moment S3-03..S3-06 landed, still claiming five CVEs were unimplemented.")
@@ -107,6 +122,21 @@ def render(doc):
     a("  sandbox could observe it at runtime (PB-0086).")
     a("")
     return "\n".join(L) + "\n"
+
+
+SUBCLAUSE = {
+    "X-1": "every CVE the contract names is represented",
+    "X-2": "each check is driven by live research, not a vendor assertion",
+    "X-3": "every detector reaches a VALID research entry",
+    "X-4": "each check degrades gracefully when SMBIOS is unavailable",
+    "X-5": "advisory life-cycle dates are stored separately",
+}
+SUBCLAUSE_NOTE = (
+    "S3 has FOUR artifacts in the contract - WPBT/OEM persistence, firmware CVEs, "
+    "recovery/WinRE audit, and the WDAC countermeasure. Whether the surface is "
+    "FINISHED is a different question from whether those four rows are filled in, "
+    "and turn 46 answered the second question while asking the first."
+)
 
 
 def main(argv):

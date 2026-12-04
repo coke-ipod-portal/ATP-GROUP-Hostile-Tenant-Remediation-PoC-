@@ -1936,6 +1936,59 @@ def check_s3_cve_enumeration(report):
          else f"all {len(required)} contract-named S3 CVEs enumerated in STATE-INDEX")))
 
 
+def check_s3_exit_clause(report):
+    """V-115: the §8 S3 EXIT verdict in the docs must equal what the code earns.
+
+    Turn 52 closed with `exit_met: false` and no way to tell whether that was
+    the truth or a sentence someone stopped updating. So the clause is now
+    decided by `tools/s3_exit.py` over the repository, and this check compares
+    that live result with the recorded `exit_status`. Either direction fails:
+    a recorded MET the code does not earn is the turn-46 false completion, and a
+    recorded NOT MET the code does earn is a document that understates the work
+    and will be "fixed" by hand later.
+    """
+    tool = ROOT / "tools" / "s3_exit.py"
+    cov = ROOT / "docs" / "s3-coverage.json"
+    if not tool.exists() or not cov.exists():
+        report.add(Result("V-115", "§8 S3", "NOT RUN", "tools/s3_exit.py or coverage json absent"))
+        return
+    sys.path.insert(0, str(ROOT / "tools"))
+    try:
+        import importlib
+        s3e = importlib.import_module("s3_exit")
+        importlib.reload(s3e)
+    except Exception as exc:
+        report.add(Result("V-115", "§8 S3", "FAIL", f"s3_exit.py does not import: {exc}"))
+        return
+    import io
+    from contextlib import redirect_stdout
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        rc = s3e.main(["--json"])
+    try:
+        live = json.loads(buf.getvalue())
+    except Exception:
+        report.add(Result("V-115", "§8 S3", "FAIL", "s3_exit.py emitted no parsable JSON"))
+        return
+    doc = json.loads(cov.read_text(encoding="utf-8"))
+    recorded = bool(doc.get("exit_status", {}).get("exit_met"))
+    subs = doc.get("exit_status", {}).get("subclauses", [])
+    live_subs = {r["id"]: r["verdict"] for r in live["subclauses"]}
+    drift = [f"{k}: recorded {v} vs live {live_subs.get(k)}"
+             for k, v in ((r["id"], r["verdict"]) for r in subs) if live_subs.get(k) != v]
+    if recorded != live["exit_met"]:
+        report.add(Result("V-115", "§8 S3", "FAIL",
+                          f"recorded exit_met={recorded} but the code earns {live['exit_met']} "
+                          f"(sub-clauses: {live_subs})"))
+    elif drift:
+        report.add(Result("V-115", "§8 S3", "FAIL", f"sub-clause verdicts are stale: {drift}"))
+    else:
+        passed = sum(1 for v in live_subs.values() if v == "PASS")
+        report.add(Result("V-115", "§8 S3", "PASS",
+                          f"recorded exit_met={recorded} matches the code; "
+                          f"{passed}/{len(live_subs)} sub-clauses PASS and agree"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
@@ -1945,7 +1998,7 @@ def main() -> int:
                check_no_network_identity_probe, check_research_expiry,
                check_memory_freshness, check_handoff_is_current,
                check_playbook_status, check_no_post_run_revert,
-               check_s3_cve_enumeration):
+               check_s3_cve_enumeration, check_s3_exit_clause):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

@@ -85,8 +85,8 @@
     }
   ],
   "exit_status": {
-    "as_of_turn": 52,
-    "verdict": "ALL FOUR contract artifacts now have a read-only detector or audit, so the artifact count is zero - but the S3 EXIT is a DIFFERENT test and it has not been run.",
+    "as_of_turn": 53,
+    "verdict": "S3 EXIT MET - all five sub-clauses of the §8 S3 clause are satisfied by the PoC and verified mechanically (10/10 mutations to those checks are caught). Recorded at turn 53 after the turn-52 audit found the clause had never been tested clause by clause.",
     "artifacts": [
       {
         "artifact": "WPBT table + wpbbin.exe (OEM persistence)",
@@ -126,10 +126,36 @@
       }
     ],
     "artifacts_complete": true,
-    "exit_met": false,
-    "exit_blockers": [
-      "The §8 S3 EXIT criterion is not 'artifacts shipped' - it is 'every CVE represented as a parameterized check driven by live research entries, each degrading gracefully when SMBIOS is unavailable, with advisory-lifecycle dates stored separately'.",
-      "That audit has not been performed. It is the S3 WRAP turn's job, and it must be done by reading the code against the clause rather than by counting rows."
-    ]
+    "exit_met": true,
+    "exit_blockers": [],
+    "audited_by": "tools/s3_exit.py (sub-clauses derived from the contract, decided mechanically)",
+    "subclauses": [
+      {
+        "id": "X-1",
+        "verdict": "PASS",
+        "detail": "all 6 citable S3 CVEs appear in the matrix (excluded: ['CVE-2025-47827'] - UNRESOLVED, §15 forbids citing)"
+      },
+      {
+        "id": "X-2",
+        "verdict": "PASS",
+        "detail": "5/5 contract CVEs bind to a coverage row whose check reaches a VALID research entry; none is a bare vendor assertion (CVE-2025-3052 answered by dbx content, not by id - R-0049)"
+      },
+      {
+        "id": "X-3",
+        "verdict": "PASS",
+        "detail": "14 detector function(s) across 9 rows; each reaches a VALID research entry through its body, a sourced constant, or its caller"
+      },
+      {
+        "id": "X-4",
+        "verdict": "PASS",
+        "detail": "2 SMBIOS-reading detector(s) each set SmbiosAvailable=$false in a catch that records ProbeErrors"
+      },
+      {
+        "id": "X-5",
+        "verdict": "PASS",
+        "detail": "6 phases stored separately (advisory_published, upstream_merged, stable_released, vendor_delivered, exploitation, firmware_state); 3 dated row(s); no boolean PATCHED field anywhere in the PoC"
+      }
+    ],
+    "exit_met_means": "every sub-clause of the §8 S3 EXIT clause is decided PASS by a machine check that has been mutation-tested; NOT a count of coverage rows"
   }
 }

@@ -2368,14 +2368,14 @@ $script:SecureBootControlKey    = 'HKLM:\SYSTEM\CurrentControlSet\Control\Secure
 $script:SecureBootUpdateTask    = '\Microsoft\Windows\PI\Secure-Boot-Update'          # SRC: R-0054
 # Documented AvailableUpdates bitmask values (R-0054). Each is an OPT-IN flag, not a
 # cumulative state, so they are reported separately and never summed into a score.
-$script:SecureBootBits = @(
+$script:SecureBootBits = @(  # SRC: R-0054
     @{ Mask = 0x5944; Name = 'DEPLOY-2023-CA-AND-BOOTMGR'; Desc = '2023 certificates plus 2023-signed boot manager' },
     @{ Mask = 0x0080; Name = 'REVOKE-PCA-2011-IN-DBX';     Desc = 'adds Windows Production PCA 2011 to dbx - the Baton Drop revocation' },
     @{ Mask = 0x0200; Name = 'APPLY-SVN-UPDATE';           Desc = 'Secure Version Number update that makes boot-manager rollback self-refusing' }
 )
 # The authoritative positive test from KB5025885 is a dbx CONTENT match, not a flag
 # read: dbx may carry the revocation because firmware/OEM delivered it directly.
-$script:ProductionPca2011DbxMarker = 'Microsoft Windows Production PCA 2011'
+$script:ProductionPca2011DbxMarker = 'Microsoft Windows Production PCA 2011'  # SRC: R-0054
 
 # S3-08: App Control (WDAC) policy state - contract §8 S3 "ship a WDAC-based WPBT
 # blocking policy as the primary local countermeasure". The countermeasure is not
@@ -2400,14 +2400,14 @@ $script:DriverHubDefaultPort     = 53000              # SRC: R-0052  (127.0.0.1:
 # Candidate install locations. DriverHub has NO GUI and is installed by the BIOS
 # via WPBT, so there is no Start Menu shortcut to resolve and the install path is
 # not published by ASUS. A miss here means NOT-LOCATED, never 'not installed'.
-$script:DriverHubProbePaths = @(
+$script:DriverHubProbePaths = @(  # SRC: R-0051
     'C:\Program Files (x86)\ASUS\DriverHub',
     'C:\Program Files\ASUS\DriverHub',
     'C:\Program Files (x86)\ASUS\ASUS DriverHub',
     'C:\Program Files\ASUS\ASUS DriverHub'
 )
 $script:DriverHubBinaryPattern = 'DriverHub*.exe'    # SRC: R-0052
-$script:DriverHubUninstallKeys = @(
+$script:DriverHubUninstallKeys = @(  # SRC: R-0051
     'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
     'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
 )
@@ -2453,7 +2453,7 @@ $script:InsydeFirmwareHints        = @('Insyde', 'InsydeH2O', 'Insyde Corp')   #
 # FirmwareState is deliberately NOT among the dates: it is a property of the
 # device in hand, and no upstream or vendor date can imply it.
 $script:CveLifecyclePhases = @('advisory_published', 'upstream_merged', 'stable_released', 'vendor_delivered', 'exploitation', 'firmware_state')  # SRC: R-0047
-$script:CveLifecycle = @(
+$script:CveLifecycle = @(                                                                          # SRC: R-0047, R-0045
     @{ Cve = 'CVE-2026-97631'; AdvisoryPublished = '2026-10-22'; UpstreamMerged = '2026-10-15'
        StableReleased = '2026-11-23'; VendorDelivered = 'HPE 2026-11-23; RHEL10 2026-11-09, RHEL9 2026-11-19, RHEL8 2026-12-01'
        Exploitation = 'none-recorded'; FirmwareState = 'UNKNOWN' }                                    # SRC: R-0047
@@ -2635,7 +2635,7 @@ $script:OobeGuardVariableName = 'FORCED_NETWORK_FLAG'                      # SRC
 # state, not a finding.
 $script:SecureBootGlobalNamespace = '{8be4df61-93ca-11d2-aa0d-00e098032b8c}'  # SRC: R-0040
 $script:SecureBootDbNamespace     = '{d719b2cb-3d3a-4596-a3bc-dad00e67656f}'  # SRC: R-0040
-$script:SecureBootKeyStoreNames   = @(
+$script:SecureBootKeyStoreNames   = @(    # SRC: R-0040  (names carry the namespaces' provenance; the list itself is derived)
     [pscustomobject]@{ Name = 'PK';  Namespace = $script:SecureBootGlobalNamespace; Role = 'root-of-trust' }
     [pscustomobject]@{ Name = 'KEK'; Namespace = $script:SecureBootGlobalNamespace; Role = 'authorises-db-dbx' }
     [pscustomobject]@{ Name = 'db';  Namespace = $script:SecureBootDbNamespace;     Role = 'authorised-signatures' }

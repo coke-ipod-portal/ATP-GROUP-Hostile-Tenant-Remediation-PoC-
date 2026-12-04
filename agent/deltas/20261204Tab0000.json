@@ -1,0 +1,43 @@
+{
+  "turn": "2026-12-04Tab0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0120",
+        "kind": "FAILURE_MODE",
+        "status": "ACTIVE",
+        "src": [],
+        "helpful": 0, "harmful": 0, "seen": 1, "rrr": 1,
+        "created": "2026-12-04", "last_used": "2026-12-04", "supersedes": null,
+        "scope": ["META", "S3"], "severity": "HIGH",
+        "sig": "the auditor's own scanner invents structure inside comments and string literals",
+        "trigger": "Writing a tool that decides a requirement by parsing source text - brace matching, function extents, catch blocks, tag proximity.",
+        "wrong_assumption": "If the tool finds the closing brace, the function ends there.",
+        "root_cause": "Seven distinct false verdicts in ONE turn, all from the same cause, each one looking like a fact about the code under audit: (1) a regex literal '\\\\{[^}]+\\\\}' holding an unbalanced '}' cut Get-WinReArtifactState 20 lines short, so it appeared unsourced; (2) a <# block comment in a function header, which is PROSE, swallowed the body of Get-SecureFlashExposureState; (3) an optional regex group matched EMPTY instead of the '# SRC:' tag on the same line, so 25 sourced constants looked untagged; (4) a line-above inheritance rule let a real missing tag hide behind the neighbour's tag; (5) 'any one good catch' let a second catch that assigned SmbiosAvailable=$true pass; (6) a catch that recorded ProbeErrors AND claimed SmbiosAvailable=$true passed the whole check; (7) '[^}]*' inside a format string ended a catch early. Every one of these produced a plausible-looking verdict - which is worse than a crash, because a crash does not get written into a document.",
+        "correction": "A source-scanning tool needs its OWN mutation tests before its verdicts are trusted. Write the tokeniser once (block comments, line comments, single/double quotes, doubled-quote escapes) and reuse it for every extent query - function bodies, catch blocks, try blocks. Never infer provenance from adjacency. Then mutation-test the tool itself: for each clause it decides, write a mutation that should turn it red and prove it does. A check that has never failed has not been shown to work.",
+        "oracle": "tests/test_device_link.py::S3ExitAuditorTest (5 tests, incl. an end-to-end run against a mutated repo copy)",
+        "guard": "G-094 (S3ExitAuditorTest + /tmp/mut53.py 10/10)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0121",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0049"],
+        "helpful": 0, "harmful": 0, "seen": 1, "rrr": 1,
+        "created": "2026-12-04", "last_used": "2026-12-04", "supersedes": null,
+        "scope": ["S3", "META"], "severity": "HIGH",
+        "sig": "an EXIT clause read as one sentence is never actually tested",
+        "trigger": "A contract section ends with an EXIT clause and the work has produced a table of artifacts, all filled in.",
+        "wrong_assumption": "All four artifacts ship, therefore the section's EXIT is met.",
+        "root_cause": "The clause had five separate assertions in it (coverage of every named CVE, parameterized checks driven by live research, graceful SMBIOS degradation, separately stored life-cycle dates) and nobody had ever checked them one by one. Turn 46's false '4 of 4' came from counting rows against a self-chosen denominator; the same move at the clause level is to quote the clause and assert it. A conjunction is only as true as its least-tested conjunct, and prose verdicts are unfalsifiable.",
+        "correction": "Split the EXIT sentence into its conjuncts, and make each conjunct a machine check over the actual artifact. Report UNDECIDABLE rather than PASS when the check cannot see the thing. Then record the result as DATA in the coverage file and add a validator check that recomputes it, so a stale verdict fails the build instead of being discovered by a reader.",
+        "oracle": "tools/validate.py::check_s3_exit_clause (V-115)",
+        "guard": "V-115 fails in either direction: recorded MET the code does not earn, or recorded NOT MET the code does earn"
+      }
+    }
+  ]
+}

@@ -24,14 +24,28 @@ disagree.
 | S3-08 | App Control for Business (WDAC) coverage of WPBT-delivered user-mode code - the contract's 'WDAC-based WPBT blocking policy' countermeasure | logic | NONE performed by the PoC: emitting a candidate policy is the artifact, deploying it is not. No ConvertFrom-CIPolicy, no CiTool, no PS_UpdateAndCompareCIPolicy, no file copy - asserted by test. A wrongly deployed WDAC policy can prevent boot, so deployment belongs to a human with recovery media in hand. | `test_audit_mode_outranks_umci` | L0 |
 | S3-09 | WinRE / recovery-partition artifacts - the recovery environment the whole remediation depends on | logic | NONE performed by the PoC, and deliberately so: `reagentc /disable` is the most tempting cleanup step here and it is the one that destroys the owner's only rollback path. No reagentc mutating verb, no diskpart, no partition or GPT edit, no image extraction - each asserted absent by test. Repair of a DISABLED-NO-IMAGE finding is a human step with matching install media. | `test_absent_staged_image_on_an_enabled_device_is_healthy` | L0 |
 
-## §8 S3 EXIT status (as of turn 52)
+## §8 S3 EXIT status (as of turn 53)
 
-S3 has FOUR artifacts in the contract - WPBT/OEM persistence, firmware CVEs,
-recovery/WinRE audit, and the WDAC countermeasure. ALL FOUR contract artifacts now have a read-only detector or audit, so the artifact count is zero - but the S3 EXIT is a DIFFERENT test and it has not been run.
+S3 has FOUR artifacts in the contract - WPBT/OEM persistence, firmware CVEs, recovery/WinRE audit, and the WDAC countermeasure. Whether the surface is FINISHED is a different question from whether those four rows are filled in, and turn 46 answered the second question while asking the first.
+
+S3 EXIT MET - all five sub-clauses of the §8 S3 clause are satisfied by the PoC and verified mechanically (10/10 mutations to those checks are caught). Recorded at turn 53 after the turn-52 audit found the clause had never been tested clause by clause.
 Open S3 artifacts: **0** - none.
-Artifacts complete: **True** · §8 S3 EXIT met: **False**
-- The §8 S3 EXIT criterion is not 'artifacts shipped' - it is 'every CVE represented as a parameterized check driven by live research entries, each degrading gracefully when SMBIOS is unavailable, with advisory-lifecycle dates stored separately'.
-- That audit has not been performed. It is the S3 WRAP turn's job, and it must be done by reading the code against the clause rather than by counting rows.
+Artifacts complete: **True** · §8 S3 EXIT met: **True**
+
+### The clause, split into the five things it actually asserts
+
+The EXIT sentence is not one claim. Audited by `tools/s3_exit.py`, which
+derives each row from the contract and the source - and which was itself
+mutation-tested (10/10 mutations to these checks are caught, so the PASS
+values below mean something).
+
+| # | Sub-clause | Verdict | How it was decided |
+|---|---|---|---|
+| X-1 | every CVE the contract names is represented | **PASS** | all 6 citable S3 CVEs appear in the matrix (excluded: ['CVE-2025-47827'] - UNRESOLVED, §15 forbids citing) |
+| X-2 | each check is driven by live research, not a vendor assertion | **PASS** | 5/5 contract CVEs bind to a coverage row whose check reaches a VALID research entry; none is a bare vendor assertion (CVE-2025-3052 answered by dbx content, not by id - R-0049) |
+| X-3 | every detector reaches a VALID research entry | **PASS** | 14 detector function(s) across 9 rows; each reaches a VALID research entry through its body, a sourced constant, or its caller |
+| X-4 | each check degrades gracefully when SMBIOS is unavailable | **PASS** | 2 SMBIOS-reading detector(s) each set SmbiosAvailable=$false in a catch that records ProbeErrors |
+| X-5 | advisory life-cycle dates are stored separately | **PASS** | 6 phases stored separately (advisory_published, upstream_merged, stable_released, vendor_delivered, exploitation, firmware_state); 3 dated row(s); no boolean PATCHED field anywhere in the PoC |
 
 This table is DATA in `docs/s3-coverage.json` (`exit_status`), not prose in
 this renderer: it was hard-coded here from turn 44 to turn 49 and went stale

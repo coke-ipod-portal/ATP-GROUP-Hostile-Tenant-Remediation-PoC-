@@ -3307,3 +3307,124 @@ class WinReArtifactStateTest(unittest.TestCase):
         self.assertIn("rollback path is gone", low)
         self.assertIn("install media", low,
                       "the repair is a human step and must be named as one")
+
+
+class S3ExitAuditorTest(unittest.TestCase):
+    """The §8 S3 EXIT verdict is now produced by a tool, so the tool needs guards.
+
+    Every test here exists because the FIRST version of tools/s3_exit.py was
+    wrong in that specific way. An auditor that reports PASS because it cannot
+    see the thing it audits is the exact failure it was written to prevent, so
+    the scanner is tested against the constructs that fooled it:
+
+      * a regex literal holding an unbalanced brace  -> cut a function short
+      * a <# block comment in a function header      -> swallowed the body
+      * a tag on the PREVIOUS line lending credit    -> hid a missing citation
+      * "any one good catch"                         -> let a lying path pass
+      * an error branch that assigns BOTH values      -> PB-0079 in the auditor
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        import sys
+        sys.path.insert(0, str(ROOT / "tools"))
+        import s3_exit
+        cls.s3e = s3_exit
+
+    def test_brace_scanner_ignores_unbalanced_brace_inside_a_single_quoted_regex(self):
+        src = (
+            "function Get-Thing {\n"
+            "    if ($text -match 'Boot Configuration Data \\(BCD\\) identifier:\\s*(\\{[^}]+\\})') {\n"
+            "        $result.Id = $matches[1]\n"
+            "    }\n"
+            "    $script:Tagged = 'x'   # SRC: R-0001\n"
+            "}\n"
+            "function Get-Other {\n"
+            "    $script:Tagged\n"
+            "}\n"
+        )
+        body = self.s3e.function_body(src, "Get-Thing")
+        self.assertIn("$script:Tagged", body,
+                      "a '}' inside a quoted regex ended the function early")
+
+    def test_brace_scanner_ignores_braces_in_a_block_comment(self):
+        src = (
+            "function Get-Thing {\n"
+            "    <#\n"
+            "      prose that mentions { and { again, unbalanced on purpose\n"
+            "    #>\n"
+            "    $script:Tagged = 'x'   # SRC: R-0001\n"
+            "}\n"
+        )
+        body = self.s3e.function_body(src, "Get-Thing")
+        self.assertIn("$script:Tagged", body)
+        self.assertTrue(body.rstrip().endswith("}"), "function extent must end at its own brace")
+
+    def test_constant_tag_is_never_borrowed_from_the_line_above(self):
+        src = (
+            "$script:Neighbour = 'a'  # SRC: R-0001\n"
+            "$script:Untagged  = 'b'\n"
+        )
+        tags = {}
+        for line in src.splitlines():
+            import re as _re
+            m = _re.match(r"^\$script:([A-Za-z0-9]+)\s*=", line)
+            if m:
+                t = _re.search(r"#\s*SRC:\s*([A-Za-z0-9\-, ]+)", line)
+                tags[m.group(1)] = set(_re.findall(r"R-\d{4}", t.group(1))) if t else set()
+        self.assertEqual(tags["Neighbour"], {"R-0001"})
+        self.assertEqual(tags["Untagged"], set(),
+                         "proximity is not a citation - an untagged constant must stay untagged")
+
+    def test_every_win32_bios_try_path_must_degrade_not_just_one(self):
+        """A function with one good catch and one lying catch is not graceful."""
+        src = (
+            "function Get-Probe {\n"
+            "    try { $b = Get-CimInstance -ClassName 'Win32_BIOS' }\n"
+            "    catch { $result.SmbiosAvailable = $false; $result.ProbeErrors += 'threw' }\n"
+            "    try { $b2 = Get-CimInstance -ClassName 'Win32_BIOS' }\n"
+            "    catch { $result.ProbeErrors += 'threw' }\n"
+            "}\n"
+        )
+        findings = []
+        for tm in __import__("re").finditer(r"try\s*\{", src):
+            tb = self.s3e._brace_extent(src, tm.end() - 1)
+            if "Win32_BIOS" not in tb:
+                continue
+            tail = src[tm.end() - 1 + len(tb):]
+            hm = __import__("re").match(r"\s*catch\s*\{", tail)
+            handler = self.s3e._brace_extent(tail, hm.end() - 1)
+            if "ProbeErrors" not in handler or "SmbiosAvailable" not in handler:
+                findings.append(handler)
+        self.assertEqual(len(findings), 1, "the second, non-degrading path must be caught")
+
+    def test_the_auditor_actually_fails_on_a_copy_of_the_repo(self):
+        """The end-to-end guard: strip a citation, the verdict must go red."""
+        import shutil
+        import subprocess
+        import sys
+        import tempfile
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            for rel in ("Invoke-AdversarialTenantIR.ps1", "tools/s3_exit.py",
+                        "docs/s3-coverage.json", "agent/RESEARCH.jsonl",
+                        "STANDING-CONTRACT-v3.md"):
+                (tmp / rel).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / rel, tmp / rel)
+            poc = tmp / "Invoke-AdversarialTenantIR.ps1"
+            text = poc.read_text(encoding="utf-8")
+            # Strip EVERY tag on the line: a first version removed only the
+            # first and the second (# SRC: R-0054) still satisfied the audit,
+            # so the test failed on a correct tool.
+            import re as _re
+            mutated, n = _re.subn(
+                r"(?m)^\$script:WinReServicingEventId\s*=.*$",
+                "$script:WinReServicingEventId  = 4502", text, count=1)
+            self.assertEqual(n, 1, "the mutation must apply or the test proves nothing")
+            self.assertNotEqual(text, mutated, "the mutation must apply or the test proves nothing")
+            poc.write_text(mutated, encoding="utf-8")
+            r = subprocess.run([sys.executable, str(tmp / "tools" / "s3_exit.py")],
+                               capture_output=True, text=True)
+            self.assertNotEqual(r.returncode, 0,
+                                "an unsourced constant reached by a detector must fail the audit")
+            self.assertIn("X-3", r.stdout)

@@ -726,6 +726,20 @@
       "pid": "PB-0119",
       "status": "PASSING",
       "where": "tests/test_device_link.py::WinReArtifactStateTest::test_reagentc_is_invoked_with_info_only - every & reagentc call must be /info (allowed set), after comments AND literals are stripped"
+    },
+    {
+      "id": "G-094",
+      "pid": "PB-0120",
+      "status": "PASSING",
+      "clause": "§8 S3, §4.6",
+      "where": "tests/test_device_link.py::S3ExitAuditorTest - the auditor's brace scanner is tested against regex literals, block comments and doubled quotes; the end-to-end case runs the tool against a mutated copy of the repo and requires a non-zero exit"
+    },
+    {
+      "id": "G-095",
+      "pid": "PB-0121",
+      "status": "PASSING",
+      "clause": "§8 S3 EXIT",
+      "where": "tools/validate.py::check_s3_exit_clause (V-115) - recomputes the EXIT verdict from the code and fails if docs/s3-coverage.json disagrees in either direction"
     }
   ],
   "version": 1

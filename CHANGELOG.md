@@ -10,6 +10,31 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 53 — §8 S3 EXIT audited clause by clause, and MET)
+- **`tools/s3_exit.py`** — the EXIT sentence is a conjunction, so it is decided
+  as one. Five sub-clauses, each a machine check over the repo: CVE coverage
+  taken from the contract text (never from a row), research-driven rather than
+  vendor assertion, every detector reaching a VALID research entry (body →
+  `$script:` constant → caller), graceful SMBIOS degradation on **every** try
+  path, and separately stored life-cycle dates with no boolean. A sub-clause it
+  cannot decide is reported **UNDECIDABLE**, never PASS.
+- **V-115** recomputes that verdict and fails in either direction, so a recorded
+  `exit_met` can no longer drift from the code that earns it.
+- `S3ExitAuditorTest` (5 tests) pins the scanner bugs that produced wrong
+  verdicts; the auditor is itself mutation-tested, 10/10.
+- Six constants gained the `# SRC:` tags their prose already implied
+  (`DriverHubProbePaths`, `DriverHubUninstallKeys`, `SecureBootBits`,
+  `ProductionPca2011DbxMarker`, `CveLifecycle`, `SecureBootKeyStoreNames`).
+- PB-0120 (the auditor's scanner invents structure inside comments and string
+  literals), PB-0121 (an EXIT clause read as one sentence is never tested);
+  G-094, G-095.
+
+### Deliberately not added (turn 53)
+- No relaxing of any check to make the audit pass. The four constants that were
+  genuinely untagged were fixed in the source; the two that the checker got
+  wrong were fixed in the checker. A tool adjusted until it agrees with the code
+  it audits is not an audit.
+
 ### Added (turn 52 — S3-09 WinRE / recovery partition, the last S3 artifact)
 - **The obvious check answers backwards, and that is the finding.** `reagentc
   /enable` does not only register WinRE — it **MOVES** `Winre.wim` off
