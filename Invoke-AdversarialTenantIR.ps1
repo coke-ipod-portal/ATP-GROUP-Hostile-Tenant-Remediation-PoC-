@@ -425,6 +425,178 @@ function Get-MdmCertificateInventory {
 $script:TokenBrokerCacheRelative = 'AppData\Local\Microsoft\TokenBroker\Cache'    # SRC: R-0013
 $script:CloudApCachePath = 'C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\Windows\CloudAPCache\AzureAD'   # SRC: R-0013
 
+# Windows Hello for Business policy surfaces (R-0014). These decide WHETHER Hello
+# provisions. They are NOT a key container: Microsoft states there are no physical
+# containers on disk, in the registry, or elsewhere. The contract's
+# 'Cryptography\Ngc' path is probed too, but as a DISCREPANCY CHECK, because
+# implementing it literally would report "no NGC keys" on every healthy device.
+$script:PassportForWorkCspPath = 'SOFTWARE\Microsoft\Policies\PassportForWork'          # SRC: R-0014
+$script:PassportForWorkGpoPath = 'SOFTWARE\Policies\Microsoft\PassportForWork'          # SRC: R-0014
+$script:ContractNgcPath        = 'SOFTWARE\Microsoft\Cryptography\Ngc'                  # SRC: R-0014
+
+# STOPPED is only a fault for these two (R-0014). NgcCtnrSvc and WbioSrvc are
+# trigger-started by design; reporting them stopped would flag every healthy
+# device. The distinction is data, not a comment, so a test can enforce it.
+$script:NgcServicesAlwaysOn = @('NgcSvc', 'KeyIso')      # SRC: R-0014
+$script:NgcServicesTrigger  = @('NgcCtnrSvc', 'WbioSrvc') # SRC: R-0014
+
+function Get-NgcKeyState {
+    <#
+      Read-only inventory of the Windows Hello for Business credential surface.
+
+      WHY THIS IS NOT A KEY READER (R-0014): the WHfB private key lives under the
+      Microsoft Passport Key Storage Provider, is TPM-protected where a TPM
+      exists, and is non-exportable BY DESIGN. There is nothing to extract and
+      attempting extraction is the offensive step §2.4 forbids. Microsoft also
+      states there are no physical containers on disk or in the registry, so this
+      function inventories the POLICY surface plus the service and per-user state
+      that actually explain whether Hello is provisioned and whether it works.
+
+      THE CONTRACT DISCREPANCY, surfaced rather than hidden: STANDING-CONTRACT
+      §8 S1 names HKLM\SOFTWARE\Microsoft\Cryptography\Ngc\* as the key
+      location. That path is probed and reported as ContractNgcPathExists, with
+      the finding stated in the Note. §5.1 forbids silently resolving a contract
+      conflict, so the disagreement is reported, not patched away.
+
+      Returns fixed keys on every path (V-103).
+    #>
+    param()
+
+    $result = [pscustomobject]@{
+        ContractNgcPathExists    = $null
+        CspPolicyPresent         = $null
+        UsePassportForWork       = $null
+        RequireSecurityDevice    = $null
+        EnablePinRecovery        = $null
+        GpoPolicyPresent         = $null
+        GpoEnabled               = $null
+        ServicesAlwaysOnStopped  = @()
+        ServicesByDesignStopped  = @()
+        NgcSet                   = $null
+        KeySignTest              = $null
+        CanReset                 = $null
+        PrtPresent               = $null
+        StateReadIsUserScoped    = $false
+        Note                     = ''
+    }
+
+    # The contract's path. Recorded truthfully; the Note explains what its
+    # absence does and does not mean.
+    $contractKey = 'HKLM:\' + $script:ContractNgcPath
+    $result.ContractNgcPathExists = Test-Path -LiteralPath $contractKey
+
+    $cspKey = 'HKLM:\' + $script:PassportForWorkCspPath
+    if (Test-Path -LiteralPath $cspKey) {
+        $result.CspPolicyPresent = $true
+        # The CSP nests per tenant: {TenantId}\Device\Policies. Values are
+        # REG_DWORD; read them generically rather than assuming one tenant id.
+        $tenantKeys = @(Get-ChildItem -LiteralPath $cspKey -ErrorAction SilentlyContinue)
+        foreach ($tk in $tenantKeys) {
+            $policyKey = Join-Path $tk.PSPath 'Device\Policies'
+            if (-not (Test-Path -LiteralPath $policyKey)) { continue }
+            $props = Get-ItemProperty -LiteralPath $policyKey -ErrorAction SilentlyContinue
+            if ($null -eq $props) { continue }
+            foreach ($name in @('UsePassportForWork', 'RequireSecurityDevice', 'EnablePinRecovery')) {
+                if ($props.PSObject.Properties.Name -contains $name) {
+                    # First tenant wins for reporting; a mismatch across tenants
+                    # would itself be worth seeing, so the count is kept implicit
+                    # in CspPolicyPresent rather than silently aggregating.
+                    if ($null -eq $result.$name) { $result.$name = $props.$name }
+                }
+            }
+        }
+    }
+    else { $result.CspPolicyPresent = $false }
+
+    $gpoKey = 'HKLM:\' + $script:PassportForWorkGpoPath
+    $result.GpoPolicyPresent = Test-Path -LiteralPath $gpoKey
+    if ($result.GpoPolicyPresent) {
+        $gprops = Get-ItemProperty -LiteralPath $gpoKey -ErrorAction SilentlyContinue
+        if ($null -ne $gprops -and $gprops.PSObject.Properties.Name -contains 'Enabled') {
+            $result.GpoEnabled = $gprops.Enabled
+        }
+    }
+
+    # Service state, split by EXPECTED resting state (R-0014). A detector that
+    # treats every Stopped service as a fault cries wolf on two of four.
+    $result.ServicesAlwaysOnStopped  = @()
+    $result.ServicesByDesignStopped  = @()
+    foreach ($name in $script:NgcServicesAlwaysOn) {
+        $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+        if ($null -ne $svc -and [string]$svc.Status -ne 'Running') {
+            $result.ServicesAlwaysOnStopped += $name
+        }
+    }
+    foreach ($name in $script:NgcServicesTrigger) {
+        $svc = Get-Service -Name $name -ErrorAction SilentlyContinue
+        if ($null -ne $svc -and [string]$svc.Status -ne 'Running') {
+            $result.ServicesByDesignStopped += $name
+        }
+    }
+
+    # Per-user Hello state. Read from an already-collected dsregcmd parse result
+    # (R-0009); invoking dsregcmd is forbidden by V-105 because it dials Entra.
+    $st = $script:LastDsregStatus
+    if ($null -ne $st) {
+        foreach ($field in @('NgcSet', 'KeySignTest', 'CanReset', 'AzureAdPrt')) {
+            if ($st.PSObject.Properties.Name -contains $field) {
+                $value = [string]$st.$field
+                switch ($field) {
+                    'NgcSet'      { $result.NgcSet = $value }
+                    'KeySignTest' { $result.KeySignTest = $value }
+                    'CanReset'    { $result.CanReset = $value }
+                    'AzureAdPrt'  { $result.PrtPresent = $value }
+                }
+            }
+        }
+        $result.StateReadIsUserScoped = $true
+    }
+
+    # THE TRAP (R-0014): under SYSTEM the User State block describes the SYSTEM
+    # context, so a per-user claim read that way is meaningless. Say so instead
+    # of returning a value that looks authoritative.
+    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
+    $isSystem = ($identity -like '*SYSTEM*') -or ($identity -like '*S-1-5-18')
+    if ($isSystem -and $result.StateReadIsUserScoped) {
+        $result.StateReadIsUserScoped = $false
+        $result.Note = ('Hello state was requested in a SYSTEM context, where NgcSet and AzureAdPrt describe the '
+            + 'SYSTEM context and not the user''s - treat those values as UNKNOWN (R-0014). ')
+    }
+
+    $policySaysOn = ($result.UsePassportForWork -eq 1) -or ($result.GpoEnabled -eq 1)
+    $parts = New-Object System.Collections.ArrayList
+    if (-not $result.ContractNgcPathExists) {
+        $null = $parts.Add(('the contract path {0} does not exist - Microsoft states Hello has no physical container '
+            + 'on disk or in the registry, so this is EXPECTED and must not be read as "no Hello keys" (R-0014)') -f $script:ContractNgcPath)
+    }
+    if ($result.NgcSet -eq 'YES' -and $result.KeySignTest -and $result.KeySignTest -ne 'SUCCESS') {
+        $null = $parts.Add('NgcSet is YES while KeySignTest is not SUCCESS - a credential exists but cannot sign; ' +
+            'NgcSet alone is a state read, not a functional test (R-0014)')
+    }
+    if ($policySaysOn -and $result.NgcSet -eq 'NO') {
+        $null = $parts.Add('policy enables Hello but no credential is provisioned for this user')
+    }
+    if (-not $policySaysOn -and $result.NgcSet -eq 'YES') {
+        $null = $parts.Add('a Hello credential exists while no policy enables it - a stale credential after ' +
+            'policy removal; it is not removed by disabling policy (R-0014)')
+    }
+    if (@($result.ServicesAlwaysOnStopped).Count -gt 0) {
+        $null = $parts.Add('Hello-dependent service(s) not running: ' + (@($result.ServicesAlwaysOnStopped) -join ', '))
+    }
+    if (@($result.ServicesByDesignStopped).Count -gt 0) {
+        $null = $parts.Add('trigger-started service(s) are stopped, which is their normal resting state and NOT a fault: ' +
+            (@($result.ServicesByDesignStopped) -join ', '))
+    }
+    if (-not $result.StateReadIsUserScoped) {
+        $null = $parts.Add('per-user Hello state was not available; run dsregcmd /status in the affected user''s own session')
+    }
+    $null = $parts.Add('the WHfB private key is non-exportable by design, so nothing here is a key export and ' +
+        'certutil -DeleteHelloContainer is a gated human action, never automatic')
+
+    $result.Note = ($result.Note + (@($parts) -join '; ')).Trim()
+    return $result
+}
+
 function Get-PrtWamState {
     <#
       Read-only inventory of PRT / WAM sign-in caches.

@@ -9,6 +9,37 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-15 Windows Hello for Business credential surface.** `Get-NgcKeyState`
+  inventories the PassportForWork policy (CSP and GPO), the per-user Hello state
+  (`NgcSet`, `KeySignTest`, `CanReset`, `AzureAdPrt`) from an already-parsed
+  `dsregcmd` result, and service state **split by expected resting state** —
+  `NgcCtnrSvc` and `WbioSrvc` are trigger-started, so `Stopped` is normal for them
+  and a fault only for `NgcSvc`/`KeyIso`. No key export, no container deletion, no
+  policy write-back, no `dsregcmd` invocation. `NgcKeyStateTest` (15 tests),
+  mutation-tested **16/16**.
+
+### Fixed
+- **The contract is wrong about where NGC keys live, and now says so out loud.**
+  §8 S1 names `HKLM\SOFTWARE\Microsoft\Cryptography\Ngc\*`; Microsoft states
+  *"There are no physical containers on disk, in the registry, or elsewhere."*
+  Implementing the path literally would probe a non-container and report **"no
+  Hello keys" on every healthy device** — a false negative that reads as a clean
+  result. `Get-NgcKeyState` still probes the contract path and reports its absence
+  as **EXPECTED** with the source cited in the operator-facing text. Per §5.1 the
+  conflict is surfaced, not silently resolved: **Q-4** in `MAINTENANCE.md` asks a
+  human to either correct the contract or demonstrate a build where the path
+  exists. PB-0062 records the general rule — a path written into the contract is a
+  *claim*, not an evidence record.
+- `_PsFunctionAssertions.code_strings_stripped()` strips comments **and string
+  literals** before forbidden-API scans. A detector that puts its warnings in
+  strings — "certutil -DeleteHelloContainer is a gated human action" — contains
+  every forbidden name in text the operator is meant to read. Fourth sighting of
+  the same trap (PB-0054/PB-0060).
+- A SYSTEM-context read now **downgrades** the per-user Hello state to UNKNOWN
+  instead of returning a value that describes the SYSTEM context.
+- Coverage matrix: no-detector **6 → 5**, no-test **8 → 7**.
+
+### Added
 - **S1-14 PRT / WAM sign-in cache inventory.** `Get-PrtWamState` enumerates the
   WAM/TokenBroker cache (`<profile>\AppData\Local\Microsoft\TokenBroker\Cache`),
   the CloudAP cache, TPM protection (`Win32_Tpm`) and the `AzureAdPrt` field from an

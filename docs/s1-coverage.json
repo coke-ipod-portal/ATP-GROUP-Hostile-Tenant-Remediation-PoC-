@@ -136,11 +136,11 @@
   {
    "id": "S1-15",
    "artifact": "NGC / Windows Hello for Business keys (HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Ngc)",
-   "detector": "NONE",
-   "remediation": "NONE",
-   "test": null,
+   "detector": "Get-NgcKeyState",
+   "remediation": "GATED (not implemented: certutil -DeleteHelloContainer is destructive and user-context-only)",
+   "test": "tests/test_enrollment_fixture.py::NgcKeyStateTest::test_absence_of_contract_path_is_not_no_hello_keys",
    "evidence": "L0",
-   "note": "GAP."
+   "note": "Inventories the PassportForWork POLICY surface (CSP and GPO), the per-user Hello state from an already-parsed dsregcmd result (NgcSet/KeySignTest/CanReset/AzureAdPrt), and service state split by EXPECTED resting state (R-0014). CONTRACT DISCREPANCY SURFACED, NOT SILENTLY FIXED: §8 S1 names Cryptography\\Ngc as the key location, but Microsoft states Hello has no physical container on disk or in the registry, so that path is probed and its absence reported as EXPECTED. A SYSTEM-context read DOWNGRADES the per-user state to UNKNOWN. NgcSet is never treated as a functional test (KeySignTest is). NgcCtnrSvc and WbioSrvc are trigger-started, so Stopped is not a fault. No key export, no container deletion, no policy write-back, no dsregcmd invocation. STILL L0: never run."
   },
   {
    "id": "S1-16",

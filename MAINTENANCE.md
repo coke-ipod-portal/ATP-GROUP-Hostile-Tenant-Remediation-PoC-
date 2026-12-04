@@ -12,12 +12,12 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 ## STATE-INDEX
 - cursor: S1 / Lap 3 (unchanged - 2026-12-04 was a STABILIZATION turn, §6.9).
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: S1 **8 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (49 checks, 210 tests) · S5 reviewed + runbook written, unrun ·
-  S2/S3/S10/S4/S6 not started · **S1 rows: 18 total, 8 lack a test, 6 have no
-  detector at all** (S1-05, S1-10, S1-11, S1-15, S1-16, S1-17).
-- last 3 completed: S1-14 PRT/WAM inventory + 17/17 mutation matrix · S1-09 MDM
-  certificates · S1-12 multi-account work/school bindings
+- surface status: S1 **9 detectors, 0 executed** (never on Windows) · S7 complete
+  (L1) · S8 strong (49 checks, 223 tests) · S5 reviewed + runbook written, unrun ·
+  S2/S3/S10/S4/S6 not started · **S1 rows: 18 total, 7 lack a test, 5 have no
+  detector at all** (S1-05, S1-10, S1-11, S1-16, S1-17).
+- last 3 completed: S1-15 NGC/WHfB + 16/16 mutation matrix · S1-14 PRT/WAM
+  inventory · S1-09 MDM certificates
 - open P1/P2: 1/3 · drift 2 (normal work)
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
@@ -26,11 +26,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. **S1-15 NGC/WHfB** — next highest-value gap: `HKLM:\SOFTWARE\Microsoft\Cryptography\Ngc\*`.
-   Research the key hierarchy first; a WHfB key is TPM-bound and enumeration must
-   stay read-only (no key export, ever).
-2. **S1-16 .ppkg, S1-17 rogue-device artifacts** — remaining S1 rows with no
-   detector.
+1. **S1-16 .ppkg / CSP caches, S1-17 rogue-device artifacts** — the remaining S1
+   rows with no detector. S1-05 (PushLaunch `0x82AC0204` = "queued") and S1-10/11
+   are constant-only and need their detectors widened, not new files.
+2. **Resolve Q-4 (contract vs Microsoft on the NGC container path)** — the human
+   owns this one. Until then S1-15 reports the discrepancy rather than guessing.
 3. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked; it raises no
    evidence level until a human runs it. Human step, queued not blocked.
 
@@ -43,7 +43,7 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - Rule now enforced by machine: nothing may mutate live state while inspecting it.
   V-090 replays in a temp copy; V-096 fails if the test suite dirties agent/ or
   validation/.
-- Real detectors now exist: S1 has 8 (PRT/WAM, MDM certs, IME, MMP-C,
+- Real detectors now exist: S1 has 9 (NGC/WHfB, PRT/WAM, MDM certs, IME, MMP-C,
   WorkplaceJoin, dsregcmd parser, enrollment types, fixture reader). Stubbed: S2–S6 and S10 print
   `NOT IMPLEMENTED`. S7's rollback and resume print `NOT IMPLEMENTED` after
   verifying the chain.
@@ -52,6 +52,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   human runs it on Windows.
 
 ## OPEN-QUESTIONS
+- Q-4 (2026-12-04, NEW, NEEDS A HUMAN): **The contract and Microsoft disagree about
+  where NGC/WHfB keys live.** §8 S1 names
+  `HKLM:\SOFTWARE\Microsoft\Cryptography\Ngc\*`; Microsoft states "There are no
+  physical containers on disk, in the registry, or elsewhere" (R-0014). S1-15 probes
+  the contract path and reports its absence as EXPECTED, rather than implementing
+  the contract literally and reporting "no Hello keys" on every healthy device. Per
+  §5.1 this is surfaced, not silently resolved. **A human must either correct the
+  contract path or demonstrate a Windows build where it exists.**
 - Q-1: Does the runbook require the *hostile* tenant's tenant ID as `-ConfirmTenantId`, given the tenant is controlled by the adversary and the ID is itself evidence? Leaning: yes, but it must be journaled as an IOC, not trusted as authorization.
 - Q-2: When MMP-C and classic enrollment both exist, is clearing order material to re-enrollment risk? Evidence needed before coding order.
 - Q-3: Is `CVE-2025-47827` real? Contract §15 marks it UNRESOLVED; do not cite.
@@ -100,15 +108,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 21 (2026-12-04T00, ADOPT): **drift 2** — advisory_debt 2
 - turn 22 (2026-12-04T00, STABILIZATION): **drift 3** — advisory_debt 3
 - turn 23 (2026-12-04T00, ADOPT): **drift 2** — advisory_debt 2
-
-- **Standing note (stabilization, §6.9):** five false statements coexisted with a
-  GREEN build — HANDOFF's duplicate `last green:` naming a five-turn-old head and
-  24/20 lines; this file's 14-vs-9 gaps, 187-vs-198 tests, "RESEARCH.jsonl empty"
-  over 12 claims, and a DRIFT history ending at turn 3; records.json's 41 checks,
-  187 tests, stale PoC digest and a guards_summary disagreeing with GUARDS.json.
-  V-106–V-109 now catch each class, and did so unprompted twice this turn when
-  R-0013 and the turnlog entry landed. Shared cause: the checks asked whether a
-  STRING appeared, not whether the NUMBER was true — PB-0054 applied to prose.
+- turn 24 (2026-12-04T00, ADOPT): **drift 2** — advisory_debt 2
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **12 claims, 11 VALID, 1 EXPIRED**. R-0001–R-0012 cover
@@ -121,8 +121,8 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   `Microsoft Intune Device Management Device CA`) rest on community write-ups plus
   the CSP node structure. No Microsoft page retrieved states the CN literals. If
   they are wrong, S1-09 silently matches nothing — the code's own Note says so.
-- Watchlist class checked this turn: **device-code/PRT/DRS campaign reporting**
-  (3 searches + 2 page fetches of 5). R-0013 recorded.
+- Watchlist class checked this turn: **Entra/Intune management-plane abuse** via the
+  WHfB/NGC surface (2 searches + 1 fetch of 5). R-0014 recorded.
 - **New standing gap:** R-0013 establishes the PRT is opaque, so no local code can
   prove a PRT is unusable by an attacker. Only cloud-side session revocation does
   that; the PoC can only inventory and say so.

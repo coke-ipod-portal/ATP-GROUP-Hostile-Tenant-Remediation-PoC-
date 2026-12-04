@@ -11,10 +11,10 @@ than to argue it away.
 ## Totals
 
 - Rows: **18**
-- No detector: **6** — the artifact is named in the contract
+- No detector: **5** — the artifact is named in the contract
   and nothing in the PoC looks for it.
 - Detector is a constant only (path string held, never queried): **2**
-- No test: **8**
+- No test: **7**
 - Evidence above L0: **0** — no S1 row has executed on Windows, and
   `validation/records.json::lab_attestation` is null.
 
@@ -40,7 +40,7 @@ be the defect.
 | S1-12 | WorkplaceJoin bindings + IdentityStore (multi-account work/school) | logic | NONE | `test_count_is_not_turned_into_a_verdict` | L0 |
 | S1-13 | dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet) | logic | NONE | `test_parser_flags_system_context_as_untrusted` | L0 |
 | S1-14 | PRT / WAM token cache / AAD broker plugin state | logic | GATED (not implemented: cloud revocation is the real action, local deletion is not) | `test_absence_is_not_reported_as_no_prt` | L0 |
-| S1-15 | NGC / Windows Hello for Business keys (HKLM\SOFTWARE\Microsoft\Cryptography\Ngc) | **NONE** | NONE | **none** | L0 |
+| S1-15 | NGC / Windows Hello for Business keys (HKLM\SOFTWARE\Microsoft\Cryptography\Ngc) | logic | GATED (not implemented: certutil -DeleteHelloContainer is destructive and user-context-only) | `test_absence_of_contract_path_is_not_no_hello_keys` | L0 |
 | S1-16 | .ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs | **NONE** | NONE | **none** | L0 |
 | S1-17 | Rogue-device / device-code artifacts (.pem/.key/.json/.pfx from roadtx, GraphSpy, iAuthFlow-Device) | **NONE** | NONE | **none** | L0 |
 | S1-18 | Redaction of identity material in all S1 output (UPN as hash + length + domain only) | logic | N/A - a property of the tool, not an artifact to remove | `test_no_plaintext_upn_anywhere` | L0 |
@@ -52,8 +52,6 @@ be the defect.
 - **S1-10** — root\cimv2\mdm\dmmap
   GAP.
 - **S1-11** — dmwappushservice
-  GAP.
-- **S1-15** — NGC / Windows Hello for Business keys
   GAP.
 - **S1-16** — .ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs
   GAP.

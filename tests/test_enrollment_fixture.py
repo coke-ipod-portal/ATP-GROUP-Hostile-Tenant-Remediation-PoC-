@@ -436,6 +436,23 @@ class _PsFunctionAssertions(unittest.TestCase):
         return real[-1].strip()
 
     @staticmethod
+    def code_strings_stripped(fn):
+        """Strip comments AND string literals before scanning for forbidden APIs.
+
+        code_only() removes comments, and that was enough until a detector put
+        its warnings in STRING LITERALS: Get-NgcKeyState's Note text says
+        "certutil -DeleteHelloContainer is a gated human action", so the
+        forbidden name is in a string the operator is meant to read. Fourth
+        sighting of the same trap (PB-0054/PB-0060): the token lives anywhere
+        except the code, so scan only the code. Single-quoted PowerShell literals
+        have no escapes except '' , so the pattern is deliberately conservative.
+        """
+        import re as _re
+        out = _PsFunctionAssertions.code_only(fn)
+        out = _re.sub(r"'(?:[^']|'')*'", "''", out)
+        return out
+
+    @staticmethod
     def code_only(fn):
         """Strip PowerShell comments so forbidden-API scans check CODE, not prose.
 
@@ -798,6 +815,140 @@ class PrtWamStateTest(_PsFunctionAssertions):
         fn = self._fn()
         self.assert_probe(fn, "UserCacheLatestWrite", r"\$f\.LastWriteTime|\$newest",
                           "cache recency must come from file timestamps")
+
+
+class NgcKeyStateTest(_PsFunctionAssertions):
+    """S1-15: Windows Hello for Business credential surface (R-0014).
+
+    The headline is a CONTRACT DISCREPANCY: the contract names the
+    Cryptography/Ngc registry path as the key location, and Microsoft states
+    Hello has no physical container anywhere. A detector written to the contract
+    literally would report "no NGC keys" on every healthy device.
+    """
+
+    def setUp(self):
+        self.src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+
+    def _fn(self):
+        i = self.src.index("function Get-NgcKeyState")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_contract_path_is_probed_and_labelled_a_discrepancy(self):
+        fn = self.code_only(self._fn())
+        self.assertRegex(fn, r"\$result\.ContractNgcPathExists\s*=\s*Test-Path",
+                         "the contract path must still be probed, not silently dropped")
+        self.assertIn("EXPECTED and must not be read as", fn,
+                      "absence of the contract path must be explained, not just reported")
+
+    def test_absence_of_contract_path_is_not_no_hello_keys(self):
+        # The false negative this whole function exists to prevent. Assert the
+        # PROHIBITION is present in the operator-facing string: mutation M2
+        # rewrote the caveat into the false claim and nothing noticed, because
+        # the previous version only checked that the words "no physical
+        # container" existed somewhere in the docstring.
+        fn = self._fn()
+        self.assertIn("must not be read as", fn,
+                      "the absence branch must forbid the false reading explicitly")
+        self.assertIn("no physical container", fn,
+                      "the NOTE must carry Microsoft's logical-container statement")
+
+    def test_policy_surface_is_read(self):
+        fn = self.code_only(self._fn())
+        for field in ("UsePassportForWork", "RequireSecurityDevice", "EnablePinRecovery", "GpoEnabled"):
+            self.assertIn(field, fn, f"policy value {field} must be read")
+        self.assertIn("PassportForWork", self.src)
+        self.assertNotIn("SOFTWARE\\Policies\\Microsoft\\PassportForWork\\DisablePostLogonProvisioning",
+                         fn)
+
+    def test_trigger_started_services_are_not_reported_as_faults(self):
+        # R-0014: NgcCtnrSvc and WbioSrvc are trigger-started by design. Treating
+        # their Stopped state as a fault flags every healthy device.
+        fn = self.code_only(self._fn())
+        self.assertIn("NgcServicesAlwaysOn", fn)
+        self.assertIn("NgcServicesTrigger", fn)
+        self.assertIn("normal resting state and NOT a fault", fn)
+        # and the two sets must not be the same data
+        always = self.src[self.src.index("$script:NgcServicesAlwaysOn"):]
+        always = always[:always.index("\n")]
+        trigger = self.src[self.src.index("$script:NgcServicesTrigger"):]
+        trigger = trigger[:trigger.index("\n")]
+        self.assertIn("NgcSvc", always)
+        self.assertIn("KeyIso", always)
+        self.assertIn("NgcCtnrSvc", trigger)
+        self.assertIn("WbioSrvc", trigger)
+        self.assertNotIn("NgcCtnrSvc", always, "a trigger-started service must not be in the always-on set")
+
+    def test_system_context_invalidates_per_user_state(self):
+        # R-0014: under SYSTEM, NgcSet/AzureAdPrt describe the SYSTEM context.
+        # M13 survivor: asserting only that $isSystem is assigned let
+        # `$isSystem = $false` pass. The expression itself must be checked.
+        fn = self.code_only(self._fn())
+        self.assertRegex(fn, r"\$isSystem\s*=\s*\(\$identity -like '\*SYSTEM\*'\)",
+                         "the SYSTEM context must be DERIVED from the identity, not defaulted to false")
+        self.assertRegex(fn, r"\$result\.StateReadIsUserScoped\s*=\s*\$false",
+                         "a SYSTEM-context read must DOWNGRADE the flag, not keep it true")
+        self.assertIn("treat those values as UNKNOWN", fn)
+
+    def test_ngcset_is_not_treated_as_a_functional_test(self):
+        fn = self.code_only(self._fn())
+        self.assertRegex(fn, r"\$result\.NgcSet\s*-eq\s*'YES'.*KeySignTest",
+                         "the NgcSet-vs-KeySignTest contradiction must be computed")
+        self.assertIn("not a functional test", self._fn())
+
+    def test_stale_credential_after_policy_removal_is_reported(self):
+        fn = self.code_only(self._fn())
+        self.assertRegex(fn, r"-not \$policySaysOn.*NgcSet",
+                         "a credential surviving policy removal must be surfaced")
+
+    def test_no_key_export_or_container_deletion(self):
+        fn = self.code_strings_stripped(self._fn())
+        for forbidden in ("Export", "DeleteHelloContainer", "remove-item", "Remove-Item",
+                          "takeown", "icacls", "certutil", "NCryptExportKey"):
+            self.assertNotIn(forbidden, fn, f"reaches key export or container deletion: {forbidden}")
+
+    def test_trigger_service_sets_are_disjoint(self):
+        # M4 survivor: adding NgcCtnrSvc to the always-on set made a
+        # trigger-started service report as a fault, and the test only checked
+        # that the const NAME appeared in the function body. Compare the actual
+        # sets the script declares.
+        import re as _re
+        def setvals(name):
+            # LAST declaration wins, because that is what PowerShell does at
+            # runtime. M4 survived a findall-first version by appending a second
+            # assignment that re-added NgcCtnrSvc to the always-on set: the test
+            # read the original line and saw a correct set that no longer applied.
+            hits = _re.findall(r"\$script:" + name + r"\s*=\s*@\(([^)]*)\)", self.src)
+            self.assertTrue(hits, f"{name} not declared")
+            return {x.strip().strip("'") for x in hits[-1].split(",") if x.strip()}
+        always = setvals("NgcServicesAlwaysOn")
+        trigger = setvals("NgcServicesTrigger")
+        self.assertEqual(always, {"NgcSvc", "KeyIso"})
+        self.assertEqual(trigger, {"NgcCtnrSvc", "WbioSrvc"})
+        self.assertFalse(always & trigger,
+                         f"a service cannot be both always-on and trigger-started: {always & trigger}")
+
+    def test_policy_values_reach_the_result(self):
+        # M11 survivor: assigning $null instead of $props.$name left every policy
+        # field permanently unset, and the test only checked the NAMES appeared.
+        fn = self.code_only(self._fn())
+        self.assertRegex(fn, r"\$result\.\$name\s*=\s*\$props\.\$name",
+                         "the policy value must be copied from the registry property, not a constant")
+
+    def test_destructive_remediation_is_named_as_gated(self):
+        fn = self._fn()
+        self.assertIn("gated human action", fn,
+                      "the destructive delete path must be described as gated, not automatic")
+
+    def test_policy_values_are_not_written_back(self):
+        # R-0014 warns that editing policy keys directly is reverted by the next
+        # sync and hides the real misconfiguration. This detector must not try.
+        fn = self.code_only(self._fn())
+        for forbidden in ("Set-ItemProperty", "New-ItemProperty", "Remove-ItemProperty", "reg add"):
+            self.assertNotIn(forbidden, fn, f"writes policy: {forbidden}")
+
+    def test_dsregcmd_is_never_invoked(self):
+        fn = self.code_strings_stripped(self._fn())
+        self.assertNotIn("dsregcmd", fn, "the detector must not invoke dsregcmd (V-105)")
 
 
 if __name__ == "__main__":
