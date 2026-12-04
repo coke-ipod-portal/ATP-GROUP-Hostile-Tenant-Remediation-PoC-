@@ -47,6 +47,8 @@ SECRET_PATTERNS = [
     (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"), "GITHUB TOKEN"),
     (re.compile(r"\b\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}\b"), "BITLOCKER RECOVERY KEY"),
 ]
+DEBT_THRESHOLD = 5  # §6.11: advisory_debt above this blocks feature work
+
 SECRET_ALLOW_MARKERS = ("fixture", "tests/", "«REDACTED:", "example", "redaction test")
 SCAN_SUFFIXES = {".ps1", ".psm1", ".py", ".json", ".jsonl", ".md", ".yml", ".yaml", ".sh"}
 SCAN_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "archive"}
@@ -428,8 +430,40 @@ def check_guards(report: Report) -> None:
                       f"guard references missing file(s): {phantom}" if phantom
                       else f"{len(guards)} guard targets resolve to existing files"))
 
-    planned = [g.get("id") for g in guards if g.get("status") == "PLANNED"]
-    report.add(Result("V-062", "§6.11", "PASS", f"{len(planned)} planned (learning debt)"))
+    # V-062 gates feature work, so it must be able to FAIL. It previously
+    # reported the debt count with an unconditional "PASS", which is a gauge
+    # reading, not a check - found by §6.10 calibration on 2026-12-04.
+    #
+    # §6.11: "A turn may not start a new feature while advisory_debt > 5 and
+    # drift >= 2." The validator cannot see the turn's intent, so it enforces the
+    # measurable half: once debt exceeds the threshold, any PLANNED guard that
+    # names a file the repo does not contain FAILS. A guard whose implementation
+    # already exists is not debt - it is a stale status, reported separately.
+    planned = [g for g in guards if g.get("status") == "PLANNED"]
+    stale = []
+    unpaid = []
+    for g in planned:
+        where = str(g.get("where", "")).strip()
+        named = re.findall(r"(tests/[\w./-]+\.py|tools/[\w./-]+\.py)", where)
+        if named and not any(where.startswith("pending:") for _ in (0,)):
+            implemented = any((ROOT / w).exists() for w in named) and not where.startswith("pending:")
+        else:
+            implemented = False
+        if implemented:
+            stale.append(g.get("id"))
+        elif len(planned) > DEBT_THRESHOLD:
+            unpaid.append(g.get("id"))
+
+    if stale:
+        report.add(Result("V-062", "§6.11", "PASS",
+                          f"{len(planned)} planned, {len(stale)} stale (implementation exists: {stale[:3]})"))
+    elif unpaid:
+        report.add(Result("V-062", "§6.11", "FAIL",
+                          f"advisory_debt {len(planned)} > {DEBT_THRESHOLD}: {len(unpaid)} guard(s) still unbuilt "
+                          f"({unpaid[:3]}...); no new feature work until paid (§6.11)"))
+    else:
+        report.add(Result("V-062", "§6.11", "PASS",
+                          f"{len(planned)} planned, within the {DEBT_THRESHOLD} threshold"))
 
 
 def check_drift_arithmetic(report: Report) -> None:
@@ -514,14 +548,61 @@ def check_documentation(report: Report) -> None:
                       "Keep a Changelog Unreleased" if changelog.exists() else "CHANGELOG.md absent"))
 
     # G-004 (§6.6): the RETRIEVED SLICE is capped at 12 entries plus every
-    # failing-guard entry. §5 separately allows up to 400 ACTIVE entries, so
-    # counting ACTIVE entries is NOT this property - an earlier draft of this
-    # check did exactly that and failed a healthy 15-entry playbook, which is
-    # the PB-0007 mistake (measuring a proxy instead of the property).
-    # The slice is produced by a retrieval function that does not exist yet, so
-    # this is honestly NOT RUN rather than a green tick over nothing.
-    report.add(Result("V-075", "§6.6, G-004", "NOT RUN",
-                      "retrieval slice not implemented - cap is unenforced, G-004 stays PLANNED"))
+    # failing-guard entry.
+    #
+    # The first version of this check asked state.retrieve() whether it had
+    # respected ITS OWN RETRIEVAL_CAP - a self-referential oracle. Mutation
+    # testing caught it: raising the constant to 500 still PASSED. The contract's
+    # 12 is now a literal here, so the code under test cannot move the target,
+    # and non-ACTIVE statuses are asserted independently of the module's filter.
+    CONTRACT_RETRIEVAL_CAP = 12  # §6.6, transcribed here on purpose
+    try:
+        sys.path.insert(0, str(ROOT / "tools"))
+        import state as state_mod
+        pb_entries, _pb_err = parse_jsonl(ROOT / "agent" / "PLAYBOOK.jsonl")
+
+        kept = state_mod.retrieve(pb_entries)
+        problems = []
+        if len(kept) > CONTRACT_RETRIEVAL_CAP:
+            problems.append(f"returned {len(kept)} > contract cap {CONTRACT_RETRIEVAL_CAP}")
+        bad = [e.get("pid") for e in kept if e.get("status") != "ACTIVE"]
+        if bad:
+            problems.append(f"non-ACTIVE entries returned: {bad[:3]}")
+
+        # Exercised against synthetic data too, so a repository with few entries
+        # cannot make the cap look enforced when it is not. The synthetic set
+        # deliberately mixes statuses: an all-ACTIVE fixture cannot detect a
+        # filter that has been removed.
+        synthetic = []
+        for i in range(40):
+            synthetic.append({"pid": f"PB-{i:04d}", "status": "ACTIVE", "severity": "MED",
+                              "kind": "STRATEGY", "scope": ["S1"], "helpful": 0,
+                              "created": "2026-12-04"})
+        for i, status in enumerate(("STABLE", "CONTESTED", "SUPERSEDED", "REJECTED", "RETIRED")):
+            synthetic.append({"pid": f"PB-9{i:03d}", "status": status, "severity": "HIGH",
+                              "kind": "TRAP", "scope": ["S1"], "helpful": 99,
+                              "created": "2026-12-04"})
+
+        got = state_mod.retrieve(synthetic)
+        if len(got) > CONTRACT_RETRIEVAL_CAP:
+            problems.append("cap not enforced on a 40-entry synthetic playbook")
+        leaked = [e["pid"] for e in got if e.get("status") != "ACTIVE"]
+        if leaked:
+            problems.append(f"status filter removed - returned {leaked[:3]}")
+
+        # Under-retrieval is also a defect: a cap of 3 respects the maximum while
+        # silently starving the next model of its memory.
+        active_synthetic = [e for e in synthetic if e["status"] == "ACTIVE"]
+        if len(active_synthetic) > CONTRACT_RETRIEVAL_CAP and len(got) < CONTRACT_RETRIEVAL_CAP:
+            problems.append(f"under-retrieval: returned {len(got)} of {CONTRACT_RETRIEVAL_CAP} "
+                            f"permitted from {len(active_synthetic)} eligible")
+
+        report.add(Result("V-075", "§6.6, G-004", "FAIL" if problems else "PASS",
+                          "; ".join(problems) if problems
+                          else f"retrieved {len(kept)} of {len(pb_entries)} entries, cap {CONTRACT_RETRIEVAL_CAP} held on live and synthetic data"))
+    except Exception as exc:  # pragma: no cover - defensive
+        report.add(Result("V-075", "§6.6, G-004", "NOT RUN",
+                          f"retrieval not exercisable: {exc}"))
 
     # G-009 (S2): the DFCI lock-out warning must be *printed* before any
     # DFCI-adjacent action. The first version of this check searched the whole

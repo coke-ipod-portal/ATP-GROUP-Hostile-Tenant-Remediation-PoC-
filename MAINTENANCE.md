@@ -172,3 +172,41 @@ Debt **7 → 6**; guards passing **16 → 20**.
 Scope limit, stated so nobody over-reads it: `V-078` resolves the named **file**,
 not the named **symbol** inside it. A guard pointing at an existing file with a
 renamed test still passes. That is unbuilt work, not a claim.
+
+## 2026-12-04 — STABILIZATION 3: drift was measured wrong twice
+
+Two defects, both in the instrument rather than the work.
+
+**1. Drift could never reach zero.** `state.py` copied the *entire* previous
+turn's drift dict forward. So `false_claims: 1` from one turn charged 3 points in
+every later turn. `§16.3` defines completion as "drift 0" — that condition was
+unreachable by construction.
+
+`§6.9` never says whether a component is a per-turn **rate** or a cumulative
+**balance**. Resolved explicitly:
+
+| Class | Components | Behaviour |
+| --- | --- | --- |
+| `PER_TURN` | false_claims, contested_reliance, repeated_lesson, guard_regressions, stalled_turns, contract_hash_unlogged | reset each turn; an error must not tax turns that did not make it |
+| `CUMULATIVE` | advisory_debt, unsourced_constants | carried forward; retired by work, not time |
+
+Drift recomputed: **9 → 6**. Mutation-tested: reinstating the inheritance,
+leaving a component unclassified, and overlapping the two classes all FAIL.
+
+**2. A gate that could not close.** `§6.10` calibration (turn 6) listed every
+`Result()` call with no `FAIL` path. `V-062` reported learning debt as an
+unconditional `PASS` — but `§6.11` says *a turn may not start a new feature while
+advisory_debt > 5*. A prohibition was being displayed as a green tick. It now
+FAILS above the threshold; it went red immediately, which is correct.
+
+**Debt paid: G-004.** `§6.6` retrieval was prose only. `state.retrieve()` now
+implements the four-tier ranking, the cap of 12, and status exclusion, and
+`V-075` checks it instead of saying `NOT RUN`.
+
+The first `V-075` was self-referential — it asked `state.retrieve()` whether it
+had respected `RETRIEVAL_CAP`, a constant in the same file. Mutation testing
+showed raising the cap to 500 still PASSED. Fixed: the contract's 12 is a literal
+in the checker, and synthetic data probes both over-cap and under-cap plus mixed
+statuses. Four mutations now caught.
+
+Debt **6 → 5**; guards passing **20 → 21**; 72 tests.

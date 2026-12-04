@@ -25,8 +25,8 @@
    "clause": "\u00a76.6",
    "id": "G-004",
    "pid": null,
-   "status": "PLANNED",
-   "where": "validate.py::V-075 (NOT RUN - retrieval slice unimplemented)"
+   "status": "PASSING",
+   "where": "tools/state.py::retrieve + validate.py::V-075 (cap 12, mutation-tested)"
   },
   {
    "clause": "\u00a717.2",

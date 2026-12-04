@@ -42,6 +42,23 @@ DRIFT_WEIGHTS = {
 
 STABILIZATION_THRESHOLD = 4  # §6.9: drift >= 4 forces a stabilization turn
 
+# §6.9 says "compute per turn" but does not say whether a component is a per-turn
+# RATE or a cumulative BALANCE. That ambiguity is not academic: this tool used to
+# copy the previous turn's judgement components forward, so a single error in one
+# turn cost 3 drift points in every later turn. Drift could then never reach 0,
+# making the §16.3 completion condition ("drift 0") unreachable by construction.
+#
+# The split, decided here and testable:
+#   PER_TURN    - how many mistakes were made IN THIS TURN. Resets to 0 each turn.
+#                 An error must not tax turns that did not make it.
+#   CUMULATIVE  - a standing condition that exists right now and is retired by
+#                 work, not by time. Debt stays debt until the guard is written.
+PER_TURN_COMPONENTS = (
+    "false_claims", "contested_reliance", "repeated_lesson",
+    "guard_regressions", "stalled_turns", "contract_hash_unlogged",
+)
+CUMULATIVE_COMPONENTS = ("advisory_debt", "unsourced_constants")
+
 
 def _jsonl(path: Path) -> list[dict]:
     if not path.exists():
@@ -86,11 +103,11 @@ def count_unsourced_constants() -> int:
 
 
 def derived_components() -> dict:
-    """Components that can be measured from the repository right now.
+    """Components measurable from the repository right now (all CUMULATIVE).
 
-    The rest are turn-specific judgements (false_claims, contested_reliance,
-    repeated_lesson, guard_regressions, stalled_turns, contract_hash_unlogged)
-    and are supplied by the caller or read from the last TURNLOG entry.
+    Per-turn components are deliberately NOT derived: they describe what this
+    turn did, and the repository cannot know that. A caller supplies them for
+    the current turn only.
     """
     guards = read_guards()
     return {
@@ -144,9 +161,14 @@ def snapshot() -> dict:
     research = read_research()
     turnlog = read_turnlog()
     active = [e for e in pb if e.get("status") == "ACTIVE"]
+    # Per-turn components are NOT inherited from the previous entry. Only the
+    # CUMULATIVE ones may be carried, because they are still true right now.
     last = turnlog[-1] if turnlog else {}
-    comps = dict(last.get("drift", {}))
-    comps.pop("total", None)
+    prior = dict(last.get("drift", {}))
+    comps = {k: v for k, v in prior.items()
+             if k in CUMULATIVE_COMPONENTS and k != "total" and isinstance(v, (int, float))}
+    for k in PER_TURN_COMPONENTS:
+        comps.setdefault(k, 0)
     comps.update(derived_components())
     total, working = compute_drift(comps)
     return {
@@ -211,3 +233,80 @@ def main(argv: list[str]) -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main(sys.argv))
+
+
+# --------------------------------------------------------------- retrieval ---
+
+RETRIEVAL_CAP = 12  # §6.6
+
+
+def retrieve(playbook: list[dict], scope: str | None = None,
+             failing_guards: tuple[str, ...] = ()) -> list[dict]:
+    """§6.6 bounded retrieval, implemented rather than described.
+
+    The contract specifies a four-tier ranking and a hard cap of 12. Until now
+    that existed only as prose: V-075 could not check it because there was no
+    function to check. This is that function.
+
+    Ranking (first match wins; a tier is exhausted before the next begins):
+      1. entries whose guard is currently failing - ALWAYS included, even if
+         that alone exceeds the cap, because a failing guard is the one thing a
+         next model must see.
+      2. HIGH severity ACTIVE entries in scope
+      3. TRAP / CONSTRAINT entries in scope, newest first
+      4. most helpful remaining ACTIVE entries in scope
+
+    Never returned: STABLE, CONTESTED, SUPERSEDED, REJECTED, RETIRED, or
+    out-of-scope entries (§6.5, §6.6).
+
+    Determinism: ties break on pid so the same repository always yields the same
+    slice in the same order. A retrieval whose order varies is not auditable.
+    """
+    def in_scope(e: dict) -> bool:
+        return scope is None or scope in (e.get("scope") or [])
+
+    eligible = [e for e in playbook
+                if e.get("status") == "ACTIVE" and in_scope(e)]
+
+    tier1 = [e for e in eligible if e.get("guard_id") in failing_guards]
+    remaining = [e for e in eligible if e not in tier1]
+
+    tier2 = sorted([e for e in remaining if e.get("severity") == "HIGH"],
+                   key=lambda e: e.get("pid", ""))
+    used = tier1 + tier2
+
+    def not_used(pool):
+        return [e for e in pool if e not in used]
+
+    tier3 = sorted(
+        [e for e in not_used(remaining) if e.get("kind") in ("TRAP", "CONSTRAINT")],
+        key=lambda e: (str(e.get("created", "")), e.get("pid", "")), reverse=True,
+    )
+    used = used + tier3
+
+    tier4 = sorted(not_used(remaining),
+                   key=lambda e: (-int(e.get("helpful", 0) or 0), e.get("pid", "")))
+
+    ranked = used + tier4
+    # Cap applies to tiers 2-4 only; failing-guard entries are never truncated.
+    over_cap = len(ranked) > RETRIEVAL_CAP
+    head = ranked[:max(RETRIEVAL_CAP, len(tier1))]
+    return head
+
+
+def retrieval_report(playbook: list[dict], scope: str | None = None,
+                     failing_guards: tuple[str, ...] = ()) -> dict:
+    """Machine-checkable summary so a validator can assert the cap held."""
+    kept = retrieve(playbook, scope, failing_guards)
+    eligible = [e for e in playbook if e.get("status") == "ACTIVE"
+                and (scope is None or scope in (e.get("scope") or []))]
+    return {
+        "scope": scope,
+        "eligible": len(eligible),
+        "returned": len(kept),
+        "cap": RETRIEVAL_CAP,
+        "pids": [e.get("pid") for e in kept],
+        "cap_respected": len(kept) <= max(RETRIEVAL_CAP, len(failing_guards)),
+        "excluded_statuses_absent": all(
+            e.get("status") == "ACTIVE" for e in kept),
+    }

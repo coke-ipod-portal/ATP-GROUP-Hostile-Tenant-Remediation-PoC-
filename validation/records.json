@@ -28,7 +28,7 @@
   "G-001": "PASSING",
   "G-002": "PASSING",
   "G-003": "PASSING",
-  "G-004": "PLANNED",
+  "G-004": "PASSING",
   "G-005": "PASSING",
   "G-005b": "PASSING",
   "G-006": "PLANNED",
@@ -78,20 +78,20 @@
   "check_count": 38,
   "check_split": {
    "fail": 0,
-   "not_run": 4,
-   "pass": 34
+   "not_run": 3,
+   "pass": 35
   },
   "merger_sha256": "cbf976244ba6d7e404c84ea1444ff2ebd16ee36d35585ae8b38af50ef26d2cfc",
-  "oracle_tier": "UNIT (Ran 58 tests in 0.141s + 38 python structural checks incl. tree-sitter PS parse); PS RUNTIME on Windows NOT RUN",
+  "oracle_tier": "UNIT (Ran 72 tests in 0.167s + 38 python structural checks incl. tree-sitter PS parse); PS RUNTIME on Windows NOT RUN",
   "po_c_bytes": 39923,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
   "po_c_lines": 851,
   "po_c_sha256": "176994505636f38149180265a46be721afc0c121668e1045cd1e208b254d5549",
-  "state_tool_sha256": "56c1526d53cbb97e177906f2b6a66f9d91dfae3161ef6013778de291a561ca81",
-  "test_suite": "Ran 58 tests in 0.141s",
+  "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
+  "test_suite": "Ran 72 tests in 0.167s",
   "test_suite_exit": 0,
   "validator_exit": 0,
-  "validator_sha256": "64129c1ebf3f112e1328a2492a4c30cb5481c8a91c8d0ba64a685d0e13093848"
+  "validator_sha256": "ba65814b4b8ec567c0beca65bbb2500a219fe250265f86e3aeca47166e5aadd7"
  },
  "schema": "1"
 }

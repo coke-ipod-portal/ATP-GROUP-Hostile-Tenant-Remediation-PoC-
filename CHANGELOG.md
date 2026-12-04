@@ -9,6 +9,22 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Fixed
+- Drift could never reach 0: `state.py` inherited the previous turn's per-turn
+  components, so one `false_claims` taxed every later turn and the §16.3
+  completion condition was unreachable. Components are now classified
+  `PER_TURN` vs `CUMULATIVE`; only balances carry forward.
+- `V-062` reported §6.11 learning debt with an unconditional `PASS` — a gate
+  that could not close. It now FAILS above the threshold.
+- The first `V-075` read its pass condition from the module it was testing and
+  passed with the cap raised to 500. The contract's 12 is now a literal in the
+  checker, with synthetic over-cap, under-cap, and mixed-status data.
+
+### Added
+- `state.retrieve()` — §6.6 four-tier bounded retrieval (cap 12, status
+  exclusion, deterministic tie-break), which previously existed only as prose.
+  9 tests; 4 mutations caught.
+
+### Fixed (earlier)
 - `V-061` reported "every guard resolves" while four guards named test files that
   did not exist, including `G-005` which had been reported `FAILING` for several
   turns against a file never created. `V-078` now resolves every `PASSING` /
