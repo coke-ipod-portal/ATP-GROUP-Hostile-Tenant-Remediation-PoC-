@@ -8,6 +8,30 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added
+- **S1-14 PRT / WAM sign-in cache inventory.** `Get-PrtWamState` enumerates the
+  WAM/TokenBroker cache (`<profile>\AppData\Local\Microsoft\TokenBroker\Cache`),
+  the CloudAP cache, TPM protection (`Win32_Tpm`) and the `AzureAdPrt` field from an
+  already-parsed `dsregcmd` result — file **counts and timestamps only**. It reads
+  no cache contents, calls no crypto or token API (`CryptUnprotectData`, the
+  ProofOfPossession COM interface), never invokes `dsregcmd` and makes no network
+  call. `PrtWamStateTest` (12 tests), mutation-tested **17/17**.
+- **R-0013 records that both halves of the naive verdict are wrong**, which is why
+  this detector is an inventory rather than a reader. Microsoft states a PRT is
+  *"an opaque blob … whose contents aren't known to any client components"*, and
+  it is useless without a session key that a working TPM never releases — so
+  **presence is not usable remote access**. And a signed-in user's live PRT sits in
+  LSASS, not in a readable file — so **absence of a cache file is not absence of a
+  PRT**. Both negatives are asserted in the operator-facing `Note`, not just the
+  docstring, and both have their own test.
+- `_PsFunctionAssertions.code_only()` strips `<# #>` blocks and `#` lines before
+  any forbidden-API scan. A detector that documents what it *refuses* to do
+  contains every forbidden name in that prose, and three tests failed on the
+  prohibition before this existed (PB-0060).
+- Coverage matrix: no-detector **7 → 6**, no-test **9 → 8**. Remediation is **GATED
+  and not implemented** — cloud-side session revocation is the only action that
+  actually settles a PRT, and local code cannot perform it.
+
 ### Fixed
 - **The substrate was lying while the validator was GREEN.** A stabilization turn
   found five false statements that no check covered: `HANDOFF.md` carried two

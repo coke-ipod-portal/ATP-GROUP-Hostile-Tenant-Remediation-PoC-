@@ -435,6 +435,20 @@ class _PsFunctionAssertions(unittest.TestCase):
                         + (f" (found {len(ms)})" if ms else " (never assigned)"))
         return real[-1].strip()
 
+    @staticmethod
+    def code_only(fn):
+        """Strip PowerShell comments so forbidden-API scans check CODE, not prose.
+
+        Third appearance of the same trap in this file (PB-0054, PB-0053): a
+        function that documents "this never calls CryptUnprotectData" contains
+        the string CryptUnprotectData, so a naive assertNotIn fails on the
+        prohibition rather than on a violation. Strip <# #> blocks and # lines
+        first, then scan. A detector's own warning text is not a capability.
+        """
+        import re as _re
+        out = _re.sub(r"<#.*?#>", "", fn, flags=_re.DOTALL)
+        return "\n".join(l for l in out.splitlines() if not l.strip().startswith("#"))
+
     def probe_literal_rhs(self, fn, field):
         """RHS of `Field = ...` inside a [pscustomobject]@{} / @{} literal.
 
@@ -660,6 +674,130 @@ class MdmCertificateTest(_PsFunctionAssertions):
         fn = self._fn()
         for forbidden in ("Export", "PrivateKey.Export", "Get-PrivateKey", "ToXmlString", "Remove-Item", "X509Certificate2"):
             self.assertNotIn(forbidden, fn, f"certificate handling reaches key material or mutates: {forbidden}")
+
+
+class PrtWamStateTest(_PsFunctionAssertions):
+    """S1-14: PRT / WAM sign-in cache inventory (R-0013).
+
+    The hazard here is not missing a cache - it is claiming a verdict from one.
+    A PRT is opaque and useless without a TPM-held session key, and a live PRT
+    is in LSASS rather than on disk, so both "present" and "absent" are weak
+    evidence. These tests pin the wording and forbid the offensive step.
+    """
+
+    def setUp(self):
+        self.src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+
+    def _fn(self):
+        i = self.src.index("function Get-PrtWamState")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_contents_are_never_read(self):
+        # A .tbres file is DPAPI ciphertext around a token response. Reading it is
+        # the offensive step; §2.4 and §17.2 forbid it outright.
+        fn = self.code_only(self._fn())
+        for forbidden in ("Get-Content", "ReadAllText", "ReadAllBytes", "StreamReader",
+                          "Import-Csv", "Select-String", "[IO.File]"):
+            self.assertNotIn(forbidden, fn, f"reads cache contents: {forbidden}")
+
+    def test_no_token_or_crypto_api_is_called(self):
+        # CryptUnprotectData unwraps the session key; the PoP cookie COM interface
+        # mints a PRT cookie. Either would turn an IR tool into a credential tool.
+        fn = self.code_only(self._fn())
+        for forbidden in ("CryptUnprotectData", "ProtectedData", "IProofOfPossessionCookieInfoManager",
+                          "A9927F85-A304-4390-8B23-A75F1C668600", "GetCookieInfoForUri",
+                          "x-ms-RefreshTokenCredential", "New-Object -ComObject"):
+            self.assertNotIn(forbidden, fn, f"credential API reachable: {forbidden}")
+
+    def test_no_network_call(self):
+        fn = self.code_only(self._fn())
+        for forbidden in ("Invoke-WebRequest", "Invoke-RestMethod", "Resolve-DnsName",
+                          "Test-NetConnection", "Net.WebClient"):
+            self.assertNotIn(forbidden, fn, f"network call in detector: {forbidden}")
+
+    def test_absence_is_not_reported_as_no_prt(self):
+        # The dangerous direction: "we found no file" must never become "no PRT".
+        fn = self._fn()
+        self.assertIn("does NOT establish that no PRT exists", fn,
+                      "the absence branch must refuse the stronger claim")
+        # LSASS must be in the NOTE the operator reads, not merely in the
+        # docstring - mutation M5 removed it from the note and the docstring
+        # satisfied the assertion (PB-0054, fourth appearance in this file).
+        note_lines = [l for l in self.code_only(fn).splitlines() if "does NOT establish" in l or "LSASS" in l]
+        self.assertTrue(any("LSASS" in l for l in note_lines),
+                        "the absence NOTE must name LSASS as where a live PRT lives")
+
+    def test_presence_is_not_reported_as_usable_access(self):
+        fn = self._fn()
+        self.assertIn("NOT a usable remote-access path", fn,
+                      "a present cache must not be read as working remote access")
+        self.assertIn("session key", fn, "the reason must be the session-key binding")
+
+    def test_verdict_is_not_derived_from_a_file_count_alone(self):
+        # A verdict that is 'present/absent' from two integers is the over-read
+        # this function exists to avoid. Both branches must be labelled.
+        fn = self._fn()
+        self.assertIn("NONE-OBSERVED", fn)
+        self.assertIn("CACHE-OBSERVED", fn)
+        self.assert_never_assigns(fn, "Verdict", "'PRESENT'", "must not assert a bare PRESENT verdict")
+
+    def test_tpm_state_is_read_not_assumed(self):
+        # probe_rhs returns the LAST assignment to the field, and the fail-closed
+        # catch branch legitimately assigns $null - so the last assignment is not
+        # the interesting one. Assert the CIM read is among the assignments, and
+        # that the catch path sets UNKNOWN rather than false.
+        fn = self.code_only(self._fn())
+        # Scan for the assignment ANYWHERE in a line: a single-line `if` puts it
+        # after the brace, so a startswith filter finds nothing and the probe
+        # fails vacuously in the opposite direction (it did, on first run).
+        import re as _re
+        assignments = [m.group(1).strip() for m in
+                       _re.finditer(r"\$result\.TpmProtected\s*=\s*([^}\n]+)", fn)]
+        self.assertTrue(any("$tpm.IsEnabled_InitialValue" in a for a in assignments),
+                        f"TPM protection must be READ from the provider; assignments were {assignments}")
+        self.assertTrue(any("$null" in a for a in assignments),
+                        "an unavailable TPM must fail closed to UNKNOWN, not to false")
+
+    def test_dsregcmd_is_not_invoked(self):
+        # V-105 forbids invoking it; this pins it inside this function too.
+        fn = self.code_only(self._fn())
+        self.assertNotIn("dsregcmd", fn,
+                         "the detector must consume a parsed result, never run dsregcmd")
+
+    def test_cloud_boundary_is_stated(self):
+        fn = self._fn()
+        self.assertIn("Cloud records are unaffected", fn,
+                      "a local inventory must say plainly what it cannot fix")
+
+    def test_cache_counts_come_from_enumerated_files(self):
+        # M13 survivor: nothing consumed UserCacheFiles, so '+=' -> '+= 0' was
+        # invisible. An unasserted field is an unguarded field (PB-0054 line).
+        fn = self.code_only(self._fn())
+        self.assertRegex(fn, r"\$result\.UserCacheFiles\s*\+=\s*\$files\.Count",
+                         "the user cache count must come from the enumerated file count")
+        self.assertRegex(fn, r"\$result\.UserCacheDirsFound\+\+",
+                         "the directory counter must be incremented on a real hit")
+        self.assertRegex(fn, r"\$result\.MachineCloudApCacheFiles\s*=\s*\$mf\.Count",
+                         "the machine cache count must come from the enumerated file count")
+
+    def test_user_profiles_are_enumerated_when_not_supplied(self):
+        # M15 survivor: removing the profile enumeration left every counter at
+        # zero, which reads as 'no user caches' - a false negative dressed as a
+        # clean result. The default path must actually discover profiles.
+        fn = self.code_only(self._fn())
+        self.assertIn("ContainsKey('UserProfiles')", fn,
+                      "must detect whether the caller supplied profiles")
+        self.assertRegex(fn, r"Get-ChildItem -LiteralPath \$root -Directory",
+                         "the default path must enumerate profile directories")
+        self.assertRegex(fn, r"\$env:SystemDrive",
+                         "profiles live under the system drive, not a hardcoded path")
+
+    def test_newest_write_is_recorded_as_a_timing_fact(self):
+        # A stale cache after late remediation is the finding; the timestamp is
+        # how it becomes visible without reading anything.
+        fn = self._fn()
+        self.assert_probe(fn, "UserCacheLatestWrite", r"\$f\.LastWriteTime|\$newest",
+                          "cache recency must come from file timestamps")
 
 
 if __name__ == "__main__":

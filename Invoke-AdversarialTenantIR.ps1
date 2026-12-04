@@ -416,6 +416,124 @@ function Get-MdmCertificateInventory {
     return $result
 }
 
+# PRT / WAM cache locations (R-0013). These are INVENTORY targets, never token
+# stores to read. Microsoft states a PRT is an opaque blob whose contents no
+# client component knows, so there is nothing here to parse - and attempting to
+# decrypt a .tbres file or unwrap a CloudAP cache node is the offensive step
+# §2.4 forbids. The user-scoped path is resolved per user because a cache under
+# another user's profile is that user's sign-in state, not the machine's.
+$script:TokenBrokerCacheRelative = 'AppData\Local\Microsoft\TokenBroker\Cache'    # SRC: R-0013
+$script:CloudApCachePath = 'C:\Windows\System32\config\systemprofile\AppData\Local\Microsoft\Windows\CloudAPCache\AzureAD'   # SRC: R-0013
+
+function Get-PrtWamState {
+    <#
+      Read-only inventory of PRT / WAM sign-in caches.
+
+      THE POINT OF THIS FUNCTION IS A NEGATIVE (R-0013): a PRT is useless without
+      the session key that signs requests, and with a working TPM that key is
+      never decrypted outside the TPM. "A PRT is present" therefore does NOT mean
+      a working remote-access path exists, and - the more dangerous direction -
+      "no PRT file found" does NOT mean no PRT exists: a signed-in user's live PRT
+      lives in LSASS, not in a readable file. This function reports what it can
+      see and says so, rather than manufacturing a verdict from file counts.
+
+      What it NEVER does: read a cache file's contents, call CryptUnprotectData,
+      invoke the IProofOfPossessionCookieInfoManager COM interface, acquire a
+      token, or contact any network endpoint. Files are described by count, size
+      and modification time only (§2.4, §17.2, V-101).
+
+      Returns fixed keys on every path (V-103).
+    #>
+    param([string[]]$UserProfiles)
+
+    $result = [pscustomobject]@{
+        MachineCloudApCachePresent = $null
+        MachineCloudApCacheFiles   = 0
+        MachineCloudApLatestWrite  = $null
+        UserCacheDirsFound         = 0
+        UserCacheFiles             = 0
+        UserCacheLatestWrite       = $null
+        DistinctUsers              = 0
+        TpmProtected               = $null
+        SignedInAccountState       = $null
+        Verdict                    = 'UNKNOWN'
+        Note                       = ''
+    }
+
+    if (Test-Path -LiteralPath $script:CloudApCachePath) {
+        $result.MachineCloudApCachePresent = $true
+        $mf = @(Get-ChildItem -LiteralPath $script:CloudApCachePath -Recurse -File -ErrorAction SilentlyContinue)
+        $result.MachineCloudApCacheFiles = $mf.Count
+        if ($mf.Count -gt 0) {
+            # Newest write is a TIMING fact, not a content read: it says whether
+            # the sign-in state has been touched recently, which is how a stale
+            # cache after late remediation becomes visible.
+            $result.MachineCloudApLatestWrite = ($mf | Sort-Object LastWriteTime -Descending | Select-Object -First 1).LastWriteTime
+        }
+    }
+    else { $result.MachineCloudApCachePresent = $false }
+
+    if (-not $PSBoundParameters.ContainsKey('UserProfiles')) {
+        # Enumerate profile directories only. Never open a file inside them.
+        $root = Join-Path $env:SystemDrive 'Users'
+        if (Test-Path -LiteralPath $root) {
+            $UserProfiles = @(Get-ChildItem -LiteralPath $root -Directory -ErrorAction SilentlyContinue |
+                              Select-Object -ExpandProperty FullName)
+        }
+        else { $UserProfiles = @() }
+    }
+
+    $newest = $null
+    foreach ($profile in @($UserProfiles)) {
+        if ([string]::IsNullOrWhiteSpace($profile)) { continue }
+        $cache = Join-Path $profile $script:TokenBrokerCacheRelative
+        if (-not (Test-Path -LiteralPath $cache)) { continue }
+        $result.UserCacheDirsFound++
+        $files = @(Get-ChildItem -LiteralPath $cache -File -ErrorAction SilentlyContinue)
+        $result.UserCacheFiles += $files.Count
+        foreach ($f in $files) {
+            if ($null -eq $newest -or $f.LastWriteTime -gt $newest) { $newest = $f.LastWriteTime }
+        }
+    }
+    $result.UserCacheLatestWrite = $newest
+    $result.DistinctUsers = $result.UserCacheDirsFound
+
+    # TPM protection changes what a cache means: with a TPM the session key is not
+    # recoverable even by SYSTEM, without one it is DPAPI-protected and reachable
+    # (R-0013). Availability is reported as UNKNOWN rather than assumed.
+    try {
+        $tpm = Get-CimInstance -Namespace 'root\cimv2\security\microsofttpm' -ClassName Win32_Tpm -ErrorAction Stop
+        if ($null -ne $tpm) { $result.TpmProtected = [bool]$tpm.IsEnabled_InitialValue }
+    }
+    catch { $result.TpmProtected = $null }
+
+    # The dsregcmd field is the documented health signal for cached sign-in
+    # (R-0009). It is read from an ALREADY-COLLECTED parse result, never by
+    # invoking dsregcmd - that command dials Entra ID under SYSTEM (V-105).
+    if ($null -ne $script:LastDsregStatus -and $script:LastDsregStatus.PSObject.Properties['AzureAdPrt']) {
+        $result.SignedInAccountState = [string]$script:LastDsregStatus.AzureAdPrt
+    }
+
+    $anyArtifact = (($result.MachineCloudApCacheFiles + $result.UserCacheFiles) -gt 0)
+    if (-not $anyArtifact) {
+        # Absence is the claim most likely to be over-read, so it gets its own
+        # explicit wording and its own test.
+        $result.Verdict = 'NONE-OBSERVED'
+        $result.Note = ('no PRT/WAM cache artifact found on disk - this does NOT establish that no PRT exists: '
+            + 'a signed-in user''s live PRT is held in LSASS, not in a readable file (R-0013). Treat as UNKNOWN '
+            + 'unless the user is signed out.')
+    }
+    else {
+        $result.Verdict = 'CACHE-OBSERVED'
+        $result.Note = ('PRT/WAM cache artifact(s) observed. A PRT present is NOT a usable remote-access path: it is '
+            + 'useless without the session key, which with a working TPM is never decrypted outside the TPM (R-0013). '
+            + 'Contents were not read and no token API was called. Cloud records are unaffected by anything local - '
+            + 'see the companion actions for the cloud-side revocation order.')
+    }
+
+    return $result
+}
+
 function Get-ImeChannelState {
     <#
       Read-only detection of the Intune Management Extension.

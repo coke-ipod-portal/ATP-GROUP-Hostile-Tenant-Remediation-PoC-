@@ -127,11 +127,11 @@
   {
    "id": "S1-14",
    "artifact": "PRT / WAM token cache / AAD broker plugin state",
-   "detector": "NONE",
-   "remediation": "NONE",
-   "test": null,
+   "detector": "Get-PrtWamState",
+   "remediation": "GATED (not implemented: cloud revocation is the real action, local deletion is not)",
+   "test": "tests/test_enrollment_fixture.py::PrtWamStateTest::test_absence_is_not_reported_as_no_prt",
    "evidence": "L0",
-   "note": "GAP. Remediation would require care: tokens must never be copied or logged (§17.2)."
+   "note": "Inventories the WAM/TokenBroker cache (<profile>\\AppData\\Local\\Microsoft\\TokenBroker\\Cache) and the CloudAP cache, plus TPM protection and the dsreg AzureAdPrt field (R-0013). TWO DELIBERATE NEGATIVES, both tested: a PRT present is NOT usable remote access (it is useless without the session key, which a working TPM never releases), and NO cache file does NOT mean no PRT (a signed-in user's live PRT is in LSASS). Never reads cache contents, never calls CryptUnprotectData or the ProofOfPossession COM interface, never invokes dsregcmd, makes no network call. Records counts and timestamps only. STILL L0: Get-PrtWamState has never run."
   },
   {
    "id": "S1-15",

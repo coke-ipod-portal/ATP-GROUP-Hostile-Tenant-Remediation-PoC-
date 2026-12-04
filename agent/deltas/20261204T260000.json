@@ -1,0 +1,64 @@
+{
+  "ops": [
+    {
+      "entry": {
+        "correction": "Strip comments BEFORE scanning for forbidden APIs: remove <# #> blocks and #-prefixed lines, then assertNotIn against the remainder. _PsFunctionAssertions.code_only() does this. Corollary: a detector should document what it refuses to do - so its own documentation will contain every forbidden name, and every forbidden-token test must strip prose first. Never weaken the test by removing the documentation instead.",
+        "created": "2026-12-04",
+        "guard": "tests/test_enrollment_fixture.py::_PsFunctionAssertions.code_only",
+        "harmful": 1,
+        "helpful": 0,
+        "kind": "TRAP",
+        "last_used": "2026-12-04",
+        "oracle": "python3 -m unittest tests.test_enrollment_fixture (M1, M2, M9, M14 all fail when a real call is added)",
+        "pid": "PB-0060",
+        "root_cause": "The token appeared in the function's own documentation. Get-PrtWamState's docstring says 'What it NEVER does: ... call CryptUnprotectData, invoke the IProofOfPossessionCookieInfoManager COM interface' - so both forbidden strings are present, and assertNotIn failed on the PROHIBITION rather than a violation. Same for 'invoking dsregcmd' inside a comment about V-105. This is PB-0054 a third time in one test file: the assertion matched a token instead of the behaviour, and prose is a place tokens live.",
+        "rrr": 1,
+        "scope": [
+          "S1",
+          "S8"
+        ],
+        "seen": 1,
+        "severity": "HIGH",
+        "sig": "6df6bad0bbc01f2c4fdac00dae68daa62b2716fc",
+        "src": [
+          "R-0013"
+        ],
+        "status": "ACTIVE",
+        "supersedes": null,
+        "trigger": "You write a negative test of the form 'forbidden API must not appear in this function' and it fails on a function you are certain does not call it.",
+        "wrong_assumption": "The token appearing in the function means the function uses it."
+      },
+      "op": "ADD"
+    },
+    {
+      "entry": {
+        "correction": "When the evidence is structurally weak, the deliverable is a labelled inventory plus an explicit negative, not a verdict. Report what was observed, name both directions of the weak inference in the Note the operator reads (not just the docstring), and state which action would actually settle it - here, cloud-side session revocation, which local code cannot perform. Test the wording of both negatives as carefully as any positive branch; they are the output.",
+        "created": "2026-12-04",
+        "guard": "tests/test_enrollment_fixture.py::PrtWamStateTest::test_absence_is_not_reported_as_no_prt and ::test_presence_is_not_reported_as_usable_access",
+        "harmful": 1,
+        "helpful": 0,
+        "kind": "TRAP",
+        "last_used": "2026-12-04",
+        "oracle": "bash: mutate the NOTE text to assert 'no PRT exists' or 'usable access'; both tests must fail (M3, M4)",
+        "pid": "PB-0061",
+        "root_cause": "For a PRT both halves of that are wrong in opposite directions. Microsoft states a PRT is 'an opaque blob ... whose contents aren't known to any client components', and it is useless without a session key that a working TPM never releases - so PRESENCE is not usable remote access. And a signed-in user's live PRT is held in LSASS, not in a readable file - so ABSENCE of a cache file is not absence of a PRT. A detector that reports 'present/absent' turns two weak signals into a confident verdict, which is worse than reporting neither.",
+        "rrr": 1,
+        "scope": [
+          "S1"
+        ],
+        "seen": 1,
+        "severity": "HIGH",
+        "sig": "f3bb1e8efd6adbc61162ed8eafa85fe8f9fec647",
+        "src": [
+          "R-0013"
+        ],
+        "status": "ACTIVE",
+        "supersedes": null,
+        "trigger": "You are writing an incident-response detector for a credential artifact and the sourced documentation makes clear the artifact cannot be read.",
+        "wrong_assumption": "A credential artifact is either present (bad) or absent (good), and the detector should report which."
+      },
+      "op": "ADD"
+    }
+  ],
+  "turn": "2026-12-04T00s114"
+}
