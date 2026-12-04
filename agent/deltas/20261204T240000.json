@@ -1,0 +1,70 @@
+{
+  "note": "S1-09 (MDM certs): BUMP PB-0054 second appearance (comment-shadow); new TRAP for scored mutation matrices; new helper probe_literal_rhs.",
+  "ops": [
+    {
+      "field": "harmful",
+      "op": "BUMP",
+      "pid": "PB-0054"
+    },
+    {
+      "entry": {
+        "correction": "Before the loop, run the suite on the UNMUTATED copy and record the baseline failure set; score only NEW failures per mutation, and print which test caught it. If the baseline is not empty, stop and fix the scratch copy first. Copy the whole worktree (tar excluding .git/__pycache__), never just the files under test. A mutation reported KILLED by a test whose name does not mention the mutated behaviour is a red flag, not a result.",
+        "created": "2026-12-04",
+        "guard": "/tmp/mutS19 loop: baseline failure set subtraction; each survivor re-tested individually",
+        "harmful": 1,
+        "helpful": 0,
+        "kind": "TRAP",
+        "last_used": "2026-12-04",
+        "oracle": "python3 -m unittest tests.test_enrollment_fixture (baseline must run clean, 0 failures)",
+        "pid": "PB-0055",
+        "root_cause": "The matrix ran in a directory holding only the PoC script and tests/, with no docs/, agent/ or STANDING-CONTRACT. Two unrelated tests (test_contract_exit_artifacts_are_all_represented, test_fixture_reader_returns_the_shape_the_callee) ERROR on missing files no matter what is mutated, so the suite exits non-zero for every case and all 12 mutations were reported KILLED by the SAME two errors. The matrix showed nothing about any mutation. A mutation matrix that cannot distinguish 'caught' from 'broken environment' measures the environment.",
+        "rrr": 1,
+        "scope": [
+          "S1",
+          "S8"
+        ],
+        "seen": 1,
+        "severity": "HIGH",
+        "sig": "f7e9303315c31760edb108f89a0362754092f91b",
+        "src": [
+          "R-0012"
+        ],
+        "status": "ACTIVE",
+        "supersedes": null,
+        "trigger": "You run a mutation matrix in a scratch copy of the repo and every mutation comes back KILLED.",
+        "wrong_assumption": "A red test run means the mutation was caught by a test that describes the mutated behaviour."
+      },
+      "op": "ADD"
+    },
+    {
+      "entry": {
+        "correction": "Add a sibling probe for literal members: probe_literal_rhs(fn, field) finds exactly one `^\\s*Field\\s*=\\s*(.+)$` line inside the function, discards the same initialiser literals ($null, 0, '', \"\" , []) plus Get-Date stamps, requires exactly one match, and returns the RHS for assert_literal_probe to pattern-match. Same non-vacuity rule, different surface. Keep probe_rhs for $result.X assignments; never fall back to assertIn.",
+        "created": "2026-12-04",
+        "guard": "tests/test_enrollment_fixture.py::_PsFunctionAssertions.probe_literal_rhs / assert_literal_probe",
+        "harmful": 1,
+        "helpful": 0,
+        "kind": "TRAP",
+        "last_used": "2026-12-04",
+        "oracle": "python3 -m unittest tests.test_enrollment_fixture (M4, M5 must fail when the RHS is hardcoded)",
+        "pid": "PB-0056",
+        "root_cause": "probe_rhs matches `$result.<field> =` assignments only. Fields written as literal members (`Expired = ($c.NotAfter -lt $now)` inside the return object) have no such assignment, so probe_rhs reports 'only an initialiser (never assigned)' - a false alarm that looks like a real code defect and tempts you to weaken the test to assertIn (which is PB-0054).",
+        "rrr": 1,
+        "scope": [
+          "S8"
+        ],
+        "seen": 1,
+        "severity": "MEDIUM",
+        "sig": "a24838aec24d28d31f38115cb036694d046f00b3",
+        "src": [
+          "R-0012"
+        ],
+        "status": "ACTIVE",
+        "supersedes": null,
+        "trigger": "A result field is computed inside the [pscustomobject]@{} return literal, and you point probe_rhs at it.",
+        "wrong_assumption": "probe_rhs covers every field of the result object."
+      },
+      "op": "ADD"
+    }
+  ],
+  "turn": "2026-12-04T00"
+}

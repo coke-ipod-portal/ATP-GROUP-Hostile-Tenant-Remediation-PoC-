@@ -1,173 +1,173 @@
 {
-  "_schema": "S1 coverage matrix. One row per artifact named in contract \u00a78 S1. Fields are asserted by tools/validate.py::V-104 against this repository; nothing here is copied by hand into the report.",
-  "_legend": {
-    "detector": "NONE | CONST <name of the PowerShell structure that holds it> | LOGIC <Go/No-Go note>. A CONST without LOGIC means the PoC holds a path string but never queries it.",
-    "remediation": "NONE means the PoC does not remove it. S1-A1 is audit-only by contract, so NONE is expected for now and is NOT a defect - what would be a defect is claiming otherwise.",
-    "test": "tests file::test name that would fail if this row's claim became false. Null = no test exercises this row.",
-    "evidence": "L0 = structure only, never executed on Windows. Nothing in S1 can exceed L0 without a \u00a711.5 attestation, and records.json::lab_attestation is null."
+ "_schema": "S1 coverage matrix. One row per artifact named in contract §8 S1. Fields are asserted by tools/validate.py::V-104 against this repository; nothing here is copied by hand into the report.",
+ "_legend": {
+  "detector": "NONE | CONST <name of the PowerShell structure that holds it> | LOGIC <Go/No-Go note>. A CONST without LOGIC means the PoC holds a path string but never queries it.",
+  "remediation": "NONE means the PoC does not remove it. S1-A1 is audit-only by contract, so NONE is expected for now and is NOT a defect - what would be a defect is claiming otherwise.",
+  "test": "tests file::test name that would fail if this row's claim became false. Null = no test exercises this row.",
+  "evidence": "L0 = structure only, never executed on Windows. Nothing in S1 can exceed L0 without a §11.5 attestation, and records.json::lab_attestation is null."
+ },
+ "rows": [
+  {
+   "id": "S1-01",
+   "artifact": "HKLM\\SOFTWARE\\Microsoft\\Enrollments\\{GUID}",
+   "detector": "LOGIC Get-EnrollmentInventory enumerates GUID-named subkeys and records type/state/provider",
+   "remediation": "NONE",
+   "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_required_fields_present_on_every_record",
+   "evidence": "L0",
+   "note": "The only artifact with a real enumeration loop."
   },
-  "rows": [
-    {
-      "id": "S1-01",
-      "artifact": "HKLM\\SOFTWARE\\Microsoft\\Enrollments\\{GUID}",
-      "detector": "LOGIC Get-EnrollmentInventory enumerates GUID-named subkeys and records type/state/provider",
-      "remediation": "NONE",
-      "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_required_fields_present_on_every_record",
-      "evidence": "L0",
-      "note": "The only artifact with a real enumeration loop."
-    },
-    {
-      "id": "S1-02",
-      "artifact": "Enrollments\\{GUID}\\EnrollmentType value",
-      "detector": "LOGIC Get-EnrollmentTypeLabel; unknown values carried verbatim, value 14 special-cased as UNRESOLVED",
-      "remediation": "NONE",
-      "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_type_14_is_unverified_never_interpreted",
-      "evidence": "L0",
-      "note": "Label table is OBSERVED, not documented; confidence field carries that."
-    },
-    {
-      "id": "S1-03",
-      "artifact": "Enrollments sibling scopes (Status, Context, EnterpriseResourceManager\\Tracked, PolicyManager\\Providers, OMADM\\{Accounts,Sessions,Logger})",
-      "detector": "CONST $script:EnrollmentSiblingScopes + LOGIC presence-only Test-Path per GUID",
-      "remediation": "NONE",
-      "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_required_fields_present_on_every_record",
-      "evidence": "L0",
-      "note": "Presence is detected. Contents of these scopes are NOT read - an orphaned OMADM\\Accounts block is detected as present but not characterised."
-    },
-    {
-      "id": "S1-04",
-      "artifact": "\\Microsoft\\Windows\\EnterpriseMgmt\\{GUID} scheduled task",
-      "detector": "LOGIC task-presence probe, nullable when Get-ScheduledTask is absent",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "GAP: no test exercises the task probe, including the 'cmdlet missing' branch that sets null."
-    },
-    {
-      "id": "S1-05",
-      "artifact": "PushLaunch / PushRenewal tasks and result code 0x82AC0204 ('queued', not 'failed')",
-      "detector": "NONE",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "GAP: contract explicitly warns against reporting 0x82AC0204 as an error; no code reads task result codes at all."
-    },
-    {
-      "id": "S1-06",
-      "artifact": "MMP-C / MicrosoftManagementPlatformCloud second channel (LinkedEnrollment, EnrollStatus, LastError, MMPCLocked)",
-      "detector": "LOGIC Get-MmpcChannelState reads the LinkedEnrollment subkey values (EnrollStatus, LastError, MMPCLocked, LinkedEnrollmentId, DiscoveryEndpoint), classifies the linked discovery host, and checks the linked GUID is a real enrollment key",
-      "remediation": "NONE",
-      "test": "tests/test_enrollment_fixture.py::MmpcChannelTest::test_fixture_carries_a_dual_enrollment_case",
-      "evidence": "L0",
-      "note": "Detected, not remediated. Reads NAMES only: LastError semantics are unsourced (R-0008) so it is recorded verbatim and never interpreted. Whether these value names are correct on a real build is a Windows question and stays NOT RUN."
-    },
-    {
-      "id": "S1-07",
-      "artifact": "Declared Configuration engine (service dcsvc, DCv1/DCv2 cache, RefreshInterval policy, MmpcEnrollmentFlag)",
-      "detector": "CONST Get-MmpcChannelState reads the dcsvc refresh interval path only as prose; the DeclaredConfiguration/ManagementServiceConfiguration/RefreshInterval policy is NOT read",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "PARTIAL and honestly labelled: the linked enrollment that runs Declared Configuration is detected (S1-06), but the refresh interval policy, DCv1/DCv2 cache and MmpcEnrollmentFlag are not read. R-0008 cites the 4-hour cadence as reverse-engineered, so a hardcoded expectation would be unsafe."
-    },
-    {
-      "id": "S1-08",
-      "artifact": "Intune Management Extension (C:\\ProgramData\\Microsoft\\IntuneManagementExtension, service, scheduled task)",
-      "detector": "LOGIC Get-ImeChannelState probes four independent witnesses - service name/status/start type, install dir + agent exe, log dir + log file inventory, HKLM config key - plus the \\Microsoft\\Intune health task; optionally records per-log size and SHA-256 without reading contents",
-      "remediation": "NONE",
-      "test": "tests/test_enrollment_fixture.py::ImeChannelTest::test_log_contents_are_never_read",
-      "evidence": "L0",
-      "note": "Detected, never stopped or removed. R-0011: the IME runs PowerShell/Win32/remediation payloads as SYSTEM, and Microsoft removes it when the device is no longer managed - so a RUNNING IME contradicts a claim that management ended, and the detector says so in its Note. Log CONTENT is never read (AgentExecutor.log carries script output); files are hashed and sized only. Absence is reported as 'not present now', never 'never managed'. Mutation-tested 11/11."
-    },
-    {
-      "id": "S1-09",
-      "artifact": "MDM certificates (SCEP, PKCS, device, identity, MSOrga, 'Microsoft Intune MDM Device CA')",
-      "detector": "NONE",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "GAP: no certificate-store enumeration at all."
-    },
-    {
-      "id": "S1-10",
-      "artifact": "root\\cimv2\\mdm\\dmmap",
-      "detector": "NONE",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "GAP."
-    },
-    {
-      "id": "S1-11",
-      "artifact": "dmwappushservice (absence silently breaks sync; presence indicates channel)",
-      "detector": "NONE",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "GAP."
-    },
-    {
-      "id": "S1-12",
-      "artifact": "WorkplaceJoin bindings + IdentityStore (multi-account work/school)",
-      "detector": "LOGIC Get-WorkplaceJoinInventory enumerates the machine WorkplaceJoin and CloudDomainJoin\\JoinInfo scopes and, optionally, the per-user JoinInfo/TenantInfo/AAD\\Storage scopes; hashes every subkey name; reports a tenant-hive mismatch when no tenant hash is shared between hives",
-      "remediation": "NONE",
-      "test": "tests/test_enrollment_fixture.py::WorkplaceJoinInventoryTest::test_count_is_not_turned_into_a_verdict",
-      "evidence": "L0",
-      "note": "Detected, never removed: R-0010 notes a blind delete forces re-registration and can strand authentication. Counts are evidence, not a verdict - Microsoft caps Entra accounts at 3 per user session, so 1 does not prove single-account. A machine-only run says it UNDERCOUNTS, because a user-context binding is invisible from SYSTEM. Mutation-tested 10/10."
-    },
-    {
-      "id": "S1-13",
-      "artifact": "dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet)",
-      "detector": "LOGIC ConvertFrom-DsregStatus parses operator-saved dsregcmd /status output: all 14 identity fields, join-state classification, tenant identifiers hashed (never raw), MDM URL recorded as tenant CONFIGURATION not proof of management, SYSTEM-context captures flagged untrusted",
-      "remediation": "NONE",
-      "test": "tests/test_enrollment_fixture.py::DsregStatusTest::test_parser_flags_system_context_as_untrusted",
-      "evidence": "L0",
-      "note": "Reads saved OUTPUT only; the command is never invoked. R-0009: DeviceAuthStatus 'requires network connectivity to Microsoft Entra ID under the system context', so running dsregcmd can dial the hostile tenant - V-105 fails the build on any invocation. Absent fields report as absent, never healthy. Not executed against real output: L0."
-    },
-    {
-      "id": "S1-14",
-      "artifact": "PRT / WAM token cache / AAD broker plugin state",
-      "detector": "NONE",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "GAP. Remediation would require care: tokens must never be copied or logged (\u00a717.2)."
-    },
-    {
-      "id": "S1-15",
-      "artifact": "NGC / Windows Hello for Business keys (HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Ngc)",
-      "detector": "NONE",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "GAP."
-    },
-    {
-      "id": "S1-16",
-      "artifact": ".ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs",
-      "detector": "NONE",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "GAP."
-    },
-    {
-      "id": "S1-17",
-      "artifact": "Rogue-device / device-code artifacts (.pem/.key/.json/.pfx from roadtx, GraphSpy, iAuthFlow-Device)",
-      "detector": "NONE",
-      "remediation": "NONE",
-      "test": null,
-      "evidence": "L0",
-      "note": "GAP on detection. Redaction of key material is guarded by tests/test_secret_matrix.py, but that guards OUTPUT HYGIENE - it does not find artifacts, so it cannot be the test for a detection row. On-disk paths for these tools are L1-SOURCED and may not be shipped yet (\u00a77.4)."
-    },
-    {
-      "id": "S1-18",
-      "artifact": "Redaction of identity material in all S1 output (UPN as hash + length + domain only)",
-      "detector": "LOGIC Get-RedactedUpnFingerprint; no raw UPN reaches a journal or the console",
-      "remediation": "N/A - a property of the tool, not an artifact to remove",
-      "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_no_plaintext_upn_anywhere",
-      "evidence": "L0",
-      "note": "The one S1 property with a real negative test. \u00a78 S1 EXIT names redaction as required; it is the only EXIT clause currently met."
-    }
-  ]
+  {
+   "id": "S1-02",
+   "artifact": "Enrollments\\{GUID}\\EnrollmentType value",
+   "detector": "LOGIC Get-EnrollmentTypeLabel; unknown values carried verbatim, value 14 special-cased as UNRESOLVED",
+   "remediation": "NONE",
+   "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_type_14_is_unverified_never_interpreted",
+   "evidence": "L0",
+   "note": "Label table is OBSERVED, not documented; confidence field carries that."
+  },
+  {
+   "id": "S1-03",
+   "artifact": "Enrollments sibling scopes (Status, Context, EnterpriseResourceManager\\Tracked, PolicyManager\\Providers, OMADM\\{Accounts,Sessions,Logger})",
+   "detector": "CONST $script:EnrollmentSiblingScopes + LOGIC presence-only Test-Path per GUID",
+   "remediation": "NONE",
+   "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_required_fields_present_on_every_record",
+   "evidence": "L0",
+   "note": "Presence is detected. Contents of these scopes are NOT read - an orphaned OMADM\\Accounts block is detected as present but not characterised."
+  },
+  {
+   "id": "S1-04",
+   "artifact": "\\Microsoft\\Windows\\EnterpriseMgmt\\{GUID} scheduled task",
+   "detector": "LOGIC task-presence probe, nullable when Get-ScheduledTask is absent",
+   "remediation": "NONE",
+   "test": null,
+   "evidence": "L0",
+   "note": "GAP: no test exercises the task probe, including the 'cmdlet missing' branch that sets null."
+  },
+  {
+   "id": "S1-05",
+   "artifact": "PushLaunch / PushRenewal tasks and result code 0x82AC0204 ('queued', not 'failed')",
+   "detector": "NONE",
+   "remediation": "NONE",
+   "test": null,
+   "evidence": "L0",
+   "note": "GAP: contract explicitly warns against reporting 0x82AC0204 as an error; no code reads task result codes at all."
+  },
+  {
+   "id": "S1-06",
+   "artifact": "MMP-C / MicrosoftManagementPlatformCloud second channel (LinkedEnrollment, EnrollStatus, LastError, MMPCLocked)",
+   "detector": "LOGIC Get-MmpcChannelState reads the LinkedEnrollment subkey values (EnrollStatus, LastError, MMPCLocked, LinkedEnrollmentId, DiscoveryEndpoint), classifies the linked discovery host, and checks the linked GUID is a real enrollment key",
+   "remediation": "NONE",
+   "test": "tests/test_enrollment_fixture.py::MmpcChannelTest::test_fixture_carries_a_dual_enrollment_case",
+   "evidence": "L0",
+   "note": "Detected, not remediated. Reads NAMES only: LastError semantics are unsourced (R-0008) so it is recorded verbatim and never interpreted. Whether these value names are correct on a real build is a Windows question and stays NOT RUN."
+  },
+  {
+   "id": "S1-07",
+   "artifact": "Declared Configuration engine (service dcsvc, DCv1/DCv2 cache, RefreshInterval policy, MmpcEnrollmentFlag)",
+   "detector": "CONST Get-MmpcChannelState reads the dcsvc refresh interval path only as prose; the DeclaredConfiguration/ManagementServiceConfiguration/RefreshInterval policy is NOT read",
+   "remediation": "NONE",
+   "test": null,
+   "evidence": "L0",
+   "note": "PARTIAL and honestly labelled: the linked enrollment that runs Declared Configuration is detected (S1-06), but the refresh interval policy, DCv1/DCv2 cache and MmpcEnrollmentFlag are not read. R-0008 cites the 4-hour cadence as reverse-engineered, so a hardcoded expectation would be unsafe."
+  },
+  {
+   "id": "S1-08",
+   "artifact": "Intune Management Extension (C:\\ProgramData\\Microsoft\\IntuneManagementExtension, service, scheduled task)",
+   "detector": "LOGIC Get-ImeChannelState probes four independent witnesses - service name/status/start type, install dir + agent exe, log dir + log file inventory, HKLM config key - plus the \\Microsoft\\Intune health task; optionally records per-log size and SHA-256 without reading contents",
+   "remediation": "NONE",
+   "test": "tests/test_enrollment_fixture.py::ImeChannelTest::test_log_contents_are_never_read",
+   "evidence": "L0",
+   "note": "Detected, never stopped or removed. R-0011: the IME runs PowerShell/Win32/remediation payloads as SYSTEM, and Microsoft removes it when the device is no longer managed - so a RUNNING IME contradicts a claim that management ended, and the detector says so in its Note. Log CONTENT is never read (AgentExecutor.log carries script output); files are hashed and sized only. Absence is reported as 'not present now', never 'never managed'. Mutation-tested 11/11."
+  },
+  {
+   "id": "S1-09",
+   "artifact": "MDM certificates (SCEP, PKCS, device, identity, MSOrga, 'Microsoft Intune MDM Device CA')",
+   "detector": "Get-MdmCertificateInventory",
+   "remediation": "GATED (not implemented: certificate deletion requires re-enrollment)",
+   "test": "tests/test_enrollment_fixture.py::MdmCertificateTest::test_both_channel_issuers_are_known",
+   "evidence": "L0",
+   "note": "Detects BOTH management channels (classic 'Microsoft Intune MDM Device CA' and MMP-C 'Microsoft Intune Device Management Device CA', R-0012) - a single-issuer matcher is a false negative on the second channel. Records SHA-256 of thumbprint/subject, NotAfter, Expired and HasPrivateKey; never reads or exports key material, never emits a raw thumbprint. Cross-references DMPCertThumbPrint / SslClientCertReference so a cert present with a stale enrollment reference is visible. MS-Organization-Access counted as context and excluded, never a removal target (deleting it breaks Entra device auth). Store opened ReadOnly; unavailable store reports UNKNOWN, not empty. STILL L0: never executed on Windows."
+  },
+  {
+   "id": "S1-10",
+   "artifact": "root\\cimv2\\mdm\\dmmap",
+   "detector": "NONE",
+   "remediation": "NONE",
+   "test": null,
+   "evidence": "L0",
+   "note": "GAP."
+  },
+  {
+   "id": "S1-11",
+   "artifact": "dmwappushservice (absence silently breaks sync; presence indicates channel)",
+   "detector": "NONE",
+   "remediation": "NONE",
+   "test": null,
+   "evidence": "L0",
+   "note": "GAP."
+  },
+  {
+   "id": "S1-12",
+   "artifact": "WorkplaceJoin bindings + IdentityStore (multi-account work/school)",
+   "detector": "LOGIC Get-WorkplaceJoinInventory enumerates the machine WorkplaceJoin and CloudDomainJoin\\JoinInfo scopes and, optionally, the per-user JoinInfo/TenantInfo/AAD\\Storage scopes; hashes every subkey name; reports a tenant-hive mismatch when no tenant hash is shared between hives",
+   "remediation": "NONE",
+   "test": "tests/test_enrollment_fixture.py::WorkplaceJoinInventoryTest::test_count_is_not_turned_into_a_verdict",
+   "evidence": "L0",
+   "note": "Detected, never removed: R-0010 notes a blind delete forces re-registration and can strand authentication. Counts are evidence, not a verdict - Microsoft caps Entra accounts at 3 per user session, so 1 does not prove single-account. A machine-only run says it UNDERCOUNTS, because a user-context binding is invisible from SYSTEM. Mutation-tested 10/10."
+  },
+  {
+   "id": "S1-13",
+   "artifact": "dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet)",
+   "detector": "LOGIC ConvertFrom-DsregStatus parses operator-saved dsregcmd /status output: all 14 identity fields, join-state classification, tenant identifiers hashed (never raw), MDM URL recorded as tenant CONFIGURATION not proof of management, SYSTEM-context captures flagged untrusted",
+   "remediation": "NONE",
+   "test": "tests/test_enrollment_fixture.py::DsregStatusTest::test_parser_flags_system_context_as_untrusted",
+   "evidence": "L0",
+   "note": "Reads saved OUTPUT only; the command is never invoked. R-0009: DeviceAuthStatus 'requires network connectivity to Microsoft Entra ID under the system context', so running dsregcmd can dial the hostile tenant - V-105 fails the build on any invocation. Absent fields report as absent, never healthy. Not executed against real output: L0."
+  },
+  {
+   "id": "S1-14",
+   "artifact": "PRT / WAM token cache / AAD broker plugin state",
+   "detector": "NONE",
+   "remediation": "NONE",
+   "test": null,
+   "evidence": "L0",
+   "note": "GAP. Remediation would require care: tokens must never be copied or logged (§17.2)."
+  },
+  {
+   "id": "S1-15",
+   "artifact": "NGC / Windows Hello for Business keys (HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Ngc)",
+   "detector": "NONE",
+   "remediation": "NONE",
+   "test": null,
+   "evidence": "L0",
+   "note": "GAP."
+  },
+  {
+   "id": "S1-16",
+   "artifact": ".ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs",
+   "detector": "NONE",
+   "remediation": "NONE",
+   "test": null,
+   "evidence": "L0",
+   "note": "GAP."
+  },
+  {
+   "id": "S1-17",
+   "artifact": "Rogue-device / device-code artifacts (.pem/.key/.json/.pfx from roadtx, GraphSpy, iAuthFlow-Device)",
+   "detector": "NONE",
+   "remediation": "NONE",
+   "test": null,
+   "evidence": "L0",
+   "note": "GAP on detection. Redaction of key material is guarded by tests/test_secret_matrix.py, but that guards OUTPUT HYGIENE - it does not find artifacts, so it cannot be the test for a detection row. On-disk paths for these tools are L1-SOURCED and may not be shipped yet (§7.4)."
+  },
+  {
+   "id": "S1-18",
+   "artifact": "Redaction of identity material in all S1 output (UPN as hash + length + domain only)",
+   "detector": "LOGIC Get-RedactedUpnFingerprint; no raw UPN reaches a journal or the console",
+   "remediation": "N/A - a property of the tool, not an artifact to remove",
+   "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_no_plaintext_upn_anywhere",
+   "evidence": "L0",
+   "note": "The one S1 property with a real negative test. §8 S1 EXIT names redaction as required; it is the only EXIT clause currently met."
+  }
+ ]
 }

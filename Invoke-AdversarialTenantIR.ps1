@@ -296,6 +296,126 @@ $script:ImePaths = @{
     TaskPath    = '\Microsoft\Intune'                                              # SRC: R-0011
 }
 
+# MDM certificate issuers (R-0012). TWO, never one: the classic OMA-DM channel
+# and the MMP-C / Declared Configuration channel use DIFFERENT CAs, and a device
+# can hold both. Matching only the first is a FALSE NEGATIVE on the second
+# channel - the same blind spot S1-06 fixed for the registry.
+$script:MdmCertIssuers = @(
+    'Microsoft Intune MDM Device CA'                  # SRC: R-0012
+    'Microsoft Intune Device Management Device CA'    # SRC: R-0012
+)
+
+# Issued by the Entra device registration service, not by MDM. Deleting it breaks
+# device authentication and forces re-registration (R-0012), so it is enumerated
+# as context and explicitly excluded from any MDM finding.
+$script:NonMdmDeviceCertIssuer = 'MS-Organization-Access'   # SRC: R-0012
+
+function Get-MdmCertificateInventory {
+    <#
+      Read-only inventory of MDM management certificates in LocalMachine\My.
+
+      What this deliberately does NOT do: read key material, export anything,
+      delete anything, or declare a certificate "healthy" on presence alone. A
+      certificate without a usable private key cannot authenticate the MDM
+      client (R-0012), so private-key presence is recorded as its own field.
+
+      The registry cross-reference matters as much as the certificate: the
+      enrollment record carries DMPCertThumbPrint and SslClientCertReference, so
+      a certificate can be present while the enrollment points somewhere else -
+      a mismatch that presents as a sync fault (R-0012). Thumbprints are
+      identifiers and are hashed, never emitted.
+    #>
+    param([string]$EnrollmentGuid)
+
+    $result = [pscustomobject]@{
+        StoreOpened        = $false
+        CertCount          = 0
+        MdmCerts           = @()
+        IssuersFound       = @()
+        BothChannelsConfig = $false
+        MsOrgaAccessCount  = 0
+        RegistryThumbprint = $null
+        RegistryRefersTo   = $null
+        ThumbprintMismatch = $null
+        Note               = ''
+    }
+
+    try {
+        $store = New-Object System.Security.Cryptography.X509Certificates.X509Store('My', 'LocalMachine')
+        $store.Open('ReadOnly')
+        $result.StoreOpened = $true
+        $certs = @($store.Certificates)
+        $store.Close()
+    }
+    catch {
+        $result.Note = 'certificate store could not be opened - UNKNOWN, not "no certificates"'
+        return $result
+    }
+
+    $result.CertCount = $certs.Count
+    $now = Get-Date
+    $issuers = New-Object System.Collections.ArrayList
+
+    foreach ($c in $certs) {
+        $issuer = [string]$c.Issuer
+        if ($issuer -like ('*' + $script:NonMdmDeviceCertIssuer + '*')) {
+            $result.MsOrgaAccessCount++
+            continue
+        }
+        $matched = $null
+        foreach ($known in $script:MdmCertIssuers) {
+            if ($issuer -like ('*' + $known + '*')) { $matched = $known; break }
+        }
+        if ($null -eq $matched) { continue }
+
+        if (-not $issuers.Contains($matched)) { $null = $issuers.Add($matched) }
+        # Private-key presence is a separate fact from existence (R-0012): a cert
+        # without a usable key authenticates nothing.
+        $result.MdmCerts += [pscustomobject]@{
+            Issuer          = $matched
+            ThumbprintSha256= (Get-StringSha256 -Text ([string]$c.Thumbprint))
+            SubjectSha256   = (Get-StringSha256 -Text ([string]$c.Subject))
+            NotAfter        = $c.NotAfter
+            Expired         = ($c.NotAfter -lt $now)
+            HasPrivateKey   = [bool]$c.HasPrivateKey
+        }
+    }
+    $result.IssuersFound = @($issuers)
+    $result.BothChannelsConfig = (@($issuers).Count -ge 2)
+
+    # Registry cross-reference (R-0012). Absent values are reported absent, not
+    # treated as a clean bill: an enrollment with no DMPCertThumbPrint is itself
+    # worth seeing.
+    if (-not [string]::IsNullOrWhiteSpace($EnrollmentGuid)) {
+        $keyPath = 'HKLM:\SOFTWARE\Microsoft\Enrollments\' + $EnrollmentGuid
+        if (Test-Path -LiteralPath $keyPath) {
+            $props = Get-ItemProperty -LiteralPath $keyPath -ErrorAction SilentlyContinue
+            if ($null -ne $props) {
+                $dmp = $null
+                $ssl = $null
+                try { $dmp = $props.DMPCertThumbPrint } catch { $dmp = $null }
+                try { $ssl = $props.SslClientCertReference } catch { $ssl = $null }
+                if (-not [string]::IsNullOrWhiteSpace([string]$dmp)) {
+                    $result.RegistryThumbprint = Get-StringSha256 -Text ([string]$dmp)
+                    # Does any matching certificate actually carry that thumbprint?
+                    $hit = @($result.MdmCerts | Where-Object { $_.ThumbprintSha256 -eq (Get-StringSha256 -Text ([string]$dmp)) })
+                    $result.RegistryRefersTo = ([string]$ssl)
+                    $result.ThumbprintMismatch = ($hit.Count -eq 0 -and $result.MdmCerts.Count -gt 0)
+                }
+            }
+        }
+    }
+
+    $result.Note = $(
+        if (-not $result.StoreOpened) { 'store unavailable - UNKNOWN' }
+        elseif ($result.CertCount -eq 0) { 'LocalMachine\My is empty - no machine-context certificate of any kind; a user-context MDM certificate would not appear here (R-0012)' }
+        elseif (@($result.MdmCerts).Count -eq 0) { 'no certificate matched a known MDM issuer - this does NOT prove the device is unmanaged; issuer strings vary by enrollment vintage (R-0012)' }
+        elseif ($result.BothChannelsConfig) { 'BOTH an OMA-DM and an MMP-C certificate are present: two management channels, consistent with S1-06 (R-0012)' }
+        else { ('MDM certificate(s) present from issuer(s): ' + (@($issuers) -join '; ')) })
+
+    return $result
+}
+
 function Get-ImeChannelState {
     <#
       Read-only detection of the Intune Management Extension.

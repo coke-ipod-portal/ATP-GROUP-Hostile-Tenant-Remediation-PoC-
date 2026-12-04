@@ -9,6 +9,30 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-09 MDM management certificates.** `Get-MdmCertificateInventory` opens
+  `LocalMachine\My` **ReadOnly** and matches **both** issuing CAs - the classic
+  `Microsoft Intune MDM Device CA` and the MMP-C
+  `Microsoft Intune Device Management Device CA`. A single-issuer matcher is a
+  **false negative** on the second management channel, and a device can hold both
+  (`BothChannelsConfig`). Per certificate it records SHA-256 of the thumbprint and
+  subject, `NotAfter`, `Expired` and `HasPrivateKey` - a certificate without a usable
+  private key authenticates nothing, so presence alone is never "healthy". No key
+  material is read or exported and no raw thumbprint is emitted. The enrollment key
+  is cross-referenced via `DMPCertThumbPrint` / `SslClientCertReference`, so a
+  certificate that is present while the enrollment points elsewhere surfaces as
+  `ThumbprintMismatch`. `MS-Organization-Access` is counted and skipped **before**
+  matching: deleting it breaks Entra device authentication. An unopenable store
+  reports UNKNOWN, never "no certificates"; an empty match never means "unmanaged".
+  `MdmCertificateTest` (10 tests) plus `probe_literal_rhs` for fields computed inside
+  the return literal; mutation-tested **13/13**. Matrix: no-detector **8 -> 7**,
+  no-test **10 -> 9**. Remediation is **GATED and not implemented** - deleting an MDM
+  certificate is a re-enrollment with duplicate device records, not a repair.
+- R-0012 records the issuer split, the `LocalMachine\My` / `CurrentUser\My` store
+  placement, the enrollment-record wiring, and the `MS-Organization-Access` warning.
+  **Known limit:** the two issuer CNs rest on community write-ups plus the CSP node
+  structure; no Microsoft page retrieved states the CN literals, and if they are wrong
+  the detector silently matches nothing. Still **L0 on behaviour** - `X509Store` has
+  never been opened on Windows.
 - **S1-08 Intune Management Extension detected.** `Get-ImeChannelState` probes four
   independent witnesses - service name/status/start type, install dir plus agent exe, log
   dir plus log-file inventory, and the `HKLM` config key - plus the `\Microsoft\Intune`

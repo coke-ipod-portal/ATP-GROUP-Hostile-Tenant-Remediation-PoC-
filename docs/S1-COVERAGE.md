@@ -11,10 +11,10 @@ than to argue it away.
 ## Totals
 
 - Rows: **18**
-- No detector: **8** — the artifact is named in the contract
+- No detector: **7** — the artifact is named in the contract
   and nothing in the PoC looks for it.
 - Detector is a constant only (path string held, never queried): **2**
-- No test: **10**
+- No test: **9**
 - Evidence above L0: **0** — no S1 row has executed on Windows, and
   `validation/records.json::lab_attestation` is null.
 
@@ -34,7 +34,7 @@ be the defect.
 | S1-06 | MMP-C / MicrosoftManagementPlatformCloud second channel (LinkedEnrollment, EnrollStatus, LastError, MMPCLocked) | logic | NONE | `test_fixture_carries_a_dual_enrollment_case` | L0 |
 | S1-07 | Declared Configuration engine (service dcsvc, DCv1/DCv2 cache, RefreshInterval policy, MmpcEnrollmentFlag) | constant only | NONE | **none** | L0 |
 | S1-08 | Intune Management Extension (C:\ProgramData\Microsoft\IntuneManagementExtension, service, scheduled task) | logic | NONE | `test_log_contents_are_never_read` | L0 |
-| S1-09 | MDM certificates (SCEP, PKCS, device, identity, MSOrga, 'Microsoft Intune MDM Device CA') | **NONE** | NONE | **none** | L0 |
+| S1-09 | MDM certificates (SCEP, PKCS, device, identity, MSOrga, 'Microsoft Intune MDM Device CA') | logic | GATED (not implemented: certificate deletion requires re-enrollment) | `test_both_channel_issuers_are_known` | L0 |
 | S1-10 | root\cimv2\mdm\dmmap | **NONE** | NONE | **none** | L0 |
 | S1-11 | dmwappushservice (absence silently breaks sync; presence indicates channel) | **NONE** | NONE | **none** | L0 |
 | S1-12 | WorkplaceJoin bindings + IdentityStore (multi-account work/school) | logic | NONE | `test_count_is_not_turned_into_a_verdict` | L0 |
@@ -49,8 +49,6 @@ be the defect.
 
 - **S1-05** — PushLaunch / PushRenewal tasks and result code 0x82AC0204
   GAP: contract explicitly warns against reporting 0x82AC0204 as an error; no code reads task result codes at all.
-- **S1-09** — MDM certificates
-  GAP: no certificate-store enumeration at all.
 - **S1-10** — root\cimv2\mdm\dmmap
   GAP.
 - **S1-11** — dmwappushservice

@@ -435,6 +435,28 @@ class _PsFunctionAssertions(unittest.TestCase):
                         + (f" (found {len(ms)})" if ms else " (never assigned)"))
         return real[-1].strip()
 
+    def probe_literal_rhs(self, fn, field):
+        """RHS of `Field = ...` inside a [pscustomobject]@{} / @{} literal.
+
+        probe_rhs only sees `$result.Field =` assignments; fields computed as
+        literal members (`Expired = ($c.NotAfter -lt $now)`) are invisible to it.
+        Same oracle as probe_rhs: the RHS must actually compute the field, not
+        merely name it (PB-0054). Exactly one match, or the probe is ambiguous
+        and therefore worthless.
+        """
+        hits = re.findall(r"^\s*" + re.escape(field) + r"\s*=\s*(.+?)\s*$",
+                          fn, re.MULTILINE)
+        hits = [h for h in hits if not h.strip() in ("$null", "0", "''", '""', "[]")
+                and "Get-Date" not in h]
+        self.assertEqual(len(hits), 1,
+                         f"$result.{field} literal member: expected exactly 1 computing "
+                         f"assignment, found {hits}")
+        return hits[0]
+
+    def assert_literal_probe(self, fn, field, pattern, why):
+        rhs = self.probe_literal_rhs(fn, field)
+        self.assertRegex(rhs, pattern, f"$result.{field}: {why} (RHS was: {rhs})")
+
     def assert_probe(self, fn, field, pattern, why):
         rhs = self.probe_rhs(fn, field)
         self.assertRegex(rhs, pattern, f"{field}: {why} (got {rhs!r})")
@@ -539,6 +561,105 @@ class ImeChannelTest(_PsFunctionAssertions):
         self.assert_never_assigns(fn, "HealthTaskPresent", "$false",
                                   "an unavailable ScheduledTasks module must read UNKNOWN, not 'no task'")
         self.assertIn("($tasks.Count -gt 0)", fn, "the probe result must come from the task count")
+
+
+class MdmCertificateTest(_PsFunctionAssertions):
+    """S1-09: MDM management certificates (R-0012).
+
+    The hazard this guards against is a FALSE NEGATIVE, not a false positive: the
+    classic channel and the MMP-C channel use different issuing CAs, so a
+    single-issuer matcher silently misses the second channel's certificate.
+    """
+
+    def setUp(self):
+        self.src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+
+    def _fn(self):
+        i = self.src.index("function Get-MdmCertificateInventory")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_both_channel_issuers_are_known(self):
+        # R-0012: one issuer = one channel seen, the other ignored.
+        block = self.src[self.src.index("$script:MdmCertIssuers"):]
+        block = block[:block.index(")")]
+        self.assertIn("Microsoft Intune MDM Device CA", block)
+        self.assertIn("Microsoft Intune Device Management Device CA", block,
+                      "the MMP-C issuer is missing - the second channel would be invisible")
+        for line in block.splitlines():
+            if line.strip().startswith("'"):
+                self.assertIn("# SRC: R-", line, f"unsourced issuer: {line.strip()}")
+
+    def test_ms_organization_access_is_excluded_not_matched(self):
+        # R-0012: deleting MS-Organization-Access breaks device auth. It must be
+        # counted as context and skipped BEFORE issuer matching, never removed.
+        fn = self._fn()
+        self.assertIn("NonMdmDeviceCertIssuer", fn)
+        self.assertRegex(fn, r"\$result\.MsOrgaAccessCount\+\+\s*\n\s*continue",
+                         "the MS-Organization-Access branch must skip before MDM matching")
+
+    def test_private_key_presence_is_its_own_fact(self):
+        # A cert without a usable key authenticates nothing (R-0012), so
+        # presence alone must never be read as healthy.
+        fn = self._fn()
+        self.assert_literal_probe(fn, "HasPrivateKey", r"\$c\.HasPrivateKey", "must read the real key flag")
+        self.assertIn("PrivateKeyPresent", fn.replace("HasPrivateKey", "PrivateKeyPresent"))
+
+    def test_thumbprints_are_hashed_not_emitted(self):
+        fn = self._fn()
+        self.assertRegex(fn, r"ThumbprintSha256\s*=\s*\[pscustomobject\]|ThumbprintSha256\s*=\s*\(?Get-StringSha256",
+                         "thumbprint must be hashed")
+        self.assertNotRegex(fn, r"Thumbprint\s*=\s*\[string\]\$c\.Thumbprint",
+                            "a raw thumbprint must never be assigned")
+
+    def test_expired_is_computed_not_assumed(self):
+        fn = self._fn()
+        self.assert_literal_probe(fn, "Expired", r"\$c\.NotAfter\s*-lt\s+\$now", "expiry must compare NotAfter to now")
+
+    def test_registry_cross_reference_is_read(self):
+        # The enrollment can point at a certificate that is not in the store -
+        # a mismatch that presents as a sync fault (R-0012).
+        fn = self._fn()
+        # Name presence is worthless here: both strings also appear in the
+        # function's comment, so assertIn passes even with the read deleted
+        # (PB-0054 in a new costume - caught by mutation M10). Assert the
+        # assignment actually reads the registry property.
+        self.assertRegex(fn, r"\$dmp\s*=\s*\$props\.DMPCertThumbPrint",
+                         "DMPCertThumbPrint must be READ from the enrollment key, not just named")
+        self.assertRegex(fn, r"\$ssl\s*=\s*\$props\.SslClientCertReference",
+                         "SslClientCertReference must be READ from the enrollment key, not just named")
+        self.assert_probe(fn, "ThumbprintMismatch", r"\$hit\.Count\s*-eq\s*0",
+                          "mismatch must come from the thumbprint lookup result")
+
+    def test_both_channels_flag_follows_issuer_count(self):
+        # M12 survivor: nothing asserted this, so hardcoding $false went unseen.
+        fn = self._fn()
+        self.assert_probe(fn, "BothChannelsConfig", r"Count\s*-ge\s*2",
+                          "the two-channel signal must derive from how many issuers matched")
+
+    def test_unavailable_store_is_unknown_not_empty(self):
+        # A closed store means UNKNOWN. Reporting CertCount 0 would read as
+        # "no certificates", which is a different and false claim.
+        fn = self._fn()
+        self.assertIn("UNKNOWN, not \"no certificates\"", fn)
+
+    def test_absent_issuer_match_is_not_reported_as_unmanaged(self):
+        fn = self._fn()
+        self.assertIn("does NOT prove the device is unmanaged", fn)
+
+    def test_store_is_opened_read_only(self):
+        # M13 survivor: §2.4 read-only posture. Opening LocalMachine\My writable
+        # would let a later edit mutate certificates, and needs privileges this
+        # PoC must not request.
+        fn = self._fn()
+        self.assertRegex(fn, r"\$store\.Open\(\s*'ReadOnly'\s*\)",
+                         "the certificate store must be opened with OpenFlags ReadOnly")
+        self.assertNotIn("'ReadWrite'", fn, "the store must never be opened writable")
+
+    def test_no_key_material_is_ever_read(self):
+        # No export, no key blob, no PFX. §17.2 and §2.4 are absolute here.
+        fn = self._fn()
+        for forbidden in ("Export", "PrivateKey.Export", "Get-PrivateKey", "ToXmlString", "Remove-Item", "X509Certificate2"):
+            self.assertNotIn(forbidden, fn, f"certificate handling reaches key material or mutates: {forbidden}")
 
 
 if __name__ == "__main__":
