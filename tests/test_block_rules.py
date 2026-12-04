@@ -147,6 +147,107 @@ class LayerDisciplineTest(unittest.TestCase):
                               f"{r['id']} must state that it is over-broad")
 
 
+
+def withdrawn_problems(doc):
+    """Return problems with WITHDRAWN rules. Pure, so it can be tested broken."""
+    problems = []
+    active_ns = {r.get("namespace") for r in doc["rules"]
+                 if r.get("status") != "WITHDRAWN" and r.get("namespace")}
+    for r in doc["rules"]:
+        if r.get("status") != "WITHDRAWN":
+            continue
+        if r.get("emittable"):
+            problems.append((r["id"], "WITHDRAWN but emittable"))
+        if r.get("namespace") is not None:
+            problems.append((r["id"], f"WITHDRAWN but still names {r['namespace']}"))
+        reason = r.get("withdrawn_reason") or ""
+        if len(reason) < 60:
+            problems.append((r["id"], "withdrawn without a usable reason"))
+        for s in (r.get("source") or []):
+            if s not in reason:
+                problems.append((r["id"], f"withdrawn without naming {s} as the cause"))
+        if not (r.get("source") or []):
+            problems.append((r["id"], "withdrawn with no source"))
+        if r.get("namespace") and r["namespace"] in active_ns:
+            problems.append((r["id"], "withdrawn namespace collides with an active rule"))
+    return problems
+
+
+class WithdrawnRuleTest(unittest.TestCase):
+    """A withdrawn rule is negative memory, not a disabled rule.
+
+    Keeping a wrong rule in the file is only safe if it cannot be emitted. The
+    half-state - status WITHDRAWN but namespace and emittable still populated -
+    is the dangerous one: a future reader could take the namespace as
+    authoritative and re-emit a rule the project has already proven wrong.
+    """
+
+    def withdrawn(self):
+        return [r for r in load()["rules"] if r.get("status") == "WITHDRAWN"]
+
+    def active(self):
+        return [r for r in load()["rules"] if r.get("status") != "WITHDRAWN"]
+
+    def test_withdrawn_rules_exist_so_the_correction_is_remembered(self):
+        ids = {r["id"] for r in self.withdrawn()}
+        self.assertIn("BR-002", ids, "BR-002 was proven wrong (R-0006) and must stay as negative memory")
+        self.assertIn("BR-003", ids, "BR-003 is inexpressible in NRPT (R-0007) and must stay as negative memory")
+
+    def test_withdrawn_rules_are_never_emittable(self):
+        for r in self.withdrawn():
+            self.assertFalse(r.get("emittable"), f"{r['id']} is WITHDRAWN but emittable")
+
+    def test_withdrawn_rules_carry_no_live_namespace(self):
+        """An inert rule must not leave a target that could be re-emitted."""
+        for r in self.withdrawn():
+            self.assertIsNone(r.get("namespace"),
+                              f"{r['id']} is WITHDRAWN but still names {r.get('namespace')}")
+
+    def test_withdrawn_rules_are_sound(self):
+        problems = withdrawn_problems(load())
+        self.assertEqual(problems, [], f"withdrawn-rule problems: {problems}")
+
+    def test_withdrawn_rules_state_why(self):
+        for r in self.withdrawn():
+            reason = r.get("withdrawn_reason") or ""
+            self.assertGreater(len(reason), 60, f"{r['id']} withdrawn without a usable reason")
+            for s in (r.get("source") or []):
+                self.assertIn(s, reason, f"{r['id']} withdrawal must name {s} as the cause")
+
+    def test_emittable_rules_are_all_structurally_complete(self):
+        for r in self.active():
+            if r.get("emittable"):
+                for f in REQUIRED:
+                    self.assertIn(f, r, f"emittable {r['id']} missing {f}")
+                self.assertIsNotNone(r.get("namespace"), f"emittable {r['id']} has no namespace")
+
+
+class WithdrawalMutationTest(unittest.TestCase):
+    def test_half_withdrawn_rule_is_rejected(self):
+        broken = json.loads(json.dumps(load()))
+        for r in broken["rules"]:
+            if r["id"] == "BR-002":
+                r["namespace"] = "enrollment.manage.microsoft.com"   # left live
+        self.assertTrue(any("still names" in p[1] for p in withdrawn_problems(broken)),
+                        "a withdrawn rule left with a live namespace was accepted")
+
+    def test_withdrawn_but_emittable_is_rejected(self):
+        broken = json.loads(json.dumps(load()))
+        for r in broken["rules"]:
+            if r["id"] == "BR-003":
+                r["emittable"] = True
+        self.assertTrue(any("emittable" in p[1] for p in withdrawn_problems(broken)),
+                        "a withdrawn rule marked emittable was accepted")
+
+    def test_withdrawal_without_citing_its_cause_is_rejected(self):
+        broken = json.loads(json.dumps(load()))
+        for r in broken["rules"]:
+            if r["id"] == "BR-002":
+                r["withdrawn_reason"] = "x" * 80   # long but names no R- id
+        self.assertTrue(any("naming" in p[1] for p in withdrawn_problems(broken)),
+                        "a withdrawal that names no research entry was accepted")
+
+
 class ProvenanceTest(unittest.TestCase):
     """Resolving an id is not the same as being supported by it.
 

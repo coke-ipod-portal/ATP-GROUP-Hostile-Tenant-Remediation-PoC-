@@ -10,12 +10,12 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: S8 / Lap 2 — G-012 paid. S5 implementation open (denylist unsourced).
+- cursor: S5 / Lap 2 — rules sourced; 2 emittable, 2 withdrawn. Emission open.
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S1 partial (detector only, never executed) · S7 complete ·
-  S8 strong (40 checks, 122 tests) · S5 schema only (0 emittable rules) ·
+  S8 strong (40 checks, 131 tests) · S5 rules sourced, not yet emitted ·
   S2/S3/S10/S4/S6 not started
-- last 3 completed: G-006 whatif · G-007 reversal body · G-012 block-rule guard
+- last 3 completed: G-007 reversal body · G-012 block-rule guard · R-Cycle BR-002/003 withdrawal
 - open P1/P2: 1/2 · drift 2 (normal work)
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
@@ -24,13 +24,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. **S5 / R-Cycle** — source each endpoint hostname in `data/block-rules.json`
-   as `R-0005+` with URL, retrieval date, quote. Flip `emittable` only when a
-   claim actually mentions the host (V-100 + PB-0030 refuse otherwise).
-2. **S5** — emit NRPT rules from that data behind the existing gates, with the
-   collateral assertions run as fixtures.
-3. **S1 residual** — the detector has never executed on Windows; that stays the
-   standing blocker for any L3 claim.
+1. **S5** — emission body: read `data/block-rules.json`, build NRPT commands from
+   emittable rules only, gate behind Test-Gates, journal each with prior_value.
+2. **S5** — collateral fixtures: prove Windows Update / Defender / CRL still
+   resolve after the wildcard block, per COL-004a..e.
+3. **S1 residual** — the detector has never executed on Windows; standing blocker.
 
 ## IMPLEMENTED-VS-CLAIMED (read this before believing any output)
 - Real: mode/gate stack, tenant binding, `Test-IsElevated`, journal creation, hash-chained

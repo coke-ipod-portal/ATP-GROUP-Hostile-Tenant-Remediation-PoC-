@@ -1,0 +1,103 @@
+{
+ "ops": [
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T14"
+    ],
+    "correction": "Never delete a disproven rule and never silently edit it. Mark it WITHDRAWN, null its match target, force emittable=false, and require a reason citing the R- id. Add a validator check and a mutation test for the half-state (withdrawn but still live), because that is the shape that kills.",
+    "created": "2026-12-04",
+    "guard": "tests/test_block_rules.py::withdrawn_problems + validate.py::V-100",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "STRATEGY",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest tests.test_block_rules::WithdrawnRuleTest",
+    "pid": "PB-0032",
+    "root_cause": "Editing a wrong rule to a right one destroys the evidence that the wrong version was ever plausible, so the next model can reinvent it. Deleting it loses the correction entirely. But KEEPING it while leaving its namespace populated is worse than either: the file then contains a target a future reader can lift and re-emit, and nothing marks it as discredited. The safe state is present, inert, and self-explaining: status WITHDRAWN, namespace nulled, emittable false, and a withdrawn_reason that names the research id that caused the withdrawal.",
+    "rrr": 0,
+    "scope": [
+     "S5",
+     "S9"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "c68a63a5f46b61d336a320f0024b4f76c5ad9b03",
+    "src": [
+     "R-0006",
+     "R-0007"
+    ],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "Research proves a rule you already wrote is wrong, or cannot be expressed in the layer it targets.",
+    "wrong_assumption": "Correct the rule in place and move on; a fixed rule needs no history."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T14"
+    ],
+    "correction": "Before writing a block rule, find the hostname in the vendor's own endpoint table and check whether the row is a wildcard. If the documented unit is a wildcard, either block the wildcard and do the collateral analysis for its full breadth, or do not claim the channel is contained. Never present a single-host block of a wildcard service as containment.",
+    "created": "2026-12-04",
+    "guard": "data/block-rules.json BR-004 (the wildcard replacement) + GR-002 withdrawn with reason",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "TRAP",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest tests.test_block_rules",
+    "pid": "PB-0033",
+    "root_cause": "BR-002 targeted enrollment.manage.microsoft.com because it appears in dsregcmd MDMUrl output and in most troubleshooting guides. Microsoft's endpoint list documents the MDM channel as the wildcards *.manage.microsoft.com and *.dm.microsoft.com; the single host is not a row at all, and the sibling wildcard *.dm.microsoft.com carries enrollment, check-in and reporting. The narrow rule would have measured as successfully applied while blocking one host out of a wildcard channel - the worst outcome available, because it produces a confident false negative.",
+    "rrr": 0,
+    "scope": [
+     "S5"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "b50d4e0f5518e6d381baa7b7e85809a71adb8e4f",
+    "src": [
+     "R-0006"
+    ],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "You write a containment rule against a single familiar hostname inside a service that Microsoft documents as a wildcard.",
+    "wrong_assumption": "Blocking the hostname I can name is a precise, low-collateral version of blocking the service."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T14"
+    ],
+    "correction": "When the intent is path- or protocol-level, no name-resolution layer can express it. Withdraw the rule, document the real control (here: a Conditional Access policy blocking the Device Code Flow authentication flow) in docs/COMPANION-ACTIONS.md, and state plainly that a local tool claiming this capability would be overstating its effect.",
+    "created": "2026-12-04",
+    "guard": "data/block-rules.json BR-003 withdrawn + docs/COMPANION-ACTIONS.md item 10",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "CONSTRAINT",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest tests.test_block_rules::WithdrawnRuleTest",
+    "pid": "PB-0034",
+    "root_cause": "NRPT and DNS resolve NAMES, not paths. microsoft.com/devicelogin is the verification_uri value - a path on microsoft.com. Blocking host microsoft.com destroys the entire Microsoft web estate (documentation, update catalogue, support) and still does not stop device-code phishing, because the code pair is minted at login.microsoftonline.com/{tenant}/oauth2/v2.0/devicecode and the user authenticates on genuine Microsoft infrastructure. A rule that cannot express its own intent must be declared inexpressible and moved to the companion-action matrix, not shipped over-broad.",
+    "rrr": 0,
+    "scope": [
+     "S5"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "d26fe90f0f4ecf85da2b663a02a79bd41f715fd2",
+    "src": [
+     "R-0007"
+    ],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A containment requirement names a URL path (\u2026/devicelogin, \u2026/devicecode) and you are choosing a DNS or NRPT layer for it.",
+    "wrong_assumption": "Blocking the host that serves the path blocks the capability."
+   },
+   "op": "ADD"
+  }
+ ],
+ "turn": "2026-12-04T14"
+}

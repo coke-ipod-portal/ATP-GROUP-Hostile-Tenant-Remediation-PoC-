@@ -852,6 +852,16 @@ def check_block_rules(report):
     bad = []
     for r in rules:
         rid = r.get("id", "?")
+        # A WITHDRAWN rule is negative memory, not a rule. It must be inert:
+        # no live namespace, never emittable, and it must say why (PB-0032).
+        if r.get("status") == "WITHDRAWN":
+            if r.get("emittable"):
+                bad.append(f"{rid}: withdrawn but emittable")
+            if r.get("namespace") is not None:
+                bad.append(f"{rid}: withdrawn but still names a namespace")
+            if not r.get("withdrawn_reason"):
+                bad.append(f"{rid}: withdrawn without a reason")
+            continue
         for f in ("purpose", "breaks_if_wrong", "rollback", "collateral"):
             if f not in r or r[f] in (None, "", [], {}):
                 bad.append(f"{rid}: missing {f}")
@@ -862,14 +872,20 @@ def check_block_rules(report):
             bad.append(f"{rid}: namespace block not at NRPT layer")
         if not (r.get("source") or []) and r.get("emittable", True):
             bad.append(f"{rid}: unsourced but emittable")
+        # An emittable rule with nothing to match is a rule that does nothing
+        # while counting as coverage. Found by mutation (2026-12-04).
+        if r.get("emittable") and not (r.get("namespace") or r.get("address")):
+            bad.append(f"{rid}: emittable but names no namespace or address")
 
     emittable = [r["id"] for r in rules if r.get("emittable")]
+    withdrawn = [r["id"] for r in rules if r.get("status") == "WITHDRAWN"]
     if bad:
         report.add(Result("V-100", "S5, G-012", "FAIL", f"{len(bad)} defect(s): {bad[:2]}"))
     else:
         report.add(Result("V-100", "S5, G-012", "PASS",
-                          f"{len(rules)} rule(s) structurally complete; "
-                          f"{len(emittable)} emittable, {len(rules)-len(emittable)} blocked as unsourced"))
+                          f"{len(rules)} rule(s): {len(emittable)} emittable "
+                          f"({', '.join(emittable) or 'none'}), {len(withdrawn)} withdrawn "
+                          f"({', '.join(withdrawn) or 'none'})"))
 
 
 def main() -> int:

@@ -9,6 +9,36 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- `R-0005`–`R-0007`: sourced endpoint claims (Intune endpoint sets 56 and 163,
+  device-code verification URI) with URLs, quotes, and expiry.
+- `BR-004`: wildcard block of `*.dm.microsoft.com` — the documented MDM channel —
+  with five collateral assertions including a certificate-revocation check.
+- `docs/COMPANION-ACTIONS.md`: the §17.3 matrix plus item 10, the Conditional
+  Access control that is the *only* thing that stops device-code phishing
+  locally-inexpressible by design.
+
+### Changed
+- `BR-001` (`login.microsoftonline.com`) is now `emittable: true`, sourced to
+  R-0005, with its collateral rewritten to state that it blocks **every** tenant
+  including the owner's own.
+
+### Fixed
+- **`BR-002` was wrong, not just unsourced.** It blocked
+  `enrollment.manage.microsoft.com`, which is not a row in Microsoft's endpoint
+  table at all — the documented MDM channel is the wildcards
+  `*.manage.microsoft.com` and `*.dm.microsoft.com` (set ID 163). The rule would
+  have measured as applied while leaving enrollment, check-in and reporting wide
+  open (PB-0033). Withdrawn and replaced by `BR-004`.
+- **`BR-003` is inexpressible, not merely unverified.** `microsoft.com/devicelogin`
+  is a *path* on `microsoft.com`; NRPT resolves names, not paths. Blocking the
+  host would destroy the Microsoft web estate and still not stop the flow
+  (PB-0034). Withdrawn.
+- Withdrawn rules now must be *inert*: `WITHDRAWN`, no namespace, never
+  emittable, with a reason citing the R- id that caused it (PB-0032). V-100 and
+  `test_block_rules.py` both reject the half-state.
+- V-100 escape found by mutation: an emittable rule with **no namespace** passed.
+
+### Added
 - `data/block-rules.json` (S5): containment rule schema with four layers ranked
   NRPT-first, and every rule carrying `purpose`, `breaks_if_wrong`, `scope_claim`,
   `rollback` and a collateral budget. **All 3 rules are `emittable: false`** —
