@@ -69,10 +69,12 @@
   "G-041": "PASSING",
   "G-042": "PASSING",
   "G-043": "PASSING",
-  "G-044": "PASSING"
+  "G-044": "PASSING",
+  "G-045": "PASSING",
+  "G-046": "PASSING"
  },
  "guards_summary": {
-  "PASSING": 43,
+  "PASSING": 45,
   "PLANNED": 2
  },
  "implementation": {
@@ -102,16 +104,16 @@
   },
   "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
   "merger_sha256": "ca030255f4ef721466b7e9ba9c67a14c2e094ae5d9fe3006540ad9da348f8d7c",
-  "oracle_tier": "UNIT (Ran 249 tests) + 50 python structural checks incl. tree-sitter PS parse; PS RUNTIME on Windows NOT RUN",
-  "po_c_bytes": 129111,
+  "oracle_tier": "UNIT (Ran 265 tests) + 50 python structural checks incl. tree-sitter PS parse; PS RUNTIME on Windows NOT RUN",
+  "po_c_bytes": 142284,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
-  "po_c_lines": 2605,
-  "po_c_sha256": "e194b77a90a8f90056f1cc6db552934852e0e8e6d6b664c1e39a60a2c85587ea",
-  "research_sha256": "cf59dd7687aa86af25681f098b51282cbcecc990ea5e0c97ce680289686d773a",
-  "runbook_sha256": "ea5a1b22a665e938b89c08f9f9e07624e805d67f207c7a4085d0801c34ad7788",
-  "s1_coverage_sha256": "a2de531c667fb057e546004423ef458a969fb00637c5c4490d95acfbc69b903a",
+  "po_c_lines": 2835,
+  "po_c_sha256": "bddc3b338299ce0cd05075a19541d8f58c06524453a154080c5d141c0143899a",
+  "research_sha256": "13f7dc11aebbeac26927d489307d0698063b00fccf71c290ffd5cba1d64efdad",
+  "runbook_sha256": "51027d53be7c5b930a096f787b5a77c44df25ee05c95a6745fff307852fdf797",
+  "s1_coverage_sha256": "4b1ee16ca270bd34b4ef2c1469ac9e236310e35174b13811f6ad52e80c240dd5",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-  "test_suite": "Ran 249 tests",
+  "test_suite": "Ran 265 tests",
   "test_suite_exit": 0,
   "validator_exit": 0,
   "validator_sha256": "fca462f016da060354ba8b60d0198068d6ce432e7461e45bdbc88a1f67c3fe6a"

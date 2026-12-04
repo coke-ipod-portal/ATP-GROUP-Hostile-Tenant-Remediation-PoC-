@@ -12,10 +12,10 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 ## STATE-INDEX
 - cursor: S1 / Lap 3 (unchanged - 2026-12-04 was a STABILIZATION turn, §6.9).
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: S1 **11 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (50 checks, 249 tests) · S5 reviewed + runbook written, unrun ·
-  S2/S3/S10/S4/S6 not started · **S1 rows: 19 total, 5 lack a test, 3 have no
-  detector at all** (S1-11, S1-16, S1-17).
+- surface status: S1 **12 detectors, 0 executed** (never on Windows) · S7 complete
+  (L1) · S8 strong (50 checks, 265 tests) · S5 reviewed + runbook written, unrun ·
+  S2/S3/S10/S4/S6 not started · **S1 rows: 19 total, 4 lack a test, 2 have no
+  detector at all** (S1-16, S1-17).
 - last 3 completed: S1-10 MDM Bridge policy surface + 14/14 mutation matrix
   · S1-19 MDM code table · S1-05 MDM push channel
 - open P1/P2: 1/3 · drift 2 (normal work)
@@ -26,11 +26,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. **S1-11** — dmwappushservice. Its service half is ALREADY measured by
-   `Get-MdmPushTaskState`; wiring that into the row, plus its registry presence,
-   is the remaining work. S1-10 is now done.
-2. **S1-16 .ppkg / CSP caches, S1-17 rogue-device artifacts** — the remaining
-   rows with no detector. NOTE S1-17: its artifact list is named in the contract
+1. **S1-16 .ppkg / CSP caches, S1-17 rogue-device artifacts** — the remaining
+   rows with no detector. S1-11 is done: `Get-MdmPushServiceState` reads the real
+   service key (Start code, DelayedAutoStart, TriggerInfo presence) and fixed a
+   false claim in S1-05's note, which had been asserting trigger start from the
+   *absence* of `Disabled`. NOTE S1-17: its artifact list is named in the contract
    with file extensions only and carries no Microsoft source, so under §7.4 it is
    L1 and cannot be implemented as written. It needs a sourced pattern table
    first (the S1-15 route), not a filename glob.
@@ -48,8 +48,9 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - Rule now enforced by machine: nothing may mutate live state while inspecting it.
   V-090 replays in a temp copy; V-096 fails if the test suite dirties agent/ or
   validation/.
-- Real detectors now exist: S1 has 9 (NGC/WHfB, PRT/WAM, MDM certs, IME, MMP-C,
-  WorkplaceJoin, dsregcmd parser, enrollment types, fixture reader). Stubbed: S2–S6 and S10 print
+- Real detectors now exist: S1 has 12 (NGC/WHfB, PRT/WAM, MDM certs, IME, MMP-C,
+  WorkplaceJoin, dsregcmd parser, enrollment types, fixture reader, MDM Bridge
+  policy surface, push service start surface). Stubbed: S2–S6 and S10 print
   `NOT IMPLEMENTED`. S7's rollback and resume print `NOT IMPLEMENTED` after
   verifying the chain.
 - Unverified: **all of it.** `pwsh` is absent, so not one line of this file has been
@@ -117,9 +118,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 25 (2026-12-04T00s118, ADOPT): **drift 2** — advisory_debt 2
 - turn 26 (2026-12-04T00s119, ADOPT): **drift 2** — advisory_debt 2
 - turn 27 (2026-12-04T00s120, ADOPT): **drift 2** — advisory_debt 2
+- turn 28 (2026-12-04T00s130, ADOPT): **drift 2** — advisory_debt 2
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **12 claims, 11 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **23 claims, 22 VALID, 1 EXPIRED**. R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and

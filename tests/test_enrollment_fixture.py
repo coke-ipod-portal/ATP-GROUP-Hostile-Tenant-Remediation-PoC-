@@ -1277,6 +1277,192 @@ class MdmPushTaskTest(_PsFunctionAssertions):
         self.assertIn("EnrollmentFixturePath", guard,
                       "the push read must be skipped on a fixture replay and say so")
 
+class MdmPushServiceStateTest(_PsFunctionAssertions):
+    """S1-11: dmwappushservice, and the two start mechanisms Get-Service cannot see.
+
+    R-0022 is the load-bearing fact: Status plus StartType is an incomplete
+    measurement, because DelayedAutoStart and TriggerInfo are separate registry
+    facts. R-0023 is the load-bearing restraint: an unquoted ImagePath is a
+    CWE-428 candidate only when the space is in the DIRECTORY portion, and a
+    candidate is not a vulnerability.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.fn = self._fn()
+
+    def _fn(self):
+        i = self.src.index("function Get-MdmPushServiceState")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_service_key_is_the_services_hive_entry_for_the_service(self):
+        # Bind the path to a literal. A typo or a wrong hive fails closed to
+        # "not installed", which reports a healthy device as BLOCKED-SERVICE-MISSING.
+        self.assertRegex(
+            self.src,
+            r"\$script:MdmPushServiceRegPath\s*=\s*'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\dmwappushservice'")
+        # The root must be the real hive, not a guessed one.
+        self.assertRegex(self.src, r"\$script:ServiceRegistryRoot\s*=\s*'HKLM:\\SYSTEM\\CurrentControlSet\\Services'")
+
+    def test_start_codes_are_the_five_documented_values(self):
+        fn = self.fn
+        for code, name in (("0", "Boot"), ("1", "System"), ("2", "Automatic"),
+                           ("3", "Manual"), ("4", "Disabled")):
+            self.assertIn(f"{code} = '{name}'", fn,
+                          f"Start code {code} must map to {name}, not to a guess")
+
+    def test_delayed_start_only_modifies_an_automatic_service(self):
+        # DelayedAutoStart=1 on a Disabled service is true of the value and
+        # false of the service. The guard must test Start=2 FIRST.
+        self.assertIn('-eq 2) {', self.fn)
+        self.assertRegex(
+            self.fn,
+            r"\$null -ne \$props\.Start -and \[int\]\$props\.Start -eq 2",
+            "delayed start must be conditional on Start=2, not read unconditionally")
+
+    def test_trigger_start_comes_from_the_triggerinfo_subkey(self):
+        # R-0022: this is the only place trigger start is observable.
+        self.assertIn("Join-Path $script:MdmPushServiceRegPath 'TriggerInfo'", self.fn)
+        self.assertRegex(self.fn, r"\$result\.TriggerInfoPresent\s*=\s*\$true")
+        # The decisive expression, not the token: trigger start OR delayed start
+        # is what may put a service to rest. A constant $true here would tell
+        # every Stopped service that resting is fine (P4).
+        self.assertIn(
+            "$canRest = ($result.TriggerInfoPresent -eq $true) -or ($result.DelayedAutoStart -eq $true)",
+            self.fn)
+        # Delayed start alone must still count, so neither side may be dropped.
+        self.assertIn("($result.DelayedAutoStart -eq $true)", self.fn)
+        self.assertIn("'PRESENT-EXPECTED-RUNNING'", self.fn,
+                      "the no-reason-to-rest verdict must exist, or nothing can be flagged")
+
+    def test_trigger_blob_is_never_parsed(self):
+        # Microsoft does not document the on-disk layout, so presence is
+        # observable and contents are not. Only the VALUE NAMES may be counted.
+        self.assertIn("GetValueNames()", self.fn)
+        for forbidden in ("GetValue('", 'GetValue("', "BinaryToString", "BitConverter",
+                          "-split '0'", "SERVICE_TRIGGER_TYPE"):
+            self.assertNotIn(forbidden, self.fn,
+                             f"parses the undocumented trigger blob: {forbidden}")
+
+    def test_unquoted_path_only_matters_when_the_space_is_in_the_directory(self):
+        # The discriminating computation: slice to the LAST backslash, then
+        # count spaces in what remains. Counting spaces in the WHOLE string -
+        # or in the file name - flags every `svchost.exe -k netsvcs` service.
+        self.assertIn("$lastSlash = $img.LastIndexOf", self.fn)
+        # Literal RHS. `$dirPart = $img` keeps the variable and the substring
+        # token present while counting spaces in the FILENAME as well, which
+        # flags .exe-with-arguments paths - P1 killed it only after the slice
+        # itself was pinned (2026-12-04).
+        self.assertIn("$dirPart = $img.Substring(0, $lastSlash)", self.fn)
+        self.assertIn("$spaces = @($dirPart -split ' ').Count - 1", self.fn)
+        # The quoted branch has to be a real test, not a stub: deleting the
+        # condition (P2) left every assertion above satisfied.
+        self.assertIn('if ($img -match \'^\\s*"\') {', self.fn)
+        quoted = self.fn[self.fn.index('if ($img -match \'^\\s*"\') {'):]
+        quoted = quoted[:quoted.index("}")]
+        self.assertIn("$result.QuoteState = 'QUOTED'", quoted)
+        self.assertIn("$result.HijackCandidateCount = 0", quoted)
+
+    def test_a_space_after_the_executable_is_not_a_candidate(self):
+        self.assertIn("'UNQUOTED-NO-DIRECTORY-SPACE'", self.fn)
+        self.assertIn("$result.SvcHostHosted = ($img -match '(?i)svchost\\.exe')", self.fn,
+                      "svchost hosting must be computed from the ImagePath, not inverted or stubbed")
+        # R-0023: MSRC found Defender's own unquoted paths not exploitable, so
+        # the detector must not call a quoted-shape candidate a finding.
+        self.assertIn("CANDIDATE ONLY", self.fn)
+
+    def test_writability_is_never_measured_or_guessed(self):
+        # No ACL read is performed, so no writability claim may be produced.
+        self.assertIn("Writability            = 'UNKNOWN'", self.fn)
+        # Not "assigned to something other than UNKNOWN" - never assigned. A
+        # version that assigns VULNERABLE inside the candidate branch kept the
+        # initialiser and survived the narrower check (P10).
+        self.assertNotRegex(self.fn, r"\$result\.Writability\s*=",
+                            "writability has no measurement behind it and must not be assigned")
+        for forbidden in ("Get-Acl", "icacls", "vulnerable"):
+            # Code only: the docstring explicitly says it will never use this
+            # word, so scanning prose fails on the promise itself.
+            self.assertNotIn(forbidden, self.code_only(self.fn),
+                             f"claims exploitability without an ACL read: {forbidden}")
+
+    def test_the_image_path_string_is_never_returned(self):
+        # A service path can carry a user profile path; §17.2 keeps strings out.
+        self.assertNotRegex(self.fn, r"\$result\.ImagePath\s*=\s*\$(img|props)")
+        self.assertNotRegex(self.fn, r"ImagePath\s*=\s*\$img")
+
+    def test_missing_key_is_absence_and_unreadable_values_are_unknown(self):
+        # The distinction the whole detector turns on: no key = not installed;
+        # key present but unreadable = UNKNOWN, never "not disabled".
+        self.assertIn("$result.SyncChannelVerdict = 'BLOCKED-SERVICE-MISSING'", self.fn)
+        # Must RETURN. Without the return the function continues with $props
+        # still $null and falls through to a clean-looking verdict (P7).
+        self.assertRegex(
+            self.fn,
+            r"catch \{\s*#[^\n]*\n\s*\$result\.Note = [^\n]*\n\s*return \$result\s*\n\s*\}",
+            "the unreadable-values catch must set UNKNOWN and return, not fall through")
+        # Every early return must leave the verdict UNKNOWN or BLOCKED, never
+        # the clean-looking PRESENT-* value.
+        for lit in ("'BLOCKED-SERVICE-MISSING'", "'UNKNOWN'"):
+            self.assertIn(lit, self.fn)
+        self.assertNotRegex(self.fn, r"catch \{[^}]*PRESENT-")
+
+    def test_disabled_is_a_blocked_verdict_not_a_clean_one(self):
+        self.assertIn("if ($result.StartValue -eq 4) {", self.fn)
+        block = self.fn[self.fn.index("if ($result.StartValue -eq 4) {"):]
+        block = block[:block.index("elseif")]
+        self.assertIn("$result.SyncChannelVerdict = 'BLOCKED-DISABLED'", block)
+        self.assertIn("$result.IsPartialRead      = $false", block)
+
+    def test_an_unknown_start_value_is_not_read_as_healthy(self):
+        # An UNRECOGNISED Start must not be named 'Automatic', which would read
+        # as a healthy channel (P17).
+        # An unknown code must fall out of the table as UNRECOGNISED. It must
+        # NOT default to a name, and 'Automatic' is the lethal default because
+        # it reads as a healthy channel (P17).
+        self.assertIn("$startName.ContainsKey($result.StartValue)", self.fn)
+        self.assertIn("else { 'UNRECOGNISED' }", self.fn)
+        self.assertNotIn("'Automatic' }", self.fn.replace("'Automatic';", ""))
+        self.assertIn("elseif ($null -eq $result.StartValue) {", self.fn)
+
+    def test_a_completed_read_clears_partial_but_only_three_ways(self):
+        # IsPartialRead defaults $true and is cleared on exactly the three
+        # verdicts that rest on a real read. Dropping one clear leaves a fully
+        # read channel reported as partial (P18).
+        self.assertIn("IsPartialRead          = $true", self.fn)
+        # Four: the three measured verdicts plus BLOCKED-SERVICE-MISSING, which
+        # is a real answer about the build rather than a failed read.
+        self.assertEqual(self.fn.count("$result.IsPartialRead      = $false"), 4,
+                         "every measured verdict clears the partial flag; a dropped "
+                         "clear reports a completed read as partial")
+
+    def test_detector_is_read_only(self):
+        code = self.code_only(self.fn)
+        for forbidden in ("Set-ItemProperty", "New-ItemProperty", "Remove-ItemProperty",
+                          "Start-Service", "Stop-Service", "Set-Service", "New-Item"):
+            self.assertNotIn(forbidden, code, f"modifies the service: {forbidden}")
+
+    def test_push_task_detector_will_not_infer_trigger_start_from_silence(self):
+        # The S1-05 defect this row found: the old code concluded "it is
+        # trigger-started" from the mere absence of Disabled, with no
+        # measurement. It must now consult the registry, and the claim must
+        # require PushCanRest = $true.
+        push = self.src[self.src.index("function Get-MdmPushTaskState"):]
+        push = push[:push.index("\nfunction ", 10)]
+        self.assertNotIn("it is trigger-started, so stopped at rest is normal",
+                         push, "the unsupported inference is back")
+        self.assertIn("$svcReg = Get-MdmPushServiceState", push)
+        self.assertIn("$result.PushCanRest = [bool]", push)
+        self.assertRegex(push, r"-and \$result\.PushCanRest -eq \$true")
+
+    def test_unknown_trigger_state_is_not_cast_to_false(self):
+        # [bool]$null is $false, which would turn "unreadable" into the positive
+        # claim "not trigger started". Both fields must be assigned or null.
+        push = self.src[self.src.index("function Get-MdmPushTaskState"):]
+        push = push[:push.index("\nfunction ", 10)]
+        self.assertNotIn("$result.PushTriggerStartKnown = [bool]", push)
+        self.assertIn("PushTriggerStartKnown = $svcReg.TriggerInfoPresent", push)
+
+
 class MdmPolicySurfaceTest(_PsFunctionAssertions):
     """S1-10: the MDM Bridge view of applied policy, and its two blind spots.
 

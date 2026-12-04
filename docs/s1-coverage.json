@@ -100,11 +100,11 @@
   {
    "id": "S1-11",
    "artifact": "dmwappushservice (absence silently breaks sync; presence indicates channel)",
-   "detector": "NONE",
-   "remediation": "NONE",
-   "test": null,
+   "detector": "GATED Get-MdmPushServiceState (+ Get-MdmPushTaskState, which already measured PushServicePresent/Status/StartType/Disabled and its three-valued guard)",
+   "remediation": "GATED",
+   "test": "tests/test_enrollment_fixture.py::MdmPushServiceStateTest::test_push_task_detector_will_not_infer_trigger_start_from_silence",
    "evidence": "L0",
-   "note": "GAP."
+   "note": "Split out this lap because Get-Service is an INCOMPLETE measurement, not a weak one: it reports Status and StartType and cannot report DelayedAutoStart (=1 alongside Start=2) or a TriggerInfo subkey, which is the only place trigger start is observable (R-0022). The two are not cosmetic - a Stopped service with either is resting normally and a Stopped service with neither is a fault, and Status alone cannot tell them apart. The detector reads the real registry key, reports Start as the documented 0-4 code with UNRECOGNISED for anything else, keeps DelayedAutoStart conditional on Start=2 (reported on a Disabled service it is true of the value and false of the service), and counts trigger VALUE NAMES without ever parsing the blob, whose layout Microsoft does not document. SyncChannelVerdict is the conclusion: BLOCKED-DISABLED, PRESENT-MAY-REST, PRESENT-EXPECTED-RUNNING, BLOCKED-SERVICE-MISSING, or UNKNOWN. The ImagePath half refuses the standard false positive: an unquoted path is a CWE-428 candidate only when a space sits in the DIRECTORY portion, because a space after the executable name (svchost.exe -k netsvcs) still resolves the intended binary - and Microsoft's own Defender services shipped unquoted paths that MSRC assessed as not exploitable (R-0023), so the detector reports candidate counts and writability UNKNOWN and never the word vulnerable. This row ALSO FIXED A DEFECT IN S1-05: the push-task detector said a Stopped-not-Disabled service 'is trigger-started, so stopped at rest is normal' - an inference from silence, with no TriggerInfo read behind it. It now reads the registry and the claim requires PushCanRest = $true, with a third branch that says UNKNOWN when the trigger state cannot be measured. No detector records the ImagePath string itself (§17.2). Mutation matrix 20/20 (first pass 12/20; the survivors were presence-style assertions that named a token rather than the computing expression)."
   },
   {
    "id": "S1-12",

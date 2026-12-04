@@ -56,6 +56,15 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   mutation-tested **16/16**.
 
 ### Fixed
+- **A false claim in S1-05's push-channel note.** It said a `Stopped`-but-not-
+  `Disabled` service *"is trigger-started, so stopped at rest is normal"* — an
+  inference drawn from the **absence of `Disabled`**, with no `TriggerInfo` read
+  anywhere in the file. Trigger start is not observable through `Get-Service` at
+  all, so the sentence asserted a fact the detector never measured. The branch
+  now requires `PushCanRest = $true` from a registry read, with a third branch
+  reporting `UNKNOWN` when the trigger state cannot be read. Both new fields are
+  three-valued: `[bool]$null` would have turned "unreadable" into the positive
+  claim "not trigger started".
 - **A guard that asserts a token EXISTS has not tested the behaviour.**
   Four mutants survived the first matrix for S1-10 and every one was the same
   defect: `$isResult = $true` (a *request* counted as an *applied record*), the

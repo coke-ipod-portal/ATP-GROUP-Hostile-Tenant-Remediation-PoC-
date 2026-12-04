@@ -1008,6 +1008,15 @@ $script:EnterpriseMgmtQueueRoot = '\Microsoft\Windows\EnterpriseMgmtNonCritical\
 $script:EnterpriseMgmtPushTasks = @('PushLaunch', 'PushRenewal')                 # SRC: R-0015
 $script:MdmPushServiceName      = 'dmwappushservice'                             # SRC: R-0016
 
+# Service start surface (S1-11, R-0022). Get-Service reports Status and
+# StartType and NOTHING ELSE, so two ways a service can start simply do not
+# appear in it: DelayedAutoStart=1 (a separate value alongside Start=2) and a
+# TriggerInfo subkey (event-driven start/stop). Both are registry facts. A
+# detector that reads only the service control manager therefore cannot say
+# WHY a service is resting, and must not say it.
+$script:ServiceRegistryRoot   = 'HKLM:\SYSTEM\CurrentControlSet\Services'         # SRC: R-0022
+$script:MdmPushServiceRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\dmwappushservice' # SRC: R-0022
+
 # Result-code tables (R-0017). 0x82AC0204 is 'queued' and is NOT a Task
 # Scheduler constant at all: every SCHED_S_ success code begins 0x0004. It is
 # an OMA-DM client code surfacing as the task's exit code, so it is an
@@ -1178,6 +1187,182 @@ function Get-MdmPolicySurface {
 
     return $result
 }
+function Get-MdmPushServiceState {
+    <#
+      Reads the dmwappushservice start surface from the registry and says what
+      the service control manager cannot say (S1-11, R-0022).
+
+      WHY THIS EXISTS. Get-Service answers "is it running now" and "what is its
+      StartType". MDM push absence is described in the contract as silent: sync
+      stops and nothing is written to the event log. To tell a BROKEN channel
+      from a legitimately RESTING one you need two registry facts that
+      Get-Service never exposes:
+
+        DelayedAutoStart = 1   - the service starts late, so Stopped at logon is normal
+        TriggerInfo subkey     - the service is started by a system event, so
+                                 Stopped at rest is normal, not a fault
+
+      A Stopped service with NEITHER is a different story from a Stopped
+      service with either, and only the registry separates them.
+
+      WHAT IT REFUSES TO SAY. An unquoted ImagePath is CWE-428 only when the
+      DIRECTORY portion contains a space: CreateProcess resolves left to right,
+      so a space before the executable name offers a shorter path to hijack,
+      while a space AFTER it (the standard `svchost.exe -k netsvcs` form) yields
+      the intended binary and offers nothing. A detector that flags every
+      unquoted path flags every svchost service on every Windows machine. Even
+      a real candidate is a CANDIDATE: exploitation also needs a writable
+      parent directory, which needs an ACL read this function does not do, so
+      writability is reported UNKNOWN and never "vulnerable" (R-0023).
+
+      The ImagePath STRING is never returned - only its quote state and the
+      number of candidate prefixes - because a service path can contain a user
+      profile path, and the finding is the shape, not the string (§17.2).
+
+      The TriggerInfo blob is never parsed. Microsoft does not document its
+      on-disk layout, so its PRESENCE is observable and its contents are not.
+
+      Returns fixed keys on every path (V-103).
+    #>
+    param()
+
+    $result = [pscustomobject]@{
+        RegistryKeyPresent     = $null
+        StartValue             = $null
+        StartTypeName          = $null
+        DelayedAutoStart       = $null
+        TriggerInfoPresent     = $null
+        TriggerInfoValueCount  = $null
+        ImagePathPresent       = $null
+        QuoteState             = 'UNKNOWN'
+        SvcHostHosted          = $null
+        HijackCandidateCount   = $null
+        Writability            = 'UNKNOWN'
+        SyncChannelVerdict     = 'UNKNOWN'
+        IsPartialRead          = $true
+        Note                   = ''
+    }
+
+    if (-not (Test-Path -LiteralPath $script:MdmPushServiceRegPath)) {
+        # No key: the service is not installed on this build. That is a real
+        # answer, not a read failure - but only because the absence of the KEY
+        # is what "not installed" means; a rights failure throws instead.
+        $result.RegistryKeyPresent = $false
+        $result.SyncChannelVerdict = 'BLOCKED-SERVICE-MISSING'
+        $result.IsPartialRead      = $false
+        $result.Note = ('{0} has no registry key under {1}: the push service is not installed, so no push channel exists and MDM sync has nothing to run. Absence here is a build fact, not a fault, and NOT evidence of a working channel' -f $script:MdmPushServiceName, $script:ServiceRegistryRoot)
+        return $result
+    }
+
+    $result.RegistryKeyPresent = $true
+    $props = $null
+    try { $props = Get-ItemProperty -LiteralPath $script:MdmPushServiceRegPath -ErrorAction Stop }
+    catch {
+        # Key exists but the values would not read. UNKNOWN, never "not disabled".
+        $result.Note = ('{0} key exists but its values could not be read ({1}): start type and trigger state are UNKNOWN, which is not the same as Automatic' -f $script:MdmPushServiceName, $_.Exception.Message)
+        return $result
+    }
+
+    $startName = @{ 0 = 'Boot'; 1 = 'System'; 2 = 'Automatic'; 3 = 'Manual'; 4 = 'Disabled' }
+    if ($null -ne $props.Start) {
+        $result.StartValue    = [int]$props.Start
+        $result.StartTypeName = $(if ($startName.ContainsKey($result.StartValue)) { $startName[$result.StartValue] } else { 'UNRECOGNISED' })
+    }
+
+    # DelayedAutoStart only modifies Start=2. Reading it on a Disabled service
+    # and reporting "delayed start" would be true of the value and false of the
+    # service, so it is reported three-valued: null means "not applicable or
+    # not set", and only 1 is a delayed start.
+    if ($null -ne $props.Start -and [int]$props.Start -eq 2) {
+        $result.DelayedAutoStart = ($null -ne $props.DelayedAutoStart -and [int]$props.DelayedAutoStart -eq 1)
+    }
+
+    $trigPath = Join-Path $script:MdmPushServiceRegPath 'TriggerInfo'
+    if (Test-Path -LiteralPath $trigPath) {
+        $result.TriggerInfoPresent = $true
+        try {
+            $trigKey = Get-Item -LiteralPath $trigPath -ErrorAction Stop
+            $result.TriggerInfoValueCount = @($trigKey.GetValueNames()).Count
+        }
+        catch { $result.TriggerInfoValueCount = $null }
+    }
+    else { $result.TriggerInfoPresent = $false }
+
+    if ($null -ne $props.ImagePath) {
+        $result.ImagePathPresent = $true
+        $img = [string]$props.ImagePath
+        $result.SvcHostHosted = ($img -match '(?i)svchost\.exe')
+        # Directory portion = everything before the last backslash. A space in
+        # there is what offers CreateProcess a shorter path to resolve.
+        $lastSlash = $img.LastIndexOf('\')
+        if ($img -match '^\s*"') {
+            $result.QuoteState = 'QUOTED'
+            $result.HijackCandidateCount = 0
+        }
+        elseif ($lastSlash -lt 0) {
+            $result.QuoteState = 'UNQUOTED-NO-DIRECTORY'
+            $result.HijackCandidateCount = 0
+        }
+        else {
+            $dirPart = $img.Substring(0, $lastSlash)
+            $spaces = @($dirPart -split ' ').Count - 1
+            if ($spaces -gt 0) {
+                $result.QuoteState = 'UNQUOTED-SPACE-IN-DIRECTORY'
+                $result.HijackCandidateCount = $spaces
+            }
+            else {
+                $result.QuoteState = 'UNQUOTED-NO-DIRECTORY-SPACE'
+                $result.HijackCandidateCount = 0
+            }
+        }
+    }
+    else {
+        $result.ImagePathPresent = $false
+        $result.QuoteState = 'IMAGE-PATH-MISSING'
+    }
+
+    $canRest = ($result.TriggerInfoPresent -eq $true) -or ($result.DelayedAutoStart -eq $true)
+    if ($result.StartValue -eq 4) {
+        $result.SyncChannelVerdict = 'BLOCKED-DISABLED'
+        $result.IsPartialRead      = $false
+    }
+    elseif ($null -eq $result.StartValue) {
+        $result.SyncChannelVerdict = 'UNKNOWN'
+    }
+    elseif ($canRest) {
+        $result.SyncChannelVerdict = 'PRESENT-MAY-REST'
+        $result.IsPartialRead      = $false
+    }
+    else {
+        $result.SyncChannelVerdict = 'PRESENT-EXPECTED-RUNNING'
+        $result.IsPartialRead      = $false
+    }
+
+    $bits = @()
+    switch ($result.SyncChannelVerdict) {
+        'BLOCKED-DISABLED' { $bits += ('Start=4 (Disabled): the push channel is switched off, MDM sync cannot run, and per R-0016 it fails without writing to the event log - so an empty log is not evidence the channel was fine') }
+        'PRESENT-MAY-REST' {
+            $why = @()
+            if ($result.TriggerInfoPresent -eq $true) { $why += ('TriggerInfo present with {0} trigger value(s)' -f $result.TriggerInfoValueCount) }
+            if ($result.DelayedAutoStart -eq $true)  { $why += 'DelayedAutoStart=1' }
+            $bits += ('service can legitimately be Stopped at rest ({0}): Stopped is NOT a fault here, and a check that reads Status alone will misreport it' -f ($why -join ', '))
+        }
+        'PRESENT-EXPECTED-RUNNING' { $bits += 'no TriggerInfo and no DelayedAutoStart: this service is expected to be Running, so Stopped deserves a look rather than the benefit of the doubt' }
+        'UNKNOWN' { $bits += 'Start value unreadable: the channel state is UNKNOWN, not healthy' }
+    }
+    if ($result.HijackCandidateCount -gt 0) {
+        $bits += ('ImagePath is unquoted with {0} space(s) in its directory portion, which is {1} CWE-428 candidate prefix(es). CANDIDATE ONLY: writability of those directories is UNKNOWN from this read, so this is not a vulnerability finding' -f $result.HijackCandidateCount, $result.HijackCandidateCount)
+    }
+    elseif ($result.QuoteState -eq 'UNQUOTED-NO-DIRECTORY-SPACE') {
+        $bits += 'ImagePath is unquoted but no space precedes the executable name, so CreateProcess resolves the intended binary and no hijack candidate exists (R-0023)'
+    }
+    if ($result.SvcHostHosted -eq $true) {
+        $bits += 'hosted in svchost.exe, so the service shares a process with other services and per-service process evidence cannot attribute activity to it'
+    }
+
+    $result.Note = ($bits -join ' | ')
+    return $result
+}
 function Get-MdmTaskResultClass {
     <#
       Classifies ONE scheduled-task result code against sourced tables (R-0017).
@@ -1290,6 +1475,8 @@ function Get-MdmPushTaskState {
         PushServiceStatus       = $null
         PushServiceStartType    = $null
         PushServiceDisabled     = $null
+        PushTriggerStartKnown   = $null
+        PushCanRest             = $null
         TasksAbsentCause        = $null
         Note                    = ''
     }
@@ -1353,6 +1540,26 @@ function Get-MdmPushTaskState {
             $result.PushServiceDisabled = ($result.PushServiceStartType -eq 'Disabled')
         }
         else { $result.PushServiceDisabled = $null }
+
+        # Get-Service cannot see trigger start or delayed start, so it cannot
+        # explain a Stopped service (R-0022). Ask the registry before claiming
+        # a reason - the earlier version here asserted 'trigger-started' from
+        # the mere absence of Disabled, which was a claim with no measurement
+        # behind it.
+        $svcReg = $null
+        try { $svcReg = Get-MdmPushServiceState } catch { $svcReg = $null }
+        if ($null -ne $svcReg -and $svcReg.IsPartialRead -eq $false) {
+            # Assign, never cast. [bool]$null is $false, which would turn an
+            # unreadable trigger state into the positive claim "not trigger
+            # started" - the unasserted-field trap in one cast.
+            $result.PushTriggerStartKnown = $svcReg.TriggerInfoPresent
+            if ($null -eq $svcReg.TriggerInfoPresent -and $null -eq $svcReg.DelayedAutoStart) {
+                $result.PushCanRest = $null
+            }
+            else {
+                $result.PushCanRest = [bool](($svcReg.TriggerInfoPresent -eq $true) -or ($svcReg.DelayedAutoStart -eq $true))
+            }
+        }
     }
     else {
         $result.PushServicePresent = $false
@@ -1393,8 +1600,14 @@ function Get-MdmPushTaskState {
     if ($result.PushServiceDisabled -eq $true -and $result.TaskStates.Count -gt 0) {
         $bits += 'dmwappushservice is Disabled while push tasks still exist: the tasks cannot run and sync fails with no logged error (R-0016)'
     }
+    elseif ($result.PushServiceStatus -eq 'Stopped' -and $result.PushServiceDisabled -eq $false -and $result.PushCanRest -eq $true) {
+        $bits += 'service is Stopped but not Disabled, and the registry shows a reason it may rest (TriggerInfo or DelayedAutoStart): stopped at rest is normal here and NOT a fault (R-0022)'
+    }
+    elseif ($result.PushServiceStatus -eq 'Stopped' -and $result.PushServiceDisabled -eq $false -and $result.PushCanRest -eq $false) {
+        $bits += 'service is Stopped, not Disabled, and the registry shows neither TriggerInfo nor DelayedAutoStart: nothing explains the stop, so this is a fault to look at rather than a resting trigger-started service'
+    }
     elseif ($result.PushServiceStatus -eq 'Stopped' -and $result.PushServiceDisabled -eq $false) {
-        $bits += 'service is Stopped but not Disabled: it is trigger-started, so stopped at rest is normal and NOT a fault'
+        $bits += 'service is Stopped but not Disabled and the trigger state could NOT be read: whether that is normal is UNKNOWN, not assumed (R-0022)'
     }
 
     if ($bits.Count -eq 0) {
@@ -2349,6 +2562,22 @@ function Invoke-Phase {
                     phase = 'S1'; action = 'mdm-push-channel-observed'; target = $script:EnterpriseMgmtTaskRoot; irreversible = $false
                     value_sha256 = $null; value_length = $push.PushTaskCount; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
                     note = ("pushTasks={0};queue={1};service={2};cause={3}" -f $push.PushTaskCount, $push.QueueTaskCount, $push.PushServiceStatus, $push.TasksAbsentCause)
+                } | Out-Null
+
+                # S1-11: the start surface, which Get-Service in the entry above
+                # cannot express. Kept as its own journal record so the two reads
+                # can be compared - a disagreement between them is the finding.
+                $svcState = Get-MdmPushServiceState
+                Write-Output ("[S1-11] {0} registryKey={1} start={2}/{3} delayed={4} triggers={5}x{6} quote={7} candidates={8} writability={9} channel={10} partialRead={11}" -f `
+                    $script:MdmPushServiceName, $svcState.RegistryKeyPresent, $svcState.StartValue, $svcState.StartTypeName, `
+                    $svcState.DelayedAutoStart, $svcState.TriggerInfoPresent, $svcState.TriggerInfoValueCount, `
+                    $svcState.QuoteState, $svcState.HijackCandidateCount, $svcState.Writability, `
+                    $svcState.SyncChannelVerdict, $svcState.IsPartialRead)
+                Write-Output ("  {0}" -f $svcState.Note)
+                Add-JournalEntry -Journal $Journal -Entry @{
+                    phase = 'S1'; action = 'mdm-push-service-start-observed'; target = $script:MdmPushServiceRegPath; irreversible = $false
+                    value_sha256 = $null; value_length = $svcState.StartValue; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
+                    note = ("start={0};delayed={1};triggers={2};quote={3};candidates={4};writability={5};channel={6};partial={7}" -f $svcState.StartTypeName, $svcState.DelayedAutoStart, $svcState.TriggerInfoPresent, $svcState.QuoteState, $svcState.HijackCandidateCount, $svcState.Writability, $svcState.SyncChannelVerdict, $svcState.IsPartialRead)
                 } | Out-Null
             }
 
