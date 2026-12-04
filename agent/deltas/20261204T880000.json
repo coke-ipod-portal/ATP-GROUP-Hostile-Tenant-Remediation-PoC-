@@ -1,0 +1,43 @@
+{
+  "turn": "2026-12-04T880000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0114",
+        "kind": "STRATEGY",
+        "status": "ACTIVE",
+        "src": [],
+        "helpful": 0, "harmful": 0, "seen": 1, "rrr": 1,
+        "created": "2026-12-04", "last_used": "2026-12-04", "supersedes": null,
+        "scope": ["META", "S3"], "severity": "HIGH",
+        "sig": "tune a test against the unmutated source as well as the mutant",
+        "trigger": "A mutant survives and the fix is to tighten a structural assertion - which then fails on the correct code.",
+        "wrong_assumption": "Once the mutant dies, the assertion is right.",
+        "root_cause": "In turn 50 the mutant that forces `$observed = $true` survived, and the fix took four attempts. Window the 200 lines before the branch: fired on the LEGITIMATE assignment inside the try block. Count `$observed = $true` occurrences: there are three valid read paths (hex, decimal, integer), so 3 != 1 on correct code. Anchor on the statement immediately before the branch: it is `$isSet = $null`, not the assignment. Only the fourth form - `self.flags[k:i].strip() == '$isSet = $null'`, i.e. NOTHING may sit between the null default and the gate - is simultaneously true of the correct code and false of the mutant. Each of the first three died on correct code, so they were never assertions at all: they were shapes I guessed.",
+        "correction": "A structural test must be run against BOTH sources before it counts: the mutant must die AND the unmutated source must pass. An assertion that fails on correct code is not too strict, it is wrong - and an assertion adjusted only until the mutant dies is overfitted to the mutant. State the invariant in words ('nothing intervenes between the default and the gate') and let the code be the check.",
+        "oracle": "tests/test_device_link.py::BatonDropRevocationStateTest::test_observed_flag_gates_the_masking",
+        "guard": "G-088 (BatonDropRevocationStateTest::test_observed_flag_gates_the_masking)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0115",
+        "kind": "FAILURE_MODE",
+        "status": "ACTIVE",
+        "src": [],
+        "helpful": 0, "harmful": 0, "seen": 1, "rrr": 1,
+        "created": "2026-12-04", "last_used": "2026-12-04", "supersedes": null,
+        "scope": ["META", "S3"], "severity": "MED",
+        "sig": "prose hard-coded inside a generator goes stale and no check notices",
+        "trigger": "A generated document contains a hand-written fixed table alongside its data-driven rows.",
+        "wrong_assumption": "Because the file says 'generated, do not edit', everything in it is derived from the data.",
+        "root_cause": "`tools/s3_coverage.py` rendered its S3 EXIT table from a string literal written in turn 44, when two of seven rows existed. S3-03..S3-06 landed underneath it and the rendered markdown kept asserting that CVE-2025-4275, CVE-2025-3052 and CVE-2022-21894 were NOT IMPLEMENTED - for five turns, in the one artefact §8 reads as the coverage position. V-112 passed the whole time, because it compares the file to the RENDERER, and the renderer agreed with itself.",
+        "correction": "A projection must project. If a generated file states a status, that status is DATA in the json (here `exit_status` with `as_of_turn`), and the renderer is only a loop over it. A generated-vs-data check proves reproducibility, never freshness - freshness needs a second oracle, e.g. V-114's cross-check between the matrix and the contract-named CVE list.",
+        "oracle": "docs/s3-coverage.json::exit_status (7 artifact states) + tools/validate.py::V-112",
+        "guard": "G-089 (tools/s3_coverage.py exit_status is data; V-112 stays current)"
+      }
+    }
+  ]
+}

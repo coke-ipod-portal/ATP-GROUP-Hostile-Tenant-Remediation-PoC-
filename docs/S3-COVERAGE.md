@@ -6,8 +6,8 @@ disagree.
 
 ## Totals
 
-- Rows: **6**
-- Detected: **6**
+- Rows: **7**
+- Detected: **7**
 - No detector: **0** — each one a stated decision, not an
   omission. See the section below for why each is empty.
 - Executed on Windows: **0** — no S3 row has run on firmware.
@@ -20,21 +20,28 @@ disagree.
 | S3-04 | Firmware CVE advisory life-cycle: five separately-dated phases per CVE (advisory publication, upstream merge, stable release, vendor delivery, exploitation status) plus a per-device firmware state | logic | NONE BY CONSTRUCTION (this is a report; the fix is an OEM firmware update, and no date in the table states what firmware is installed) | `test_no_row_carries_a_patched_boolean` | L0 |
 | S3-05 | dbx (forbidden signature database) CONTENT: EFI_SIGNATURE_LIST entry counts and signature types, distinguishing a certification placeholder from delivered revocations. CVE-2025-3052 mitigation surface. | logic | NONE BY CONSTRUCTION (dbx is a firmware root of trust; rewriting it from Windows is a bricking path, not a remediation - the fix is an OEM firmware/dbx update) | `test_placeholder_branch_actually_guards_on_the_parse_result` | L0 |
 | S3-06 | ASUS DriverHub version gate (CVE-2025-3462 / CVE-2025-3463) | logic | NONE performed by the PoC: update DriverHub, and disable its BIOS auto-install so a WPBT reinstall cannot undo the update. Not a removal - DriverHub is delivered from firmware via WPBT, so an uninstall returns on the next boot | `test_patch_ten_is_newer_than_patch_six` | L0 |
+| S3-07 | Boot-chain revocation state for CVE-2022-21894 ('Baton Drop') / BlackLotus: the Secure-Boot dbx revocation of the Windows Production PCA 2011 signing chain | logic | NONE performed by the PoC, deliberately. The mitigation is applied by an administrator, cannot be reverted while Secure Boot is on, survives a disk reformat, and breaks PXE boot and some recovery media - so the prerequisite is a backed-up BitLocker recovery key and a built recovery drive, not a command this script should type. The script reports the state and the enabling step; it never runs Set-SecureBootUEFI, Start-ScheduledTask or Set-ItemProperty. | `test_absent_is_distinguishable_per_flag_not_just_in_aggregate` | L0 |
 
-## §8 S3 EXIT status (turn 44, two of four artifacts)
+## §8 S3 EXIT status (as of turn 50)
 
 S3 has FOUR artifacts in the contract - WPBT/OEM persistence, firmware CVEs,
-recovery/WinRE audit, and the WDAC countermeasure - and TWO are implemented.
-This is the honest position: S3 is NOT at its EXIT and the cursor does not
-advance past it.
+recovery/WinRE audit, and the WDAC countermeasure. S3 is NOT at its EXIT and the cursor does not advance past it.
 
-| Artifact | State | Note |
-|---|---|---|
-| WPBT table + wpbbin.exe | **DETECTED (S3-01, read-only)** | this row |
-| CVE-2026-97631 PXE exposure window | **DETECTED (S3-02, read-only)** | this row |
-| WDAC-based WPBT blocking policy | NOT IMPLEMENTED | deployment is a management action; the local lever is firmware |
-| CVE-2025-4275 / CVE-2025-3052 / CVE-2022-21894 | NOT IMPLEMENTED | each needs its own parameterized check driven by a live claim |
-| WinRE / recovery-partition artifacts | NOT IMPLEMENTED | |
+This table is DATA in `docs/s3-coverage.json` (`exit_status`), not prose in
+this renderer: it was hard-coded here from turn 44 to turn 49 and went stale
+the moment S3-03..S3-06 landed, still claiming five CVEs were unimplemented.
+
+| Artifact | State |
+|---|---|
+| WPBT table + wpbbin.exe (OEM persistence) | DETECTED (S3-01, read-only) |
+| CVE-2026-97631 PXE exposure window | DETECTED (S3-02, read-only) |
+| CVE-2025-4275 Insyde SecureFlash shadow variables | DETECTED (S3-03, read-only) |
+| Firmware CVE advisory life-cycle table (CVE-2025-3052 included) | DETECTED (S3-04, report-only) |
+| dbx signature-list content | DETECTED (S3-05, read-only) |
+| ASUS DriverHub version gate (CVE-2025-3462 / CVE-2025-3463) | DETECTED (S3-06, read-only) |
+| Boot-chain revocation state (CVE-2022-21894 / BlackLotus) | DETECTED (S3-07, read-only) |
+| WDAC-based WPBT blocking policy | NOT IMPLEMENTED - the last unshipped S3 countermeasure; deployment is a management action and the local lever is firmware |
+| WinRE / recovery-partition artifacts | NOT IMPLEMENTED |
 
 **What S3-01 establishes.** That a published WPBT table is detected and
 reported with a fingerprint, that an unreadable enumeration never renders like

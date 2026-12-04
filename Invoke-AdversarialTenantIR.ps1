@@ -2356,6 +2356,26 @@ $script:WpbtBinPath         = 'C:\Windows\System32\wpbbin.exe'   # SRC: R-0041
 # disagree (3462: 8.4 vs 7.5; 3463: 9.4 vs 9.6) and none is an NVD assessment, so
 # per contract section 4.3 the number is blocked from entering the code (R-0051).
 $script:DriverHubMinFixedVersion = '1.0.6.0'          # SRC: R-0051
+
+# S3-07: CVE-2022-21894 'Baton Drop' / BlackLotus boot-manager revocation state.
+# The mechanism (R-0053): the Jan-2022 patch fixed FUTURE boot managers but did not
+# revoke trust in the already-signed vulnerable ones, so an attacker rolls the Boot
+# Manager back and firmware still accepts it. Microsoft's revocation is OPT-IN and
+# its automatic Enforcement Phase still has no announced date, so on a device that
+# never opted in the path is OPEN even when fully patched - and CERTIFICATE EXPIRY
+# IS NOT REVOCATION, because firmware validates at signing time.
+$script:SecureBootControlKey    = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot'  # SRC: R-0054
+$script:SecureBootUpdateTask    = '\Microsoft\Windows\PI\Secure-Boot-Update'          # SRC: R-0054
+# Documented AvailableUpdates bitmask values (R-0054). Each is an OPT-IN flag, not a
+# cumulative state, so they are reported separately and never summed into a score.
+$script:SecureBootBits = @(
+    @{ Mask = 0x5944; Name = 'DEPLOY-2023-CA-AND-BOOTMGR'; Desc = '2023 certificates plus 2023-signed boot manager' },
+    @{ Mask = 0x0080; Name = 'REVOKE-PCA-2011-IN-DBX';     Desc = 'adds Windows Production PCA 2011 to dbx - the Baton Drop revocation' },
+    @{ Mask = 0x0200; Name = 'APPLY-SVN-UPDATE';           Desc = 'Secure Version Number update that makes boot-manager rollback self-refusing' }
+)
+# The authoritative positive test from KB5025885 is a dbx CONTENT match, not a flag
+# read: dbx may carry the revocation because firmware/OEM delivered it directly.
+$script:ProductionPca2011DbxMarker = 'Microsoft Windows Production PCA 2011'  # SRC: R-0054
 $script:DriverHubDefaultPort     = 53000              # SRC: R-0052  (127.0.0.1:53000 RPC)
 # Candidate install locations. DriverHub has NO GUI and is installed by the BIOS
 # via WPBT, so there is no Start Menu shortcut to resolve and the install path is
@@ -3361,6 +3381,219 @@ function Get-WpbtState {
             $(if ($null -ne $result.TableCount) { $result.TableCount } else { '?' }), $result.TableEnumerated, `
             $(if ($true -eq $result.BinPresent) { 'present' } elseif ($false -eq $result.BinPresent) { 'not present - proves nothing' } else { 'unchecked' }), `
             $result.BlockerState)
+    }
+    return $result
+}
+
+function Read-SecureBootUpdateFlags {
+    <#
+      S3-07: PURE interpreter for the AvailableUpdates bitmask (R-0054), extracted
+      so it can be tested exhaustively on Linux where the PoC cannot run.
+
+      WHY THIS IS PURE AND SEPARATE. AvailableUpdates is a bitmask an operator SETS;
+      it is not a cumulative state machine. Three specific errors follow from
+      treating it as one, and each misreports an open attack path as closed:
+
+        1. EQUALITY INSTEAD OF MASKING. An operator who needs all three flags sets
+           0x5944 | 0x80 | 0x200, not 0x5944. A comparison of `-eq 0x5944` reports
+           that device as NOT opted in for the 2023 deployment - backwards.
+        2. SUMMING INTO A SCORE. The flags are independent opt-ins; a device can
+           have the revocation without the SVN update. Reporting "2 of 3" hides
+           WHICH protection is absent, and the revocation is the one that matters
+           for Baton Drop.
+        3. ABSENT IS NOT ZERO. A missing or unreadable value means the trigger was
+           never observed, not that the operator declined. Returns $null per flag
+           and the caller must degrade to UNKNOWN.
+
+      Input: a raw integer, or $null when the value could not be read.
+      Output: ordered list of { Mask, Name, Desc, IsSet } where IsSet is
+      $true / $false / $null (never-observed). Never throws.
+    #>
+    [CmdletBinding()]
+    param(
+        [object]$Value
+    )
+
+    $out = @()
+    $observed = $false
+    $maskValue = [int64]0
+    if ($null -ne $Value) {
+        try {
+            # Accept REG_DWORD as int, and tolerate a hex STRING, because an operator
+            # may have set it with `reg add /d 0x5944` (stored as a number) or left a
+            # string behind. A failed conversion is UNOBSERVED, not zero.
+            if ($Value -is [string]) {
+                $t = $Value.Trim()
+                if ($t -match '^0[xX]([0-9a-fA-F]+)$') { $maskValue = [Convert]::ToInt64($Matches[1], 16); $observed = $true }
+                elseif ($t -match '^\d+$') { $maskValue = [int64]$t; $observed = $true }
+            }
+            else {
+                $maskValue = [int64]$Value
+                $observed = $true
+            }
+        }
+        catch { $observed = $false }
+    }
+
+    foreach ($b in $script:SecureBootBits) {
+        $isSet = $null
+        if ($observed) {
+            # MASK, never equality: the flags coexist.
+            $isSet = (($maskValue -band [int64]$b.Mask) -eq [int64]$b.Mask)
+        }
+        $out += [pscustomobject]@{
+            Mask  = $b.Mask
+            Name  = $b.Name
+            Desc  = $b.Desc
+            IsSet = $isSet
+        }
+    }
+    return ,$out
+}
+
+function Get-BootManagerRevocationState {
+    <#
+      S3-07: is this device actually protected against CVE-2022-21894 / BlackLotus?
+
+      WHAT THIS DOES NOT DO: it does not detect BlackLotus. There is no reliable
+      user-mode way to prove a bootkit absent, and claiming otherwise would be the
+      worst kind of false negative. What it DOES answer is the question that is
+      actually decidable and actually actionable: has this device completed the
+      revocation that closes the Baton Drop rollback path?
+
+      FIVE STATES, NEVER COLLAPSED:
+
+        REVOKED       dbx contains 'Microsoft Windows Production PCA 2011'
+                      (R-0054's authoritative positive test). This is the only
+                      state that means the rollback path is closed.
+        REVOCATION-DECLINED  dbx readable, marker ABSENT, and AvailableUpdates does
+                      not carry 0x80. The operator has not opted in - the default
+                      posture on essentially every device, because Microsoft's
+                      automatic enforcement phase still has no announced date.
+        REVOCATION-PENDING   AvailableUpdates carries 0x80 but dbx lacks the marker.
+                      Opted in and not (yet) applied, or applied and not yet
+                      committed by firmware. Distinct from DECLINED because the
+                      remedy differs.
+        UNKNOWN       dbx could not be read, or AvailableUpdates was never observed.
+                      NOT a clean result.
+        UNREADABLE    the probe itself failed.
+
+      A device CAN be REVOKED without ever having set 0x80, because firmware and
+      OEM updates deliver dbx directly. That is why dbx content is the primary
+      signal and the registry flag is corroboration - the reverse would report an
+      OEM-protected device as exposed.
+
+      THE TRAP THIS FUNCTION EXISTS TO AVOID: Windows Production PCA 2011 expired
+      2026-10-19 (R-0053), and an auditor who reads "certificate expired" as
+      "bootloader untrusted" concludes the device is safe. It is not. Firmware
+      validates signatures at SIGNING time, so binaries signed while the
+      certificate was valid keep loading until explicitly blocklisted in dbx. The
+      expiry is reported as context and is NEVER an input to the verdict.
+
+      Read-only: Get-SecureBootUEFI / Get-ItemProperty only. Setting 0x80 is a
+      firmware write that Microsoft says cannot be reverted while Secure Boot is
+      in use and survives a disk reformat, so it is a human decision with a
+      recovery-media prerequisite - never something this tool performs.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        RevocationState   = 'UNKNOWN'
+        DbxReadable       = $null
+        DbxLength         = $null
+        DbxSha256         = $null
+        DbxContainsMarker = $null      # $true / $false / $null = not read
+        Flags             = @()
+        # FlagsObserved is what lets the RENDER say 'UNKNOWN' instead of 'not set'.
+        # Without it, a value that could not be read renders identically to one an
+        # operator explicitly set to 0 - unobserved and declined are different
+        # facts, and only one of them is a choice.
+        FlagsObserved     = $false
+        RevocationOptIn   = $null      # the 0x80 flag specifically
+        UpdateTaskPresent = $null
+        SecureBootEnabled = $null
+        ProbeErrors       = @()
+        Note              = ''
+    }
+
+    # Secure Boot must be ON for dbx to matter at all; if it is off, the bootkit
+    # path is trivially open and saying "not revoked" would understate it.
+    try {
+        $result.SecureBootEnabled = [bool](Confirm-SecureBootUEFI -ErrorAction Stop)
+    }
+    catch { $result.ProbeErrors += 'Confirm-SecureBootUEFI unavailable or failed - Secure Boot state UNKNOWN' }
+
+    # PRIMARY SIGNAL: dbx content.
+    try {
+        $dbx = Get-SecureBootUEFI -Name dbx -ErrorAction Stop
+        if ($null -ne $dbx -and $null -ne $dbx.Bytes) {
+            $bytes = [byte[]]$dbx.Bytes
+            $result.DbxReadable = $true
+            $result.DbxLength = $bytes.Length
+            $sha = [System.Security.Cryptography.SHA256]::Create()
+            try { $result.DbxSha256 = ([System.BitConverter]::ToString($sha.ComputeHash($bytes)) -replace '-', '').ToLowerInvariant() }
+            finally { $sha.Dispose() }
+            # ASCII match, exactly as KB5025885 verifies it. Case-insensitive
+            # because the marker is a certificate SUBJECT string; the dbx stores
+            # full DER certificate entries, so this is a search over DER-embedded
+            # ASCII, not an EFI_SIGNATURE_DATA entry comparison.
+            $ascii = [System.Text.Encoding]::ASCII.GetString($bytes)
+            $result.DbxContainsMarker = $ascii.Contains($script:ProductionPca2011DbxMarker)
+        }
+        else { $result.DbxReadable = $false; $result.ProbeErrors += 'dbx returned no bytes' }
+    }
+    catch { $result.DbxReadable = $false; $result.ProbeErrors += 'dbx unreadable - revocation state UNKNOWN' }
+
+    # CORROBORATION: the opt-in bitmask. Never the primary, because OEM/firmware
+    # dbx delivery bypasses it entirely.
+    try {
+        $v = Get-ItemProperty -LiteralPath $script:SecureBootControlKey -Name 'AvailableUpdates' -ErrorAction Stop
+        $raw = $null
+        if ($v.PSObject.Properties.Name -contains 'AvailableUpdates') { $raw = $v.AvailableUpdates }
+        $result.Flags = Read-SecureBootUpdateFlags -Value $raw
+        $result.FlagsObserved = ($null -ne $raw)
+        foreach ($f in $result.Flags) {
+            if ($f.Name -eq 'REVOKE-PCA-2011-IN-DBX') { $result.RevocationOptIn = $f.IsSet }
+        }
+    }
+    catch {
+        $result.Flags = Read-SecureBootUpdateFlags -Value $null
+        $result.FlagsObserved = $false
+        $result.ProbeErrors += 'AvailableUpdates unreadable - opt-in state UNKNOWN'
+    }
+
+    try { $result.UpdateTaskPresent = [bool](Get-ScheduledTask -TaskPath '\Microsoft\Windows\PI\' -TaskName 'Secure-Boot-Update' -ErrorAction Stop) }
+    catch { $result.UpdateTaskPresent = $null }
+
+    # Verdict. dbx content outranks the flag in BOTH directions.
+    if ($true -eq $result.DbxContainsMarker) {
+        $result.RevocationState = 'REVOKED'
+        $result.Note = 'dbx contains Windows Production PCA 2011 - the Baton Drop rollback path is CLOSED on this device'
+    }
+    elseif ($false -eq $result.DbxContainsMarker) {
+        if ($true -eq $result.RevocationOptIn) {
+            $result.RevocationState = 'REVOCATION-PENDING'
+            $result.Note = 'AvailableUpdates carries 0x80 but dbx does not yet contain Windows Production PCA 2011 - opted in, not applied. Re-check after the Secure-Boot-Update task and a restart'
+        }
+        else {
+            $result.RevocationState = 'REVOCATION-DECLINED'
+            $result.Note = 'dbx does NOT contain Windows Production PCA 2011 and AvailableUpdates does not carry 0x80. The Baton Drop rollback path is OPEN, and this is the DEFAULT state on a fully patched device because Microsoft has not announced the automatic enforcement phase'
+        }
+    }
+    else {
+        $result.RevocationState = 'UNKNOWN'
+        $result.Note = 'dbx could not be read, so revocation is UNKNOWN - this is not a clean result'
+    }
+
+    # UNREADABLE is a distinct outcome from UNKNOWN and must be REACHABLE: when the
+    # probe itself failed (as opposed to dbx simply being empty), say so. Writing
+    # this as `-and $state -ne 'UNKNOWN'` made the branch dead, since an unreadable
+    # dbx always leaves the state at UNKNOWN - the state could never be reported.
+    if ($true -eq $result.SecureBootEnabled -and $false -eq $result.DbxReadable -and
+        @($result.ProbeErrors).Count -gt 0) {
+        $result.RevocationState = 'UNREADABLE'
+        $result.Note = 'the probe failed after Secure Boot was confirmed ON - dbx state UNKNOWN, which is not a clean result'
     }
     return $result
 }
@@ -6006,6 +6239,59 @@ function Invoke-Phase {
             }
             # No write path exists: user-mode code cannot modify an ACPI table, and
             # the only local blocker is undocumented and deliberately unset.
+            # S3-07: CVE-2022-21894 Baton Drop / BlackLotus revocation state (R-0053,
+            # R-0054). LAST on S3 by design: it decides whether the firmware will
+            # still accept a rolled-back boot manager, which is the precondition the
+            # other S3 findings depend on.
+            $bm = Get-BootManagerRevocationState
+            Write-Output ''
+            Write-Output '=== S3 CVE-2022-21894 BATON DROP REVOCATION (read-only) ==='
+            Write-Output ("  secure boot  : {0}" -f $(if ($null -eq $bm.SecureBootEnabled) { 'UNKNOWN' } elseif ($bm.SecureBootEnabled) { 'ENABLED' } else { 'DISABLED - the bootkit path is open regardless of revocation' }))
+            Write-Output ("  revocation   : {0}" -f $bm.RevocationState)
+            $bmMarker = if ($null -eq $bm.DbxContainsMarker) { 'not read' } elseif ($bm.DbxContainsMarker) { 'PRESENT' } else { 'ABSENT' }
+            $bmLen = if ($null -ne $bm.DbxLength) { $bm.DbxLength } else { '?' }
+            Write-Output ("  dbx marker   : {0}   (len {1})" -f $bmMarker, $bmLen)
+            foreach ($f in @($bm.Flags)) {
+                $label = if ($null -eq $f.IsSet) { 'UNKNOWN' } elseif ($f.IsSet) { 'set' } else { 'not set' }
+                Write-Output ("  flag 0x{0:x4}  : {1}  ({2})" -f $f.Mask, $label, $f.Name)
+            }
+            if ($bm.RevocationState -eq 'REVOCATION-DECLINED') {
+                Write-Output '  ^ THE ROLLBACK PATH IS OPEN. The January 2022 patch fixed future boot'
+                Write-Output '  ^ managers but did not revoke the already-signed vulnerable ones, so an'
+                Write-Output '  ^ attacker with admin rights can drop an old boot manager that firmware'
+                Write-Output '  ^ still trusts. Microsoft made the revocation OPT-IN and has not announced'
+                Write-Output '  ^ the automatic enforcement phase, so this is the DEFAULT on patched devices.'
+                Write-Output '  ^ NOT a local cleanup: once applied, Microsoft states the revocation cannot'
+                Write-Output '  ^ be reverted while Secure Boot is in use and survives a disk reformat.'
+                Write-Output '  ^ Prerequisite is a tested recovery drive - that is a human decision.'
+            }
+            if ($true -ne $bm.DbxContainsMarker) {
+                # The single most likely misreading, stated explicitly.
+                Write-Output '  ^ Certificate EXPIRY is not REVOCATION: Windows Production PCA 2011'
+                Write-Output '  ^ expired 2026-10-19, but firmware validates signatures at SIGNING time,'
+                Write-Output '  ^ so binaries signed while it was valid keep loading until dbx blocks them.'
+            }
+            if (@($bm.ProbeErrors).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($bm.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  {0}" -f $bm.Note)
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S3'; action = 'baton-drop-revocation-audit'; target = 'UEFI:dbx'; irreversible = $false
+                value_sha256 = $bm.DbxSha256
+                value_length = $bm.DbxLength
+                prior_value = $bm.RevocationState; prior_value_kind = 'dbx-revocation-state'; prior_value_restorable = $false
+                sig_status = 'not-applicable'; error_code = $null
+                note = ('{0}; marker={1}; optin={2}; dbxsha={3}' -f $bm.RevocationState, $bm.DbxContainsMarker, $bm.RevocationOptIn, $bm.DbxSha256)
+            } | Out-Null
+
+            if ($bm.RevocationState -eq 'REVOKED') {
+                Write-Status -Status 'OK' -PhaseId 'S3' -Message 'Baton Drop revocation present in dbx'
+            }
+            else {
+                # Everything that is not REVOKED is a finding or an unknown. Neither
+                # is reported as OK.
+                Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message ('Baton Drop revocation: {0} - not a clean result' -f $bm.RevocationState)
+            }
             # S3-06: ASUS DriverHub CVE-2025-3462 / CVE-2025-3463 (R-0051, R-0052).
             # Separate from WPBT above and deliberately AFTER it: WPBT says firmware
             # CAN install software, this says WHICH software landed and whether its

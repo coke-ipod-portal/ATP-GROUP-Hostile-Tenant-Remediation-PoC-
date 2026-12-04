@@ -2518,3 +2518,268 @@ class DriverHubWorstCaseTest(unittest.TestCase):
 
     def test_only_unparseable_is_unparseable(self):
         self.assertEqual(self.worst(["garbage", "??"]), "UNPARSEABLE")
+
+
+def read_secureboot_update_flags(value):
+    """Python reference for Read-SecureBootUpdateFlags, executable on Linux.
+
+    Encodes the contract: MASK the value (never compare equal), report each flag
+    independently (never sum into a score), and return None for every flag when
+    the value was never observed (never treat absent as zero).
+    """
+    BITS = [(0x5944, "DEPLOY-2023-CA-AND-BOOTMGR"),
+            (0x0080, "REVOKE-PCA-2011-IN-DBX"),
+            (0x0200, "APPLY-SVN-UPDATE")]
+    observed = False
+    mask_value = 0
+    if value is not None:
+        if isinstance(value, str):
+            t = value.strip()
+            try:
+                if t.lower().startswith("0x"):
+                    mask_value, observed = int(t, 16), True
+                elif t.isdigit():
+                    mask_value, observed = int(t), True
+            except ValueError:
+                observed = False
+        else:
+            try:
+                mask_value, observed = int(value), True
+            except (TypeError, ValueError):
+                observed = False
+    out = []
+    for mask, name in BITS:
+        is_set = (mask_value & mask) == mask if observed else None
+        out.append({"mask": mask, "name": name, "is_set": is_set})
+    return out
+
+
+class SecureBootUpdateFlagsTest(unittest.TestCase):
+    """S3-07: the AvailableUpdates bitmask, exercised rather than spot-checked.
+
+    Mutation-driven: an equality comparison instead of a mask, or a sum into a
+    score, would each misreport an open Baton Drop path as closed.
+    """
+
+    def flag(self, out, name):
+        return [f for f in out if f["name"] == name][0]["is_set"]
+
+    def test_all_three_flags_or_merged_is_every_flag_set(self):
+        # The realistic operator value: they need all three and OR the masks.
+        merged = 0x5944 | 0x80 | 0x200
+        out = read_secureboot_update_flags(merged)
+        for f in out:
+            self.assertTrue(f["is_set"], f"{f['name']} must be set in 0x5BC4")
+
+    def test_equality_would_fail_the_merged_value(self):
+        # Sanity: the exact mutant. 0x5BC4 != 0x5944, so an -eq check reports the
+        # fully opted-in device as not having the 2023 deployment.
+        merged = 0x5944 | 0x80 | 0x200
+        self.assertNotEqual(merged, 0x5944)
+        self.assertTrue(self.flag(read_secureboot_update_flags(merged), "DEPLOY-2023-CA-AND-BOOTMGR"))
+
+    def test_revocation_alone_is_detected(self):
+        out = read_secureboot_update_flags(0x80)
+        self.assertTrue(self.flag(out, "REVOKE-PCA-2011-IN-DBX"))
+        self.assertFalse(self.flag(out, "DEPLOY-2023-CA-AND-BOOTMGR"))
+        self.assertFalse(self.flag(out, "APPLY-SVN-UPDATE"))
+
+    def test_flags_are_independent_not_a_score(self):
+        # The revocation without the SVN update is a real and common state.
+        out = read_secureboot_update_flags(0x80)
+        set_names = {f["name"] for f in out if f["is_set"]}
+        self.assertEqual(set_names, {"REVOKE-PCA-2011-IN-DBX"})
+
+    def test_zero_means_declined_not_observed(self):
+        out = read_secureboot_update_flags(0)
+        self.assertTrue(all(f["is_set"] is False for f in out),
+                        "0 is an observed value meaning no flag set - not unknown")
+
+    def test_absent_is_none_not_false(self):
+        for absent in (None, "", "   ", "garbage"):
+            out = read_secureboot_update_flags(absent)
+            self.assertTrue(all(f["is_set"] is None for f in out),
+                            f"{absent!r} must yield UNKNOWN, never False")
+
+    def test_absent_is_distinguishable_per_flag_not_just_in_aggregate(self):
+        """Defeat a mutant that forces $observed = $true.
+
+        With that mutant every flag becomes False instead of None - and the
+        detector's VERDICT still reaches DECLINED, because a False 0x80 and an
+        absent 0x80 both mean "not opted in". The information loss only shows in
+        the PER-FLAG output, so that is where it has to be asserted.
+        """
+        out = read_secureboot_update_flags(None)
+        self.assertEqual(len(out), 3, "all three flags are still reported")
+        for f in out:
+            self.assertIsNone(f["is_set"],
+                              f"{f['name']}: unobserved must be None, got {f['is_set']!r}")
+        # The distinction that matters: unobserved != declined.
+        declined = read_secureboot_update_flags(0)
+        self.assertNotEqual(
+            [f["is_set"] for f in out], [f["is_set"] for f in declined],
+            "an unread registry value must not render identically to an explicit 0")
+
+    def test_hex_string_is_accepted(self):
+        # reg add /d 0x80 may leave a string behind.
+        out = read_secureboot_update_flags("0x80")
+        self.assertTrue(self.flag(out, "REVOKE-PCA-2011-IN-DBX"))
+
+    def test_decimal_string_is_accepted(self):
+        out = read_secureboot_update_flags("128")
+        self.assertTrue(self.flag(out, "REVOKE-PCA-2011-IN-DBX"))
+
+    def test_order_is_stable(self):
+        out = read_secureboot_update_flags(0x5944)
+        self.assertEqual([f["mask"] for f in out], [0x5944, 0x80, 0x200])
+
+
+class BatonDropRevocationStateTest(unittest.TestCase):
+    """S3-07: CVE-2022-21894 / BlackLotus revocation detector (R-0053, R-0054)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-BootManagerRevocationState")
+        cls.code = strip_comments(cls.fn)
+        f = function_body(cls.src, "Read-SecureBootUpdateFlags")
+        cls.flags = strip_comments(f)
+        k = cls.src.index("=== S3 CVE-2022-21894 BATON DROP REVOCATION")
+        end = cls.src.index("=== S3 CVE-2025-3462 / CVE-2025-3463 ASUS DRIVERHUB", k)
+        cls.seg = cls.src[k - 500:end]
+        cls.segcode = strip_comments(cls.seg)
+
+    # ---- the documented constants ----
+
+    def test_marker_is_the_kb5025885_verification_string(self):
+        m = re.search(r"\$script:ProductionPca2011DbxMarker\s*=\s*'([^']+)'", self.src)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), "Microsoft Windows Production PCA 2011")
+
+    def test_documented_bitmasks_are_exact(self):
+        for mask, name in ((0x5944, "DEPLOY-2023-CA-AND-BOOTMGR"),
+                           (0x0080, "REVOKE-PCA-2011-IN-DBX"),
+                           (0x0200, "APPLY-SVN-UPDATE")):
+            self.assertIn(f"0x{mask:04x}", self.src.lower().replace("0x5944", "0x5944"),
+                          f"mask 0x{mask:04x} must be present")
+
+    def test_observed_flag_gates_the_masking(self):
+        """The `if ($observed)` guard must actually gate the comparison.
+
+        A mutant that forces `$observed = $true` turns every unread flag into
+        False. There is no pwsh here, so the guard has to be pinned structurally:
+        -band must sit INSIDE the observed branch, not outside it.
+        """
+        i = self.flags.index("if ($observed) {")
+        j = self.flags.index("-band")
+        self.assertGreater(j, i, "the mask comparison must be inside the observed branch")
+        k = self.flags.index("$isSet = $null")
+        self.assertLess(k, i, "$isSet must default to null before the branch")
+        self.assertNotIn("$isSet = $false", self.flags,
+                         "an unobserved flag must never default to False")
+        # The mutation inserts `$observed = $true` immediately BEFORE the branch,
+        # which leaves the -band position test passing. The gate is real only if
+        # nothing sits between defaulting the flag to null and consulting the gate
+        # for it. (Two earlier attempts were wrong: windowing the preceding lines
+        # fired on the LEGITIMATE assignment inside the try, and counting
+        # assignments ignored that there are three valid read paths - hex, decimal
+        # and integer. PB-0110 shape: assert the property, not a literal.)
+        between = self.flags[k:i].strip()
+        self.assertEqual(between, "$isSet = $null",
+                         f"nothing may intervene between the null default and the gate, got {between!r}")
+
+    def test_uses_mask_not_equality(self):
+        # The correct idiom IS `(value -band mask) -eq mask`: the -eq sits on the
+        # MASKED result. My first version banned `-eq [int64]$b.Mask` and fired on
+        # exactly that correct line - the third sighting of PB-0110 in two turns.
+        # Assert the structure: -band must appear, and it must be the left operand
+        # of the comparison.
+        self.assertIn("-band", self.flags, "bitmask comparison is the whole point")
+        self.assertRegex(self.flags,
+                         r"\(\$maskValue -band \[int64\]\$b\.Mask\).*-eq",
+                         "the equality must be applied to the MASKED value")
+        # And no comparison of the RAW value against a flag mask.
+        self.assertNotRegex(self.flags, r"\$maskValue -eq \[int64\]\$b\.Mask")
+
+    # ---- expiry is not revocation, and is never a verdict input ----
+
+    def test_certificate_expiry_is_not_an_input_to_the_verdict(self):
+        # R-0053: 2026-10-19 expiry must never be read as "now untrusted".
+        for banned in ("2026-10-19", "Pca2011Expiry", "Expiry", "NotAfter"):
+            self.assertNotIn(banned, self.code,
+                             f"{banned!r} would let certificate expiry drive the verdict")
+
+    def test_render_states_expiry_is_not_revocation(self):
+        self.assertIn("EXPIRY is not REVOCATION", self.seg)
+
+    # ---- dbx content outranks the registry flag, in BOTH directions ----
+
+    def test_dbx_content_is_the_primary_signal(self):
+        # A device can be REVOKED by OEM dbx delivery without ever setting 0x80.
+        i = self.code.index("'REVOKED'")
+        window = self.code[:i]
+        self.assertIn("DbxContainsMarker", window,
+                      "REVOKED must be decided by dbx content, not by the flag")
+
+    def test_revoked_wins_over_absent_optin(self):
+        i = self.code.index("if ($true -eq $result.DbxContainsMarker)")
+        window = self.code[i:i + 300]
+        self.assertIn("'REVOKED'", window)
+
+    def test_declined_and_pending_are_distinct(self):
+        self.assertIn("'REVOCATION-DECLINED'", self.code)
+        self.assertIn("'REVOCATION-PENDING'", self.code)
+        i = self.code.index("'REVOCATION-PENDING'")
+        self.assertIn("RevocationOptIn", self.code[:i][-400:])
+
+    # ---- degradation ----
+
+    def test_unreadable_dbx_is_unknown_not_clean(self):
+        i = self.code.index("$result.RevocationState = 'UNKNOWN'")
+        window = self.code[i:i + 200]
+        self.assertIn("not a clean result", window)
+
+    def test_unreadable_state_is_reachable(self):
+        # The dead-branch bug: requiring state -ne 'UNKNOWN' made it unreachable.
+        self.assertIn("$result.RevocationState = 'UNREADABLE'", self.code)
+        i = self.code.index("$result.RevocationState = 'UNREADABLE'")
+        window = self.code[max(0, i - 300):i]
+        self.assertIn("SecureBootEnabled", window)
+
+    def test_secure_boot_disabled_is_reported_separately(self):
+        self.assertIn("SecureBootEnabled", self.code)
+
+    # ---- read-only: the revocation is a firmware write we must never make ----
+
+    def test_no_write_path_in_the_detector(self):
+        for banned in ("Set-SecureBootUEFI", "Set-ItemProperty", "New-ItemProperty",
+                       "Remove-Item", "reg add", "Start-ScheduledTask",
+                       "Set-FirmwareEnvironmentVariable"):
+            self.assertNotIn(banned, self.code, f"{banned} would mutate firmware or trigger a task")
+
+    def test_render_never_recommends_the_revocation_as_cleanup(self):
+        i = self.seg.index("BATON DROP REVOCATION")
+        block = strip_comments(self.seg[i:i + 3000]).lower()
+        # It may DESCRIBE the irreversibility; it must not offer it as a fix.
+        self.assertIn("cannot", block)
+        for banned in ("run this to fix", "simply set", "cleanup step"):
+            self.assertNotIn(banned, block)
+
+    def test_render_names_the_recovery_media_prerequisite(self):
+        self.assertIn("recovery drive", self.seg)
+
+    def test_only_revoked_reaches_an_ok_status(self):
+        """Any non-REVOKED state must never report OK.
+
+        A mutant that emitted OK for every state survived because nothing pinned
+        the status. UNKNOWN and UNREADABLE are the dangerous ones: they render as
+        a completed check and read as clean.
+        """
+        code = self.segcode
+        i = code.index("$bm.RevocationState -eq 'REVOKED'")
+        window = code[i:i + 500]
+        self.assertIn("'OK'", window)
+        j = code.index("else", i)
+        tail = code[j:j + 300]
+        self.assertIn("'NOT RUN'", tail,
+                      "non-REVOKED states must not be reported as OK")

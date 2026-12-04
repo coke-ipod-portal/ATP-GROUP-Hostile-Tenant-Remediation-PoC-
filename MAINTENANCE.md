@@ -23,23 +23,29 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   DriverHub arrives via WPBT, so an uninstall returns on the next boot, and the
   two real levers (update it, disable BIOS auto-install) are outside this tool.
   No CVSS stored - the circulated scores disagree and none is NVD's (R-0051) ·
-  CVE-2022-21894
-  (BlackLotus, ESP persistence): **NOT IMPLEMENTED** - needs an ESP writer scan ·
+  CVE-2022-21894 (BlackLotus / Baton Drop): **DETECTED, S3-07, read-only** -
+  promoted to a REVOCATION-STATE audit, not a bootkit scan: a user-mode tool
+  cannot prove a bootkit absent, but it can answer the decidable question (has
+  the dbx revocation closed the rollback path?). R-0053/R-0054 ·
   CVE-2025-47827: **UNRESOLVED**, deliberately uncited. Also NOT IMPLEMENTED: the
   WDAC WPBT blocking policy and WinRE/recovery-partition artifacts. ARTIFACTS
   SHIPPED: WPBT,
   the CVE-2026-97631 PXE exposure window, the CVE-2025-4275 Hydroph0bia
   SecureFlash shadow, and the firmware CVE life-cycle table, all read-only
-  (`docs/S3-COVERAGE.md`) · STILL NOT IMPLEMENTED: the WDAC WPBT blocker, WinRE
-  artifacts, CVE-2025-3052 dbx-currency and BlackLotus ESP checks - these are the
-  S3 EXIT gaps, NOT a fifth artifact to open · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
+  (`docs/S3-COVERAGE.md`) · STILL NOT IMPLEMENTED: the WDAC WPBT blocker (the last
+  unshipped S3 countermeasure) and WinRE/recovery artifacts - these are the S3
+  EXIT gaps, NOT a fifth artifact to open · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
   EXIT clauses evidenced) · S1 **15 detectors, 0 executed** (never on Windows) ·
-  S7 complete (L1) · S8 strong (54 checks, 534 tests) · S5 reviewed + runbook
+  S7 complete (L1) · S8 strong (54 checks, 560 tests) · S5 reviewed + runbook
   written, unrun · S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain
   audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row has a detector** - §8
   S1 EXIT criterion MET as of turn 31, though 1 row (S1-07) is deliberately
   PARTIAL because half its artifact is unsourced.
-- last 3 completed: S3-04 firmware CVE life-cycle, five dated phases and no
+- last 3 completed: S3-07 boot-chain revocation state (16/18 -> **18/18** after
+  four test revisions, two of them started by a survivor that turned out to be a
+  BAD mutant; G-088/G-089; R-0053/R-0054; PB-0114/PB-0115) · S3-06 ASUS
+  DriverHub version gate (18/18; G-086/G-087; R-0051/R-0052; PB-0111..PB-0113) ·
+  S3-04 firmware CVE life-cycle, five dated phases and no
   boolean (14/14 after 3 added tests, G-079; R-0047/R-0048; PB-0106) · S3-03
   CVE-2025-4275 Hydroph0bia SecureFlash shadow (15/15 after 3 added branch tests,
   G-078; R-0045/R-0046; PB-0105) · S3-02 CVE-2026-97631 PXE exposure window
@@ -51,16 +57,6 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - open P1/P2: 1/3 · drift 0 (normal work) — **stabilization discharged turn 48**
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
-
-## TURN 48 — STABILIZATION (discharged)
-- summary: turn 47 closed at drift 4 so §6.9 forced this turn. Full narrative
-  in `archive/MAINTENANCE-lap-3-turn48-detail.md`. Three durable outcomes:
-  (1) the §6.9 MANDATE is now state separate from the per-turn SCORE
-  (`stabilization_mandated`, G-082), because a score that resets each turn
-  reported "normal work" on a turn the contract mandated for stabilization;
-  (2) advisory debt paid - G-013 was PLANNED while V-072 already implemented it;
-  (3) three phantom `pending:` playbook guards re-linked to guards that exist.
-  R-0007/R-0037 re-verified to 2026-12-18, R-0026 to 2027-01-18 (still L1).
 
 ## TURN 49 — S3-06 ASUS DriverHub (CVE-2025-3462 / CVE-2025-3463)
 - **L1 -> L2, and the promotion changed the design.** NVD (source ASUS) states
@@ -88,32 +84,64 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **next**: CVE-2022-21894 (BlackLotus ESP persistence - needs an ESP writer
   scan), or the WDAC WPBT blocking policy, the one S3 countermeasure unshipped.
 
+## TURN 50 — S3-07 CVE-2022-21894 / BlackLotus boot-chain revocation
+- **the scope finding IS the deliverable.** The naive plan was a bootkit scanner.
+  R-0053 says a user-mode tool cannot see it: BlackLotus writes a malicious
+  bootloader to the ESP and **locks the files**, and by the time Windows is up the
+  bootmgr it replaced has already run. What IS decidable locally is whether the
+  device has completed the **dbx revocation of the Windows Production PCA 2011**
+  chain, which is what closes the rollback path Baton Drop abuses. Shipped that.
+- **five states, never collapsed**: `REVOKED` (dbx contains 'Microsoft Windows
+  Production PCA 2011'; the only state meaning the path is closed) ·
+  `REVOCATION-DECLINED` (marker absent, 0x80 clear - **the default on a fully
+  patched machine**) · `REVOCATION-PENDING` (asked, not delivered) ·
+  `UNKNOWN` (dbx unreadable) · `UNREADABLE` (probe failed after Secure Boot was
+  confirmed on). **dbx CONTENT outranks the registry flag both ways**: OEM and
+  firmware dbx delivery bypasses `AvailableUpdates` entirely.
+- **three claims deliberately NOT code.** (1) No bootkit detection - locked ESP
+  files and event 1037 are corroboration, never a verdict. (2) **Certificate
+  expiry is never a verdict input**: PCA 2011 expired 2026-10-19 and firmware
+  validates at signing time, so an expired signer does not stop a vulnerable
+  bootmgr from loading unless it is blocklisted. (3) No remediation action: the
+  opt-in is irreversible while Secure Boot is on, survives a disk reformat, and
+  breaks PXE boot - so the prerequisite is a BitLocker recovery key and a built
+  recovery drive, not a command this script types.
+- **mutation 16/18 -> 18/18.** Both survivors had to be diagnosed rather than
+  "fixed". One was a BAD mutant (a ban-string on a rendered `Write-Status` line,
+  which no static test can reach); one was a real gap in the per-flag output
+  (unobserved vs explicit-0 rendered identically) and took FOUR test revisions
+  because the first three each failed on correct code - PB-0114.
+- **a five-turn-old staleness found and removed**: `tools/s3_coverage.py`
+  hard-coded the §8 S3 EXIT table from turn 44 and kept claiming S3-03..S3-06 were
+  NOT IMPLEMENTED while they shipped; V-112 passed throughout because it compares
+  the file to the renderer. The table is now `exit_status` DATA in
+  `docs/s3-coverage.json` (PB-0115, G-089).
+- **next**: the WDAC WPBT blocking policy - the last unshipped S3 countermeasure.
+
 ## ARCHIVE
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 - `archive/MAINTENANCE-lap-2-plan-history.md` — PLAN entries 0a10–0a6, rolled at
   turn 43 when this file reached 248/250.
 - `archive/MAINTENANCE-lap-3-plan-history.md` — PLAN entries 0a12–0a6, rolled at
   turn 46 when this file reached 236/250.
+- `archive/MAINTENANCE-lap-3-turn50-drift-roll.md` — the TURN 48 narrative and the
+  DRIFT lines for turns 34–47, rolled at turn 50 when this file reached 249/250.
+  **Its FILENAME is load-bearing**: V-107 counts rolled-off DRIFT entries only in
+  `archive/*drift*.md`, so rolling these into a file without "drift" in the name
+  turns a proper roll into a `DRIFT covers N < M turns` failure. Found the hard
+  way this turn - the first name had no "drift" in it and the roll read as a drop.
 
 ## PLAN-THIS-LAP
-0a13. **Turn 46 closes S3 Lap 3: the CVE life-cycle is five dated phases, not one word.**
-   §4.3 has always required advisory publication, upstream merge, stable release,
-   vendor delivery and exploitation status to be recorded separately - and until
-   this turn they existed ONLY as prose in one CVE's header comment, which no test
-   could constrain. `Get-FirmwareCveLifecycleState` renders `$script:CveLifecycle`,
-   a DATA table with six fields per CVE and NO boolean. The phases are not merely
-   distinct, they are OUT OF ORDER: CVE-2026-97631's fix merged 2026-10-15, a week
-   BEFORE the advisory published 2026-10-22, and the advisory still read "Not
-   patched currently" while the fix sat in the tree (R-0047) - stale on the day it
-   shipped. `FirmwareState` is UNKNOWN for every row and is never derived, because
-   TianoCore -> silicon -> BIOS supplier -> OEM -> device is a long relay and a
-   distro edk2 package does not replace physical firmware. Exploitation is a field
-   read from data, never asserted in code, and never inferred from a CVSS score.
-   **Mutation 12/14 first pass**, and both survivors were the predicted classes -
-   a blank-phase guard that computed then discarded its result, and an Exploitation
-   value hardcoded instead of read - closed with 3 tests, then **14/14**.
-   **S3 Lap 3 now has 4 of 4 artifacts. NEXT TURN: S3 WRAP** - §8 S3 EXIT audit,
-   then S9 doc sync and the lap rollover; do NOT open a fifth S3 artifact.
+0a14. **S3-07 answered a narrower question than asked, and that was the work.**
+   The plan said "BlackLotus ESP scan". A user-mode tool cannot do it (R-0053), so
+   the shipped detector audits the **dbx revocation state** instead - the only
+   locally decidable fact that changes the outcome. NEXT TURN: the **WDAC WPBT
+   blocking policy**, the last unshipped S3 countermeasure; after it, S3 WRAP
+   (§8 EXIT audit, S9 doc sync, lap rollover). Do NOT open a fifth S3 artifact.
+0a13. **S3 Lap 3's CVE life-cycle is five dated phases, not one word** (turn 46).
+   `Get-FirmwareCveLifecycleState` renders a DATA table with six fields per CVE
+   and NO boolean; `FirmwareState` is UNKNOWN for every row and is never derived,
+   because TianoCore -> silicon -> BIOS supplier -> OEM -> device is a long relay.
 
 3. **Resolve Q-4 (contract vs Microsoft on the NGC container path)** — the human
    owns this one. Until then S1-15 reports the discrepancy rather than guessing.
@@ -173,51 +201,24 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; the
   source of truth is `python3 tools/state.py drift`, never this list).
 
-- turn 34 (2026-12-04T00s190, ADOPT): **drift 2** — advisory_debt 2
-- turn 35 (2026-12-04T00s200, ADOPT): **drift 2** — advisory_debt 2
-- turn 36 (2026-12-04T00s210, ADOPT): **drift 2** — advisory_debt 2
-- turn 36b (2026-12-04T00s211, ADOPT): **drift 2** — advisory_debt 2 (correction record;
-  +1 false_claim self-logged for the G-009 claim, scored in the next stabilization)
-- turn 37 (2026-12-04T00s220, ADOPT): **drift 2** — advisory_debt 2
-- turn 38 (2026-12-04T00s230, CALIBRATION): **drift 1** — advisory_debt 1 (down from 2;
-  V-113 added and the open P1/P2 split narrowed to 1/3)
-- turn 39 (2026-12-04T00s240, ADOPT): **drift 1** — advisory_debt 1
-- turn 40 (2026-12-04T00s250, ADOPT): **drift 1** — advisory_debt 1
-- turn 41 (2026-12-04T00s260, ADOPT): **drift 1** — advisory_debt 1
-- turn 41b (2026-12-04T00s261, ADOPT): **drift 1** — advisory_debt 1 (stale mutation
-  harness diagnosed as PATTERN BROKEN, not a guard regression; PB-0101)
-- turn 42 (2026-12-04T00s262, ADOPT): **drift 1** — advisory_debt 1 (S2 WRAP: clause 4
-  of five had no detector, closed with S2-05; mutation 5/10 then 10/10; PB-0102)
-- turn 43 (2026-12-04T00s263, ADOPT): **drift 1** — advisory_debt 1 (S3-01 WPBT;
-  cursor advanced; mutation 10/10 FIRST PASS; R-0041/R-0042; PB-0103; G-076)
-- turn 44 (2026-12-04T00s264, ADOPT): **drift 1** — advisory_debt 1 (S3-02 PXE
-  exposure; mutation 11/11 FIRST PASS; R-0043/R-0044; PB-0104; G-077)
-- turn 44b (2026-12-04T00s265, ADOPT): **drift 1** — advisory_debt 1 (ledger +
-  docs sync for the same turn; no code change)
-- turn 46 (2026-12-04T00s267, ADOPT): **drift 1** — advisory_debt 1 (S3-04
-  life-cycle table; mutation 12/14 then 14/14 after 3 tests that closed a guard
-  which computed and discarded, and a hardcoded exploitation value; R-0047/R-0048;
-  PB-0106; G-079)
-- turn 45 (2026-12-04T00s266, ADOPT): **drift 1** — advisory_debt 1 (S3-03
-  Hydroph0bia; mutation 12/15 then 15/15 after 3 branch-direction tests exposed real
-  gaps; R-0045/R-0046; PB-0105; G-078)
-- turn 47 (2026-12-04T530000, ADOPT): **drift 4** — false_claims 1 · advisory_debt 1
-  (corrected turn 46's false completion; V-114 caught 4 dropped CVEs on first run;
-  S3-05 dbx revocation content; mutation 12/15 then 15/15; R-0049/R-0050;
-  PB-0107/PB-0108; G-080/G-081). **This is the turn that mandated turn 48.**
 - turn 48 (2026-12-04T660000, STABILIZATION): **drift 0** — all components zero
   (mandate carried separately from the per-turn score so it cannot reset away;
   G-013 paid; 3 phantom pending guards closed; R-0007/R-0026/R-0037 re-verified
   against primaries; mutation 127/127 across 12 harnesses; PB-0109/PB-0110;
   G-082..G-085)
 
+- turn 50 (2026-12-04T880000, ADOPT): **drift 0** — all components zero (S3-07
+  Baton Drop revocation audit; scope narrowed by R-0053 to what is decidable;
+  mutation 166/166 across 15 harnesses (S3-07's own round 16/18 -> 18/18), one survivor a bad mutant and one a real per-flag gap;
+  a five-turn stale generated table found; R-0053/R-0054; PB-0114/PB-0115;
+  G-088/G-089)
 - turn 49 (2026-12-04T770000, ADOPT): **drift 0** — all components zero (S3-06
   DriverHub CVE-2025-3462/3463; L1->L2 on NVD's 'affected before 1.0.6.0';
   mutation 18/18 after 12/14 and a Python reference implementation; R-0051/R-0052;
   PB-0111/PB-0112/PB-0113; G-086/G-087)
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **50 claims, 49 VALID, 1 EXPIRED** (R-0004, expired
+- `agent/RESEARCH.jsonl`: **54 claims, 53 VALID, 1 EXPIRED** (R-0004, expired
   2026-03-04, documented, backs no `# SRC:` constant). R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.

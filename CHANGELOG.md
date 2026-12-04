@@ -10,6 +10,56 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 50 — S3-07 CVE-2022-21894 "Baton Drop" / BlackLotus boot-chain revocation)
+- **The scope change is the change.** The queued task was an ESP writer scan for
+  BlackLotus. A user-mode tool cannot do that: the bootkit writes a malicious
+  bootloader to the ESP, **locks the files**, and has already run before Windows
+  starts. So the deliverable answers the decidable question instead — has this
+  device completed the dbx revocation of the **Windows Production PCA 2011**
+  chain, the revocation that closes the rollback path Baton Drop abuses (R-0053).
+- `Read-SecureBootUpdateFlags` — a **pure** interpreter of the documented
+  `AvailableUpdates` value under `HKLM\SYSTEM\CurrentControlSet\Control\SecureBoot`:
+  `-band` against `0x5944` (2023 CA + boot manager), `0x0080` (adds PCA 2011 to
+  DBX) and `0x0200` (SVN). It **masks and never compares equal**, reports each
+  flag independently rather than summing them into a score, and yields `$null` —
+  not `$false` — for a value it never observed, because **a mitigation nobody
+  opted into and a mitigation nobody could read are different facts**.
+- `Get-BootManagerRevocationState` — five states, none collapsible:
+  `REVOKED` (dbx contains `Microsoft Windows Production PCA 2011`; the only state
+  meaning the rollback path is closed), `REVOCATION-DECLINED` (marker absent and
+  `0x80` clear — **the default on a fully patched machine**, because the
+  mitigation is opt-in and is not applied by installing updates),
+  `REVOCATION-PENDING` (asked, not delivered), `UNKNOWN` (dbx unreadable) and
+  `UNREADABLE` (probe failed after Secure Boot was confirmed on). **dbx content
+  outranks the registry flag in both directions**, since OEM and firmware dbx
+  delivery bypasses `AvailableUpdates` entirely and leaves it clear.
+- **Three claims kept out of the code.** No bootkit detection (locked ESP files
+  and event 1037 are corroboration, never a verdict). **No certificate-expiry
+  verdict**: PCA 2011 expired 2026-10-19, but firmware validates at signing time,
+  so the expired signer keeps loading vulnerable bootloaders until the dbx
+  blocklists it. No remediation act: the mitigation is irreversible while Secure
+  Boot is on, survives a disk reformat, and breaks PXE boot, so its prerequisite
+  is a BitLocker recovery key and a built recovery drive — not a command this
+  script types.
+- `tools/s3_coverage.py` now renders the §8 S3 EXIT table from
+  `docs/s3-coverage.json::exit_status` instead of a string literal. The literal
+  had gone stale in the worst possible place: for five turns the generated matrix
+  called four shipped detectors NOT IMPLEMENTED, and V-112 passed throughout
+  because it compares the file to the renderer and the renderer agreed with
+  itself (PB-0115).
+
+### Deliberately not added (turn 50)
+- **No automatic application of the mitigation.** `Set-SecureBootUEFI`,
+  `Start-ScheduledTask` for `\Microsoft\Windows\PI\Secure-Boot-Update`, and any
+  `Set-ItemProperty` on the SecureBoot key all remain absent, asserted by test.
+  A tool that can brick a boot chain is not a remediation tool.
+- **No ESP write-handle scan.** It was the planned artifact; it is unbuildable
+  from user mode without a filter driver, and claiming it would have been the
+  turn-46 mistake (a completion claim the repo could not support) repeated.
+- **No severity score and no "patched" boolean** anywhere in the new block: the
+  advisory's Enforcement Phase has no announced date (R-0054), so "up to date"
+  has no definition to test against.
+
 ### Added (turn 49 — S3-06 ASUS DriverHub, CVE-2025-3462 / CVE-2025-3463)
 - **Both CVEs promoted L1 → L2 and now DETECTED.** NVD (source: ASUS) states the
   affected range as **"Affected before 1.0.6.0"**, which turns the exposure

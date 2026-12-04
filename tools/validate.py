@@ -1401,6 +1401,18 @@ def check_handoff_is_current(report):
             # resolve-only rule. The head must be HEAD, or one commit behind it
             # (HANDOFF is written before the commit that contains it), and it must
             # be an ancestor, never a divergent sibling.
+            #
+            # WHY <=1 IS THE STRONGEST SATISFIABLE BOUND, not a weakening.
+            # Turn 49 recorded this allow-1 as "a known defect: V-108 passed on a
+            # stale head", and turn 50 went to investigate. It was a MISREADING.
+            # The pass was correct: HANDOFF was written when HEAD was 5d638ec and
+            # committed with 785ee16, so at the moment of validation the named
+            # head WAS HEAD, lag 0. Tightening to lag 0 unconditionally would be
+            # unsatisfiable by construction - a file cannot name the commit that
+            # contains it, so every post-commit run would be RED and the only exit
+            # would be a second "sync the head" commit, which is again one behind.
+            # The real question was never the bound; it is whether a model reads
+            # a 1-behind head as current. HANDOFF says so explicitly instead.
             anc = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"],
                                  cwd=str(ROOT), capture_output=True)
             if anc.returncode != 0:
