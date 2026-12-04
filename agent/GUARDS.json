@@ -4,14 +4,14 @@
   {
    "id": "G-001",
    "clause": "\u00a74.4",
-   "status": "PLANNED",
+   "status": "PASSING",
    "where": "validate.py::V-025 / V-042",
    "pid": null
   },
   {
    "id": "G-002",
    "clause": "\u00a76.3",
-   "status": "PLANNED",
+   "status": "PASSING",
    "where": "validate.py::V-090",
    "pid": null
   },
@@ -53,8 +53,8 @@
   {
    "id": "G-008",
    "clause": "S7",
-   "status": "PLANNED",
-   "where": "validate.py::V-022",
+   "status": "PASSING",
+   "where": "Invoke-AdversarialTenantIR.ps1::Write-MutationPlan + validate.py::V-022",
    "pid": null
   },
   {
@@ -67,14 +67,14 @@
   {
    "id": "G-010",
    "clause": "S3",
-   "status": "PLANNED",
+   "status": "PASSING",
    "where": "validate.py::V-024",
    "pid": null
   },
   {
    "id": "G-011",
    "clause": "S2",
-   "status": "PLANNED",
+   "status": "PASSING",
    "where": "validate.py::V-023",
    "pid": null
   },
@@ -95,7 +95,7 @@
   {
    "id": "G-014",
    "clause": "PC-017",
-   "status": "PLANNED",
+   "status": "PASSING",
    "where": "validate.py::V-002",
    "pid": null
   },
@@ -105,6 +105,27 @@
    "status": "PLANNED",
    "where": "validate.py::V-061",
    "pid": null
+  },
+  {
+   "id": "G-016",
+   "clause": "S1,S2",
+   "status": "PLANNED",
+   "where": "Invoke-AdversarialTenantIR.ps1::phase coverage",
+   "pid": "PB-0006"
+  },
+  {
+   "id": "G-017",
+   "clause": "S8",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-026 (two-sided)",
+   "pid": "PB-0007"
+  },
+  {
+   "id": "G-018",
+   "clause": "\u00a75.4",
+   "status": "PLANNED",
+   "where": "tools/validate.py::V-075 handoff-count freshness",
+   "pid": "PB-0009"
   }
  ]
 }

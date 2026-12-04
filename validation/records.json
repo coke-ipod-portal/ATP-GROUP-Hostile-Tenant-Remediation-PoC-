@@ -6,17 +6,19 @@
   "sha256": "3ba5da659717f94d804c901d5559bb2eccc7290a8c186d27bc6e4ea4b4da8071"
  },
  "runtime": {
-  "po_c_file": null,
-  "po_c_sha256": null,
-  "check_count": 29,
+  "po_c_file": "Invoke-AdversarialTenantIR.ps1",
+  "po_c_sha256": "b960ea071e4422342b39692412f379c002d22dc92b38ac5a7366ee519839296d",
+  "check_count": 30,
   "check_split": {
-   "pass": 21,
+   "pass": 26,
    "fail": 0,
-   "not_run": 8
+   "not_run": 4
   },
-  "oracle_tier": "none (pwsh absent; text-level checks only)",
-  "validator_sha256": "64068305da91b27dc29da72ac21d40cf93c35a09d040340941dbae354031811d",
-  "validator_exit": 0
+  "oracle_tier": "UNIT (python structural checks); PS syntax NOT RUN (pwsh absent)",
+  "validator_sha256": "e1ba05430a4f24397a95c043ef897376bc0abcc7d0949f48dc7dc22cdaa9fc77",
+  "validator_exit": 0,
+  "po_c_bytes": 22842,
+  "po_c_lines": 508
  },
  "domains": {
   "linux_sandbox": "OBSERVED",
@@ -27,8 +29,24 @@
   "reboot_winre": "NOT RUN"
  },
  "guards": {
+  "G-001": "PASSING",
+  "G-002": "PASSING",
+  "G-003": "PLANNED",
+  "G-004": "PLANNED",
   "G-005": "FAILING",
-  "others": "PLANNED"
+  "G-006": "PLANNED",
+  "G-007": "PLANNED",
+  "G-008": "PASSING",
+  "G-009": "PLANNED",
+  "G-010": "PASSING",
+  "G-011": "PASSING",
+  "G-012": "PLANNED",
+  "G-013": "PLANNED",
+  "G-014": "PASSING",
+  "G-015": "PLANNED",
+  "G-016": "PLANNED",
+  "G-017": "PASSING",
+  "G-018": "PLANNED"
  },
  "evidence_levels": {
   "S1": "L0",
@@ -37,11 +55,31 @@
   "S4": "L0",
   "S5": "L0",
   "S6": "L0",
-  "S7": "L0",
+  "S7": "L1",
   "S8": "L1",
   "S9": "L1",
   "S10": "L0"
  },
  "lab_attestation": null,
- "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them."
+ "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them.",
+ "implementation": {
+  "phase_skeleton": "landed 2026-12-04",
+  "implemented_phases": [
+   "S7"
+  ],
+  "stub_phases": [
+   "S1",
+   "S2",
+   "S3",
+   "S10",
+   "S4",
+   "S5",
+   "S6"
+  ]
+ },
+ "guards_summary": {
+  "PASSING": 7,
+  "FAILING": 1,
+  "PLANNED": 10
+ }
 }

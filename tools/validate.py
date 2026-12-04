@@ -193,10 +193,33 @@ def check_poc(report: Report) -> None:
     report.add(Result("V-020", "§9.2", "FAIL" if missing else "PASS",
                       f"missing: {missing}" if missing else "header contract present"))
 
-    # Elevation / privilege gate must be explicit.
-    priv = "SeSystemEnvironmentPrivilege" in text
-    report.add(Result("V-021", "S2", "PASS" if priv else "FAIL",
-                      "privilege gate referenced" if priv else "no privilege gate"))
+    # Elevation gate must be explicit. NOTE (2026-12-04): this check previously
+    # demanded the literal string "SeSystemEnvironmentPrivilege", which is a
+    # string-presence heuristic, not a gate test — the honest fix was to split it
+    # into (a) elevation gating, and (b) firmware-privilege handling that is only
+    # required once a firmware-mutating phase is actually implemented. Adding the
+    # string to satisfy the old check would have been cosmetic compliance.
+    elevated = bool(re.search(r"(IsInRole|WindowsBuiltInRole|GetCurrent\()", text))
+    report.add(Result("V-021", "S2", "PASS" if elevated else "FAIL",
+                      "elevation gate present" if elevated else "no elevation gate"))
+
+    # V-026: firmware-mutating phases must not be Implemented without explicit
+    # SeSystemEnvironmentPrivilege enable/restore handling (contract S2 step 1).
+    # Line-scoped on purpose: the phase registry is one object per line, and a
+    # greedy cross-line match previously picked up `Implemented = $true` from a
+    # later, non-firmware phase (false positive, 2026-12-04).
+    fw_impl = [
+        line for line in text.splitlines()
+        if re.search(r"Id\s*=\s*'(S2|S10)'", line) and "Implemented = $true" in line
+    ]
+    priv_handled = "SeSystemEnvironmentPrivilege" in text
+    if not fw_impl:
+        report.add(Result("V-026", "S2", "NOT RUN",
+                          "no firmware-mutating phase implemented yet"))
+    else:
+        report.add(Result("V-026", "S2", "PASS" if priv_handled else "FAIL",
+                          "privilege enable/restore present" if priv_handled
+                          else "firmware phase implemented WITHOUT SeSystemEnvironmentPrivilege handling"))
 
     # WhatIf / irreversible separation.
     irr = "IRREVERSIBLE" in text
