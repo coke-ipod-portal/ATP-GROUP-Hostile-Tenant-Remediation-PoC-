@@ -55,6 +55,93 @@ def function_body(src: str, name: str) -> str:
     return src[i:] if end == -1 else src[i:i + len(marker) + end]
 
 
+class EnumerationSurfacingTest(unittest.TestCase):
+    """S2-05b: the enumeration must REACH the operator and the journal.
+
+    Turn 39 computed EnumerationStatus and UnknownNamespaceVariables and then
+    wired them to nothing - the S2 branch never mentioned either field. That is
+    PB-0090 exactly (a capability is not delivered until it reaches an output),
+    and it repeats a defect already fixed once for the forensic read in turn 35.
+
+    The subtler half is coverage honesty. Three enumeration outcomes must render
+    as three DIFFERENT things, and in particular an unavailable enumeration must
+    never share a rendering with a complete one: "we could not look" and "we
+    looked and found nothing" are the same string only when the report is lying.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        j = self.src.index("'S2' {")
+        self.seg = self.src[j:self.src.index("'S5' {", j)]
+        self.segcode = strip_comments(self.seg)
+
+    def test_enumeration_status_reaches_the_operator(self):
+        self.assertIn("$dl.EnumerationStatus", self.segcode)
+        # Rendered, not merely referenced: bound to an output statement.
+        self.assertRegex(self.segcode, r"Write-Output.*EnumerationStatus")
+
+    def test_unknown_namespace_variables_are_rendered_as_a_high_finding(self):
+        self.assertIn("UnknownNamespaceVariables", self.segcode)
+        i = self.segcode.index("UnknownNamespaceVariables")
+        window = self.segcode[i:i + 700]
+        self.assertIn("HIGH", window)
+        # NAME only. The value was never read, and the render must not imply it was.
+        self.assertNotRegex(window, r"\$_\.(Value|Data|Attributes)")
+        # And the names must actually be PRINTED. A placeholder satisfies every
+        # assertion above while withholding the §8 finding itself.
+        self.assertRegex(window, r"@\(\$dl\.UnknownNamespaceVariables\) -join '")
+
+    def test_unavailable_does_NOT_render_like_a_complete_enumeration(self):
+        # The load-bearing negative: the "clean" sentence must be reachable only
+        # from an AVAILABLE enumeration.
+        self.assertIn("COVERAGE GAP", self.segcode)
+        cg = self.segcode.index("COVERAGE GAP")
+        # Walk back to the enclosing condition and assert it is a NEGATIVE test on
+        # AVAILABLE, not the positive one.
+        cond = self.segcode.rindex("elseif", 0, cg)
+        self.assertIn("EnumerationStatus -ne 'AVAILABLE'", self.segcode[cond:cg])
+        # And the positive claim must sit in its own branch, after that gate.
+        clean = self.segcode.index("enumeration complete")
+        self.assertGreater(clean, cg, "the complete-enumeration claim must follow the gap branch")
+        self.assertNotIn("clean", self.segcode[cg:clean].replace("COVERAGE GAP", ""),
+                         "the gap branch must not also call the result clean")
+        # ORDER IS NOT GATING. A mutant that turned the trailing `else {` into
+        # `if ($true) {` left every assertion above satisfied while making the
+        # "enumeration complete" claim unconditional - the exact lie this class
+        # exists to prevent. The claim must sit inside the final `else` of the
+        # if/elseif chain that tests EnumerationStatus.
+        chain_start = self.segcode.rindex("if (@($dl.UnknownNamespaceVariables).Count -gt 0)", 0, cg)
+        tail = self.segcode[chain_start:clean]
+        self.assertIn("elseif ($dl.EnumerationStatus -ne 'AVAILABLE')", tail)
+        last_else = tail.rindex("else {")
+        # Everything between that `else {` and the claim must be brace-free
+        # nesting-wise: the claim is the else body, not a sibling statement.
+        self.assertNotIn("}", tail[last_else:].split("enumeration complete")[0],
+                         "the complete-enumeration claim must be the else BODY")
+
+    def test_three_outcomes_have_three_distinct_renderings(self):
+        # AVAILABLE-with-findings, AVAILABLE-clean, and NOT-AVAILABLE are three
+        # states; collapsing any two is the silence this test exists for.
+        self.assertIn("VAR()", self.segcode.replace("$dl.UnknownNamespaceVariables", "VAR()"))  # sanity: field present
+        self.assertIn("COVERAGE GAP", self.segcode)
+        self.assertIn("enumeration complete", self.segcode)
+        self.assertIn("HIGH", self.segcode)
+
+    def test_coverage_travels_into_the_journal(self):
+        self.assertIn("enumeration_status", self.segcode)
+        self.assertIn("unknown_namespace_variables", self.segcode)
+        # Field present is not field populated. Two mutants kept both keys and
+        # still destroyed the evidence: one wrote a literal, one wrote ''. Assert
+        # the expressions themselves.
+        self.assertRegex(
+            self.segcode,
+            r"unknown_namespace_variables\s*=\s*\(@\(\$dl\.UnknownNamespaceVariables\) -join ','\)")
+        # Bound to the live values, not to a literal that would look audited.
+        self.assertRegex(self.segcode, r"enumeration_status\s*=\s*\$dl\.EnumerationStatus")
+        self.assertRegex(self.segcode, r"enumeration_records\s*=\s*\$dl\.EnumeratedRecordCount")
+        self.assertNotRegex(self.segcode, r"enumeration_status\s*=\s*'")
+
+
 class BodyExtractionHygieneTest(unittest.TestCase):
     """The guard for PB-0097: no test may slice a function body to a NAMED function.
 

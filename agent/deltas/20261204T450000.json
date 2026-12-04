@@ -1,0 +1,40 @@
+{
+ "turn": "2026-12-04T450000",
+ "ops": [
+  {
+   "op": "BUMP",
+   "pid": "PB-0090",
+   "field": "harmful"
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0099",
+    "sig": "dad5d90de32460b2c8a69d1da59f96f7c6abfd39",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0038"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "trigger": "A test asserts that a mutually exclusive claim appears AFTER the branch that contradicts it.",
+    "wrong_assumption": "`assertGreater(src.index('complete'), src.index('COVERAGE GAP'))` proves the 'clean' sentence only renders when coverage is complete, because it comes later in the source.",
+    "root_cause": "Position in a file is not control flow. A mutant that changed the trailing `else {` to `if ($true) {` left the clean claim rendering UNCONDITIONALLY while every ordering assertion still passed - so a partial enumeration would print 'enumeration complete: no unlisted variable exists' beside its own coverage gap. The claim has to be inside the final else BODY of the chain, which is a structural fact about braces, not about line numbers.",
+    "correction": "When a test proves mutual exclusion by ordering, walk back to the enclosing condition and assert the body is nested in it (brace depth from the `else {` to the claim, with no intervening close). Assert the disallowed rendering is unreachable, not merely later. Turn 40 got this wrong first: 5/8 mutants died, and this was one of the three survivors.",
+    "oracle": "bash: python3 /tmp/mut40.py -> 5/8 before, 8/8 after; S-05 (else -> if($true)) is the mutant this entry exists for",
+    "guard": "tests/test_device_link.py::EnumerationSurfacingTest::test_unavailable_does_NOT_render_like_a_complete_enumeration"
+   }
+  }
+ ]
+}

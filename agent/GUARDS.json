@@ -510,6 +510,13 @@
    "pid": "PB-0097",
    "status": "PASSING",
    "where": "tests/test_device_link.py::BodyExtractionHygieneTest - every function-body extraction uses function_body(), which ends at the next function of ANY name; the test file is itself scanned for hand-written named boundaries"
+  },
+  {
+   "id": "G-073",
+   "clause": "§8 S2 step 2/3, §8 S8",
+   "pid": "PB-0099",
+   "status": "PASSING",
+   "where": "tests/test_device_link.py::EnumerationSurfacingTest (5 tests) - the enumeration's three outcomes render three different ways, the 'clean' claim is nested in the final else (not merely later), and names+status travel into the journal bound to live values; mutation 8/8 (/tmp/mut40.py)"
   }
  ],
  "version": 1

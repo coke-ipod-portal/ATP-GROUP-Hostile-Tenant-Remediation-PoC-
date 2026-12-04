@@ -13,16 +13,17 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (53 checks, 388 tests) · S5 reviewed + runbook written, unrun ·
+  (L1) · S8 strong (53 checks, 393 tests) · S5 reviewed + runbook written, unrun ·
   S3/S4/S6 not started · **S10 now IMPLEMENTED (read-only trust-chain audit, 5 coverage
   rows total) · S2: 4 rows, 3 carrying a detector (S2-01, S2-02 read+rendered-not-validated,
   S2-04 DFCI presence), 1 NONE by
   deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: S2-05 namespace-enumeration attempt (§8 step 2/3; 10/10
-  mutation, G-071/G-072) · §6.10 calibration of PB-0089 (6 mutant families,
-  3/6 -> 6/6; G-070/V-113) · S10 Secure Boot trust-chain audit (12/12; G-016) ·
+- last 3 completed: S2-05b enumeration surfaced to report + journal (8/8
+  mutation, G-073; PB-0090 second occurrence) · S2-05 namespace-enumeration
+  attempt (10/10; G-071/G-072) · §6.10 calibration of PB-0089 (6 families,
+  3/6 -> 6/6; G-070/V-113) ·
   S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
   S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
   S1-17 rogue-device artifacts, 15/15
@@ -34,6 +35,19 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a8. **Turn 40 finished what turn 39 started, and found that it had shipped half a
+   feature.** The enumeration computed EnumerationStatus and
+   UnknownNamespaceVariables and wired them to nothing: the S2 branch never
+   mentioned either name. That is PB-0090 - a capability is not delivered until it
+   reaches an output - recurring two turns after the same defect was fixed for the
+   forensic read. The branch now renders all three outcomes as three DIFFERENT
+   things, prints unlisted namespace variables as a HIGH finding (names only) and
+   prints an explicit COVERAGE GAP rather than letting a six-name probe read as a
+   complete search. **Mutation 5/8 first pass; the survivor I predicted was real** -
+   moving the trailing `else` to `if ($true) {` made "enumeration complete" render
+   unconditionally while every ordering assertion passed. Position is not control
+   flow: the claim must be nested in the else BODY. Two more survivors were journal
+   keys present but not populated. 8/8 after repair.
 0a7. **Turn 39 built the namespace-enumeration attempt the contract mandates and
    the code did not have.** §8 S2 step 2 requires it: six known names can never
    prove a variable absent, so without enumeration the detector's honest-looking
@@ -188,6 +202,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 38 (2026-12-04T00s230, CALIBRATION): **drift 1** — advisory_debt 1 (down from 2;
   V-113 added and the open P1/P2 split narrowed to 1/3)
 - turn 39 (2026-12-04T00s240, ADOPT): **drift 1** — advisory_debt 1
+- turn 40 (2026-12-04T00s250, ADOPT): **drift 1** — advisory_debt 1
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **37 claims, 36 VALID, 1 EXPIRED**. R-0001–R-0012 cover

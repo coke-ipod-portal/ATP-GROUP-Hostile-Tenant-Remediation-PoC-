@@ -140,6 +140,33 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   claims invites a report to state UNVERIFIED evidence as fact.
 
 ### Added
+- **S2-05b: the enumeration now reaches the operator (PB-0090, second
+  occurrence).** Turn 39 computed `EnumerationStatus` and
+  `UnknownNamespaceVariables` and wired them to nothing — the S2 report branch
+  never mentioned either name, so a HIGH finding existed as an unread object
+  field. That is exactly PB-0090, recurring two turns after the same defect was
+  fixed for the forensic read. The branch now renders:
+  - the enumeration status and its reason on their own line, so coverage is
+    never a footnote to a verdict;
+  - unlisted namespace variables as a **HIGH** finding — names only, since the
+    values were never read;
+  - an explicit **COVERAGE GAP** when enumeration is unavailable, naming the
+    EFI-shell review as the only complete alternative;
+  - a "complete" claim **only** inside the final `else`, nested in it.
+
+  The journal carries `enumeration_status`, `enumeration_records` and
+  `unknown_namespace_variables`, bound to the live values.
+
+  Mutation found **5/8** first pass, and the survivor predicted in advance was
+  real: changing the trailing `else {` to `if ($true) {` made "enumeration
+  complete" render **unconditionally** while every ordering assertion still
+  passed, so a partial enumeration would print a clean claim next to its own
+  coverage gap. Position in a file is not control flow — the claim must be the
+  `else` **body**. Two further survivors were journal keys that were present but
+  not populated (`''` and a literal `'AVAILABLE'` both satisfied an `assertIn`
+  on the key). Now **8/8**.
+
+### Added
 - **S2: the full-namespace enumeration attempt the contract requires (§8 S2
   step 2/3).** The documented firmware API takes a name *and* a GUID, so no
   documented call can answer "what exists in this namespace" — which meant the

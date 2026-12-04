@@ -4065,6 +4065,30 @@ function Invoke-Phase {
                 Write-Output ("  UNREADABLE   : {0}" -f ((@($dl.ProbeErrors)) -join '; '))
             }
             Write-Output ("  verdict      : {0}" -f $dl.AssociationVerdict)
+            # S2-05b: enumeration COVERAGE is its own line, not a footnote. A
+            # six-name probe that never enumerated can only fail to FIND a
+            # variable; printing that beside a successful enumeration would let
+            # the two read as the same assurance when they are not.
+            Write-Output ("  enumeration  : {0} :: {1}" -f $dl.EnumerationStatus, $dl.EnumerationReason)
+            if (@($dl.UnknownNamespaceVariables).Count -gt 0) {
+                # §8 S2 step 3: a variable in this namespace that NO published
+                # list names is a HIGH finding. Names only - never values.
+                Write-Output ("  ^ HIGH: {0} variable(s) in this namespace are named by NO published list:" -f @($dl.UnknownNamespaceVariables).Count)
+                Write-Output ("  ^        {0}" -f (@($dl.UnknownNamespaceVariables) -join ', '))
+                Write-Output '  ^        The published name lists are provably incomplete on this device.'
+            }
+            elseif ($dl.EnumerationStatus -ne 'AVAILABLE') {
+                # The honest alternative to a clean claim. This branch exists
+                # because "we could not enumerate" and "we enumerated and found
+                # nothing" must never render the same way (PB-0079).
+                Write-Output '  ^ COVERAGE GAP: enumeration unavailable or failed, so the six known'
+                Write-Output '  ^ names are the ENTIRE search. A variable outside them cannot be'
+                Write-Output '  ^ ruled out here. An offline EFI-shell review is the only complete'
+                Write-Output '  ^ check, and it requires a reboot and physical access.'
+            }
+            else {
+                Write-Output '  ^ enumeration complete: no unlisted variable exists in this namespace.'
+            }
             Write-Output ("  {0}" -f $dl.Note)
 
             # S2-02B: the forensic read must REACH the operator and the journal,
@@ -4139,6 +4163,14 @@ function Invoke-Phase {
                 # point that literal became a false statement. Report what the
                 # reader actually did - including NOTHING, when nothing was read.
                 sig_status = $(if ($null -ne $at) { $at.SigStatus } else { 'NOT-PARSED' }); error_code = $null
+                # Enumeration coverage travels with the finding. Without it a later
+                # reader cannot tell a six-name miss from a complete namespace.
+                enumeration_status = $dl.EnumerationStatus
+                enumeration_records = $dl.EnumeratedRecordCount
+                # Names only: an unlisted variable's NAME is the §8 finding; its
+                # CONTENT is never read, so there is nothing to redact and nothing
+                # to disclose.
+                unknown_namespace_variables = (@($dl.UnknownNamespaceVariables) -join ',')
                 note = $(if ($null -ne $at) { 'token:' + $at.Format + '; claims:' + (@($at.ClaimsDocumented) -join '|') } else { $dl.AssociationVerdict })
             } | Out-Null
 
