@@ -1695,7 +1695,29 @@ def check_no_network_identity_probe(report):
                           "(R-0009: the command itself requires network access to Entra)"))
 
 
-def verify_records(report: Report) -> None:
+def _poc_phase_registry(text: str) -> tuple[list[str], list[str]]:
+    """Extract (implemented, stub) phase IDs from the PoC's ordered phase registry."""
+    impl: list[str] = []
+    stub: list[str] = []
+    pat = re.compile(
+        r"\[pscustomobject\]@\{[^}\n]*\bId\s*=\s*'([A-Za-z0-9]+)'[^}\n]*\bImplemented\s*=\s*\$(true|false)\b",
+        re.IGNORECASE,
+    )
+    for line in text.splitlines():
+        if line.lstrip().startswith("#"):
+            continue
+        m = pat.search(line)
+        if not m:
+            continue
+        pid, flag = m.group(1), m.group(2).lower()
+        if flag == "true":
+            impl.append(pid)
+        else:
+            stub.append(pid)
+    return impl, stub
+
+
+def verify_records(report: Report, root: Path | None = None) -> None:
     """V-109: validation/records.json must describe THIS repository, not a past one.
 
     V-074 only proves the file is valid JSON. It is the artifact §4.6 and §13.0
@@ -1706,9 +1728,16 @@ def verify_records(report: Report) -> None:
     stale record is worse than no record: it is a measurement that looks
     audited.
 
+    Turn 54 hardening (PB-0122): when test_suite moved from "N tests" to
+    {"count": N, "result": "OK"}, the string regex silently returned None and
+    stopped checking the test count; meanwhile po_c_bytes, tool/runbook hashes,
+    and implementation.{implemented,stub}_phases drifted unchecked for 50+
+    turns. Every recorded digest, size, count, and phase list is now verified.
+
     Called AFTER the check loop because check_count includes this check.
     """
-    rec = ROOT / "validation" / "records.json"
+    base = root if root is not None else ROOT
+    rec = base / "validation" / "records.json"
     if not rec.exists():
         return
     try:
@@ -1720,19 +1749,42 @@ def verify_records(report: Report) -> None:
     rt = data.get("runtime") or {}
 
     def digest(path: Path) -> str:
-        import hashlib
         return hashlib.sha256(path.read_bytes()).hexdigest()
 
     for key, rel in (("po_c_sha256", "Invoke-AdversarialTenantIR.ps1"),
                      ("research_sha256", "agent/RESEARCH.jsonl"),
                      ("block_rules_sha256", "data/block-rules.json"),
-                     ("s1_coverage_sha256", "docs/s1-coverage.json")):
+                     ("s1_coverage_sha256", "docs/s1-coverage.json"),
+                     ("runbook_sha256", "docs/RUNBOOK-LAB.md"),
+                     ("validator_sha256", "tools/validate.py"),
+                     ("merger_sha256", "tools/playbook.py"),
+                     ("journal_tool_sha256", "tools/journal.py"),
+                     ("state_tool_sha256", "tools/state.py")):
         claimed = rt.get(key)
-        f = ROOT / rel
+        f = base / rel
         if claimed and f.exists():
             actual = digest(f)
             if actual != claimed:
                 bad.append(f"{key} {str(claimed)[:12]} != {actual[:12]}")
+
+    poc_file = base / "Invoke-AdversarialTenantIR.ps1"
+    if poc_file.exists():
+        poc_raw = poc_file.read_bytes()
+        poc_text = poc_raw.decode("utf-8", errors="replace")
+        if rt.get("po_c_bytes") is not None and int(rt["po_c_bytes"]) != len(poc_raw):
+            bad.append(f"po_c_bytes {rt['po_c_bytes']} != {len(poc_raw)}")
+        poc_lines = len(poc_text.splitlines())
+        if rt.get("po_c_lines") is not None and int(rt["po_c_lines"]) != poc_lines:
+            bad.append(f"po_c_lines {rt['po_c_lines']} != {poc_lines}")
+
+        impl_block = data.get("implementation") or {}
+        if "implemented_phases" in impl_block or "stub_phases" in impl_block:
+            real_impl, real_stub = _poc_phase_registry(poc_text)
+            if real_impl or real_stub:
+                if "implemented_phases" in impl_block and set(impl_block["implemented_phases"]) != set(real_impl):
+                    bad.append(f"implemented_phases {impl_block['implemented_phases']} != live PoC {real_impl}")
+                if "stub_phases" in impl_block and set(impl_block["stub_phases"]) != set(real_stub):
+                    bad.append(f"stub_phases {impl_block['stub_phases']} != live PoC {real_stub}")
 
     # the counts, against this run
     c = report.counts
@@ -1755,31 +1807,43 @@ def verify_records(report: Report) -> None:
         if key in split and int(split[key]) != actual:
             bad.append(f"check_split.{key} {split[key]} != {actual}")
 
-    # tests defined vs claimed
-    claimed_tests = str(rt.get("test_suite", ""))
-    m = re.search(r"(\d+)\s+tests", claimed_tests)
-    if m:
+    # tests defined vs claimed (accepts dict {"count": N} or legacy "N tests"; rejects unparseable)
+    ts = rt.get("test_suite")
+    claimed_tests: int | None = None
+    if isinstance(ts, dict) and isinstance(ts.get("count"), int):
+        claimed_tests = ts["count"]
+    elif isinstance(ts, str):
+        m = re.search(r"(\d+)\s+tests", ts)
+        if m:
+            claimed_tests = int(m.group(1))
+    if ts is not None and claimed_tests is None:
+        bad.append(f"test_suite has unparseable count shape: {ts!r}")
+    elif claimed_tests is not None:
         actual_tests = 0
-        for f in sorted((ROOT / "tests").glob("*.py")):
+        for f in sorted((base / "tests").glob("*.py")):
             actual_tests += len(re.findall(r"^\s+def test_", f.read_text(encoding="utf-8"), re.MULTILINE))
-        if actual_tests and int(m.group(1)) != actual_tests:
-            bad.append(f"test_suite claims {m.group(1)}, tests/ defines {actual_tests}")
+        if actual_tests and claimed_tests != actual_tests:
+            bad.append(f"test_suite claims {claimed_tests}, tests/ defines {actual_tests}")
 
-    # guards summary vs the registry
-    gp = ROOT / "agent" / "GUARDS.json"
+    # guards summary vs the registry (check both top-level and runtime maps)
+    gp = base / "agent" / "GUARDS.json"
     if gp.exists():
         guards = json.loads(gp.read_text(encoding="utf-8")).get("guards", [])
         real = {}
         for g in guards:
             real[str(g.get("status"))] = real.get(str(g.get("status")), 0) + 1
-        claimed = data.get("guards_summary") or {}
-        for status, n in claimed.items():
-            if int(n) != real.get(str(status).upper(), 0):
-                bad.append(f"guards_summary {status} {n} != {real.get(str(status).upper(), 0)}")
+        for label, claimed in (("guards_summary", data.get("guards_summary") or {}),
+                               ("runtime.guards_summary", rt.get("guards_summary") or {})):
+            for status, n in claimed.items():
+                if int(n) != real.get(str(status).upper(), 0):
+                    bad.append(f"{label} {status} {n} != {real.get(str(status).upper(), 0)}")
+        gmap = data.get("guards")
+        if isinstance(gmap, dict) and len(gmap) != len(guards):
+            bad.append(f"guards map has {len(gmap)} entries, GUARDS.json has {len(guards)}")
 
     report.add(Result("V-109", "§4.6, §11",
                       "FAIL" if bad else "PASS",
-                      "; ".join(bad[:3]) if bad else "recorded digests and counts match this repository"))
+                      "; ".join(bad[:3]) if bad else "recorded digests, phases, and counts match this repository"))
 
 
 def check_playbook_status(report: Report) -> None:
@@ -1872,7 +1936,7 @@ def check_no_post_run_revert(report) -> None:
     pairs = [("po_c_sha256", "Invoke-AdversarialTenantIR.ps1"),
              ("research_sha256", "agent/RESEARCH.jsonl"),
              ("s1_coverage_sha256", "docs/s1-coverage.json"),
-             ("runbook_sha256", "HANDOFF.md")]
+             ("runbook_sha256", "docs/RUNBOOK-LAB.md")]
     bad = []
     checked = 0
     for key, rel in pairs:

@@ -10,6 +10,45 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 54 — S9 doc sync, V-109 parity hardening, Lap 3 → Lap 4 rollover)
+- **V-109 (`tools/validate.py::verify_records`) hardened against silent skips and
+  stale metadata (PB-0122, G-096).** Previously, `V-109` matched `test_suite`
+  with a string regex (`(\d+)\s+tests`), which silently returned `None` once
+  `test_suite` became `{"count": N, "result": "OK"}`; meanwhile `po_c_bytes`,
+  `state_tool_sha256`, `runbook_sha256`, and `implementation.{implemented,stub}_phases`
+  went unchecked across 50+ turns while `validation/records.json` still claimed
+  only `S7` was implemented. `V-109` now checks all recorded file digests,
+  `po_c_bytes`/`po_c_lines`, structured `test_suite.count`, `guards` map parity,
+  and live PoC `$script:Phases` `Implemented = $true/$false` parity. `V-111` now
+  pairs `runbook_sha256` with `docs/RUNBOOK-LAB.md` instead of `HANDOFF.md`.
+- **`tests/test_state.py::RecordsParityTest` (5 tests)** pins `V-109` against
+  disposable temporary copies for dict `test_suite.count` mismatch, stale
+  `implemented_phases`, stale `po_c_bytes`/tool digest, clean baseline, and
+  `_poc_phase_registry` `$true`/`$false`/comment parsing (suite 612 → 617).
+- **Documentation synchronized & Lap 3 rolled to Lap 4 (§8 S9):**
+  - `README.md` updated with surface-status documentation map (linking
+    `docs/S1-COVERAGE.md`, `docs/S2-COVERAGE.md`, `docs/S3-COVERAGE.md`,
+    `docs/RUNBOOK-LAB.md`, `docs/COMPANION-ACTIONS.md`), explicit DFCI lock-out
+    hazard, S3-03..S3-09 & S10 audit summaries, and §11.6 VM-vs-physical
+    validation split (legal & author notices preserved verbatim).
+  - `MAINTENANCE.md` compacted (250 → ~155 lines) with Lap 3 wrap archived to
+    `archive/MAINTENANCE-lap-3.md` and turns 48, 50–52 DRIFT rolled to
+    `archive/MAINTENANCE-lap-3-turn51-53-drift-roll.md`; `IMPLEMENTED-VS-CLAIMED`
+    and `LAB-READINESS` corrected to match live PoC phases (`S1, S2, S3, S10,
+    S5, S7` implemented; `S4, S6` stubbed; all Windows execution still L0);
+    Lap 4 backlog seeded (`L4-01`..`L4-05`, cursor `S10 / Lap 4`).
+  - `HANDOFF.md` updated for the live post-merge session branch
+    `arena/bc40e0f6-atp-group-hostile-tenant-remed` (`head: 3ce718d`), clearing
+    the post-merge `V-108` failure (PB-0123, G-097).
+  - `validation/records.json` re-derived mechanically from live hashes, sizes,
+    counts, phase registry, and guard inventory.
+- Playbook entries PB-0122, PB-0123; guards G-096, G-097.
+
+### Deliberately not added (turn 54)
+- No S10, S4, or S6 PoC feature code (per `HANDOFF.md` single-task discipline:
+  S9 doc sync and lap rollover only; `Invoke-AdversarialTenantIR.ps1` raw-byte
+  SHA-256 unchanged).
+
 ### Added (turn 53 — §8 S3 EXIT audited clause by clause, and MET)
 - **`tools/s3_exit.py`** — the EXIT sentence is a conjunction, so it is decided
   as one. Five sub-clauses, each a machine check over the repo: CVE coverage

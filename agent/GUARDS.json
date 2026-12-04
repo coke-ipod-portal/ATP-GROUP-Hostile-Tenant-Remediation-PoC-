@@ -740,6 +740,20 @@
       "status": "PASSING",
       "clause": "§8 S3 EXIT",
       "where": "tools/validate.py::check_s3_exit_clause (V-115) - recomputes the EXIT verdict from the code and fails if docs/s3-coverage.json disagrees in either direction"
+    },
+    {
+      "id": "G-096",
+      "pid": "PB-0122",
+      "status": "PASSING",
+      "clause": "§4.6, §11, S9",
+      "where": "tests/test_state.py::RecordsParityTest (5 tests) + tools/validate.py::verify_records (V-109) - verifies dict/string test_suite count, po_c_bytes/lines, all recorded tool/runbook SHA-256s, guards map, and implementation.{implemented,stub}_phases against live PoC"
+    },
+    {
+      "id": "G-097",
+      "pid": "PB-0123",
+      "status": "PASSING",
+      "clause": "§5.4, S9",
+      "where": "tools/validate.py::check_handoff_is_current (V-108) - rejects non-ancestor or stale HANDOFF.md head SHA after PR merge"
     }
   ],
   "version": 1

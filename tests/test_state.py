@@ -274,3 +274,109 @@ class StabilizationMandateTest(unittest.TestCase):
         # a hand-written turnlog row could carry a string; it must not raise
         s = self._snap({"total": "4"}, {})
         self.assertFalse(s["stabilization_mandated"])
+
+
+class RecordsParityTest(unittest.TestCase):
+    """V-109 parity guards on validation/records.json (PB-0122, G-096).
+
+    Exercises verify_records() against a disposable temporary workspace copy so
+    the live repository is never mutated (PB-0011, V-096).
+    """
+
+    def _run_v109(self, mutate_fn):
+        import hashlib
+        import shutil
+        import tempfile
+        import validate as val  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            for rel in (
+                "Invoke-AdversarialTenantIR.ps1",
+                "agent/RESEARCH.jsonl",
+                "agent/GUARDS.json",
+                "data/block-rules.json",
+                "docs/s1-coverage.json",
+                "docs/RUNBOOK-LAB.md",
+                "tools/validate.py",
+                "tools/playbook.py",
+                "tools/journal.py",
+                "tools/state.py",
+            ):
+                dst = tmp / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / rel, dst)
+            shutil.copytree(ROOT / "tests", tmp / "tests")
+
+            poc_raw = (tmp / "Invoke-AdversarialTenantIR.ps1").read_bytes()
+            impl, stub = val._poc_phase_registry(poc_raw.decode("utf-8"))
+            guards = json.loads((tmp / "agent/GUARDS.json").read_text(encoding="utf-8"))["guards"]
+            real_tests = sum(
+                len(__import__("re").findall(r"^\s+def test_", f.read_text(encoding="utf-8"), __import__("re").MULTILINE))
+                for f in sorted((tmp / "tests").glob("*.py"))
+            )
+            data = {
+                "guards": {g["id"]: g["status"] for g in guards},
+                "guards_summary": {"PASSING": sum(1 for g in guards if g["status"] == "PASSING")},
+                "implementation": {"implemented_phases": impl, "stub_phases": stub},
+                "runtime": {
+                    "po_c_sha256": hashlib.sha256(poc_raw).hexdigest(),
+                    "po_c_bytes": len(poc_raw),
+                    "po_c_lines": len(poc_raw.decode("utf-8").splitlines()),
+                    "research_sha256": hashlib.sha256((tmp / "agent/RESEARCH.jsonl").read_bytes()).hexdigest(),
+                    "block_rules_sha256": hashlib.sha256((tmp / "data/block-rules.json").read_bytes()).hexdigest(),
+                    "s1_coverage_sha256": hashlib.sha256((tmp / "docs/s1-coverage.json").read_bytes()).hexdigest(),
+                    "runbook_sha256": hashlib.sha256((tmp / "docs/RUNBOOK-LAB.md").read_bytes()).hexdigest(),
+                    "validator_sha256": hashlib.sha256((tmp / "tools/validate.py").read_bytes()).hexdigest(),
+                    "merger_sha256": hashlib.sha256((tmp / "tools/playbook.py").read_bytes()).hexdigest(),
+                    "journal_tool_sha256": hashlib.sha256((tmp / "tools/journal.py").read_bytes()).hexdigest(),
+                    "state_tool_sha256": hashlib.sha256((tmp / "tools/state.py").read_bytes()).hexdigest(),
+                    "check_count": 1,
+                    "check_split": {"pass": 1, "fail": 0, "not_run": 0},
+                    "test_suite": {"count": real_tests, "result": "OK"},
+                    "guards_summary": {"PASSING": sum(1 for g in guards if g["status"] == "PASSING")},
+                },
+            }
+            mutate_fn(data)
+            rec_path = tmp / "validation" / "records.json"
+            rec_path.parent.mkdir(parents=True, exist_ok=True)
+            rec_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+            rep = val.Report()
+            val.verify_records(rep, root=tmp)
+            self.assertEqual(len(rep.results), 1)
+            return rep.results[0]
+
+    def test_poc_phase_registry_parser_distinguishes_true_and_false(self):
+        import validate as val  # noqa: E402
+        sample = "\n".join([
+            "# [pscustomobject]@{ Id = 'FAKE'; Implemented = $true }",
+            "    [pscustomobject]@{ Id = 'S1'; Name = 'x'; Implemented = $true }",
+            "    [pscustomobject]@{ Id = 'S4'; Name = 'y'; Implemented = $false }",
+        ])
+        impl, stub = val._poc_phase_registry(sample)
+        self.assertEqual(impl, ["S1"])
+        self.assertEqual(stub, ["S4"])
+
+    def test_clean_baseline_passes_v109(self):
+        res = self._run_v109(lambda d: None)
+        self.assertEqual(res.status, "PASS", res.detail)
+
+    def test_dict_test_suite_count_mismatch_fails(self):
+        res = self._run_v109(lambda d: d["runtime"].update({"test_suite": {"count": 1, "result": "OK"}}))
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("test_suite claims 1", res.detail)
+
+    def test_stale_implemented_phases_fails(self):
+        res = self._run_v109(lambda d: d["implementation"].update({"implemented_phases": ["S7"]}))
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("implemented_phases", res.detail)
+
+    def test_stale_poc_bytes_and_tool_digest_fail(self):
+        def mutate(d):
+            d["runtime"]["po_c_bytes"] -= 1
+            d["runtime"]["state_tool_sha256"] = "0" * 64
+        res = self._run_v109(mutate)
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("state_tool_sha256", res.detail)
+        self.assertIn("po_c_bytes", res.detail)
