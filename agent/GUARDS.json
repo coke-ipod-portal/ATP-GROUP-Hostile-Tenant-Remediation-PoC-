@@ -545,6 +545,32 @@
    "pid": "PB-0104",
    "status": "PASSING",
    "where": "tests/test_device_link.py::PxeExposureTest (11 tests) - CVE-2026-97631 exposure assessed from firmware boot-order POSITION (network entry before disk entry) while PatchState stays UNKNOWN by construction; unreadable boot order is UNKNOWN, missing displayorder is a coverage gap, hint miss is a non-detection, no invented BootOrder property on Win32_BIOS, no bcdedit write; mutation 11/11 on first pass (/tmp/mut44.py)"
+  },
+  {
+   "id": "G-078",
+   "status": "PASSING",
+   "surface": "S3",
+   "title": "Hydroph0bia detects the attribute, not the presence",
+   "path": "tests/test_device_link.py",
+   "test": "SecureFlashShadowTest",
+   "covers": [
+    "R-0045",
+    "R-0046",
+    "PB-0105"
+   ],
+   "checks": [
+    "attribute-aware Ex call is the ONLY variable read; the attribute-blind W call is never bound",
+    "the non-volatile bit is 0x00000001 and 0x1 SET maps to NON-VOLATILE-SHADOW (direction asserted, not just labels)",
+    "no verdict keys on presence alone",
+    "absence yields NOT-OBSERVED and PatchState is UNKNOWN in every assignment",
+    "non-Insyde yields NOT-APPLICABLE; unreadable vendor yields UNKNOWN, never 'not affected'",
+    "a Win32 error is never folded into absence",
+    "no Set/Delete variable binding exists anywhere in the file; privilege restored in a finally block",
+    "CVE-2025-47827 (unresolved) is never cited"
+   ],
+   "created": "2026-12-04",
+   "clause": "§8 S3 (S3-03)",
+   "pid": "PB-0105"
   }
  ],
  "version": 1

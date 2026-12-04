@@ -1700,5 +1700,151 @@ class PxeExposureTest(unittest.TestCase):
         self.assertIn("provisioning VLAN", seg)
 
 
+
+class SecureFlashShadowTest(unittest.TestCase):
+    """S3-03: CVE-2025-4275 "Hydroph0bia", read-only.
+
+    The exploit's precondition is an ATTRIBUTE, not presence: the firmware creates
+    SecureFlashCertData VOLATILE during a legitimate update, so a NON-VOLATILE copy
+    is the forged shadow. A detector that only checked presence, or that used the
+    attribute-blind GetFirmwareEnvironmentVariableW, could not tell a benign update
+    from a compromise (R-0045, R-0046).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-SecureFlashExposureState")
+        cls.code = strip_comments(cls.fn)
+        cls.s3 = cls.src[cls.src.index("'S3' {"):]
+        cls.s3 = cls.s3[:cls.s3.index("'S10' {")]
+
+    # ---- the attribute, not the value, is the discriminator.
+    def test_attributes_are_read_through_the_ex_variant_only(self):
+        """GetFirmwareEnvironmentVariableW cannot see attributes (R-0046).
+
+        Binding the attribute-blind call would make the volatile/non-volatile
+        distinction impossible, which is the entire detection.
+        """
+        self.assertIn("GetFirmwareEnvironmentVariableExW", self.code)
+        self.assertNotIn("FirmwareApi]::GetFirmwareEnvironmentVariableW", self.code)
+        self.assertIn("ref]$attrs", self.code)
+
+    def test_non_volatile_bit_is_the_documented_value(self):
+        consts = self.src
+        self.assertIn("$script:UefiAttributeNonVolatile   = 0x00000001", consts)
+        self.assertIn("-band [uint32]$script:UefiAttributeNonVolatile", self.code)
+
+    def test_a_present_variable_is_never_a_finding_on_its_own(self):
+        """Presence must split into shadow vs transient, never a bare 'present'."""
+        self.assertIn("'NON-VOLATILE-SHADOW'", self.code)
+        self.assertIn("'VOLATILE-TRANSIENT'", self.code)
+        # The verdict that fires is the shadow, not mere presence.
+        self.assertIn("ExposureVerdict = 'FORGED-SHADOW-PRESENT'", self.code)
+
+    # ---- constants must be sourced, and correctly.
+    def test_namespace_and_names_come_from_the_research_record(self):
+        self.assertIn("{382AF2BB-FFFF-ABCD-AAEE-CCE099338877}", self.src)
+        self.assertIn("$script:SecureFlashCertVariable    = 'SecureFlashCertData'", self.src)
+        self.assertIn("$script:SecureFlashTriggerVariable = 'SecureFlashSetupMode'", self.src)
+
+    def test_unresolved_cve_is_never_cited(self):
+        """CVE-2025-47827 is an unresolved alternate ID - it must not appear."""
+        self.assertNotIn("2025-47827", self.src)
+        self.assertNotIn("47827", self.src)
+
+    def test_secureflash_namespace_is_not_a_device_link_namespace(self):
+        """Probing these under {B3DE75DA-...} would silently return 'absent'."""
+        self.assertNotIn("{B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7}'", self.fn)
+
+    # ---- vendor gating.
+    def test_non_insyde_is_not_applicable_not_clean(self):
+        self.assertIn("ExposureVerdict = 'NOT-APPLICABLE'", self.code)
+        self.assertIn("VendorClass = $(if ($hit) { 'INSYDE' } else { 'NOT-INSYDE' })", self.code)
+
+    def test_unreadable_vendor_is_unknown_never_not_affected(self):
+        self.assertIn("VendorClass          = 'UNKNOWN'", self.code)
+        self.assertNotIn("NOT AFFECTED'", self.code)
+
+    def test_insyde_hints_are_vendor_strings_not_a_model_list(self):
+        hints = self.src[self.src.index("$script:InsydeFirmwareHints"):]
+        hints = hints[:hints.index("\n")]
+        self.assertIn("Insyde", hints)
+
+    # ---- absence must not be read as patched.
+    def test_absence_is_not_observed_and_patch_state_stays_unknown(self):
+        self.assertIn("'NOT-OBSERVED'", self.code)
+        assigned = re.findall(r"PatchState\s*=\s*([^\n]+)", self.code)
+        self.assertGreaterEqual(len(assigned), 1)
+        for value in assigned:
+            self.assertIn("'UNKNOWN'", value,
+                          "a judged patch state is a claim about firmware that cannot be read")
+
+    def test_unreadable_error_is_not_folded_into_absence(self):
+        self.assertIn("$win32 -eq $script:UefiErrorNotFound", self.code)
+        tail = self.code[self.code.index("$win32 -eq $script:UefiErrorNotFound"):]
+        self.assertIn("'UNREADABLE'", tail[:600])
+
+    # ---- read-only, absolutely.
+    def test_the_probe_can_never_write_or_delete(self):
+        for forbidden in ("SetFirmwareEnvironmentVariable", "DeleteFirmwareEnvironmentVariable",
+                          "SetFirmwareEnvironmentVariableExW"):
+            self.assertNotIn(forbidden, self.fn)
+        whole = self.src
+        for forbidden in ("DeleteFirmwareEnvironmentVariable", "SetFirmwareEnvironmentVariableEx"):
+            self.assertNotIn(forbidden, whole)
+
+    def test_privilege_is_restored_in_a_finally_block(self):
+        self.assertIn("finally", self.code)
+        tail = self.code[self.code.index("finally"):]
+        self.assertIn("Disable-SystemEnvironmentPrivilege", tail)
+
+    def test_api_absence_is_unknown_not_clean(self):
+        self.assertIn("'firmware API unavailable - SecureFlash state UNKNOWN, not clean'", self.code)
+
+    # ---- rendered honestly.
+    def test_render_block_exists_and_never_says_patched(self):
+        self.assertIn("CVE-2025-4275", self.s3)
+        self.assertIn("patch state  : {0}", self.s3)
+        seg = self.s3[self.s3.index("CVE-2025-4275 SECUREFLASH"):]
+        seg = seg[:seg.index("'S3' ") if "'S3' " in seg else 6000]
+        self.assertIn("non-detection, not a clean bill of health", seg)
+        for claim in ("is patched", "has been patched", "not vulnerable"):
+            self.assertNotIn(claim, strip_comments(seg))
+
+    def test_render_warns_against_deleting_the_evidence(self):
+        seg = self.s3[self.s3.index("CVE-2025-4275 SECUREFLASH"):]
+        self.assertIn("DO NOT delete it here", seg[:6000])
+
+    # ---- branch DIRECTION, not merely that the labels exist. The three tests
+    # below exist because mutation testing showed the earlier ones survived an
+    # inverted mapping: naming both states proves nothing if the mapping is
+    # backwards.
+    def test_non_volatile_bit_maps_to_shadow_and_the_else_to_transient(self):
+        """0x1 SET must mean shadow; 0x1 CLEAR must mean transient."""
+        self.assertIn(
+            "$nonVolatile) { 'NON-VOLATILE-SHADOW' } else { 'VOLATILE-TRANSIENT' }",
+            self.code,
+            "the attribute mapping is inverted or reworded - a non-volatile carrier IS the shadow")
+
+    def test_verdict_never_keys_on_mere_presence(self):
+        """Presence alone cannot distinguish an update from a forgery."""
+        self.assertNotIn("if ($cert.Present", self.code)
+        self.assertNotIn("$cert.Present -eq $true) {", self.code)
+
+    def test_no_judgement_of_patch_state_can_appear_anywhere(self):
+        """Every verdict must be one of the honest, non-committal states."""
+        allowed = {"'FORGED-SHADOW-PRESENT'", "'VOLATILE-TRANSIENT'", "'NOT-OBSERVED'",
+                   "'NOT-APPLICABLE'", "'UNKNOWN'"}
+        assigned = re.findall(r"ExposureVerdict\s*=\s*('[A-Z-]+')", self.code)
+        self.assertGreaterEqual(len(assigned), 4)
+        for value in assigned:
+            self.assertIn(value, allowed,
+                          f"verdict {value} asserts a fact about firmware this tool cannot read")
+
+    def test_journal_action_is_recorded_once(self):
+        self.assertEqual(self.s3.count("action = 'cve-2025-4275-secureflash-shadow'"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

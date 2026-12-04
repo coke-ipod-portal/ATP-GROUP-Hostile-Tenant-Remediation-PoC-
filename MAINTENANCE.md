@@ -16,14 +16,16 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   CVE-2026-97631 PXE exposure window detected read-only (`docs/S3-COVERAGE.md`);
   CVE-2025-4275/3052/21894, WDAC countermeasure and WinRE NOT IMPLEMENTED · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
   EXIT clauses evidenced) · S1 **15 detectors, 0 executed** (never on Windows) ·
-  S7 complete (L1) · S8 strong (53 checks, 429 tests) · S5 reviewed + runbook
+  S7 complete (L1) · S8 strong (53 checks, 449 tests) · S5 reviewed + runbook
   written, unrun · S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain
   audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row has a detector** - §8
   S1 EXIT criterion MET as of turn 31, though 1 row (S1-07) is deliberately
   PARTIAL because half its artifact is unsourced.
-- last 3 completed: S3-02 CVE-2026-97631 PXE exposure window (11/11 on FIRST
-  PASS, G-077; R-0043/R-0044; PB-0104) · S3-01 WPBT forensics (10/10 on FIRST
-  PASS, G-076; R-0041/R-0042; PB-0103) · S2-05 Secure Boot KEY STORE audit, S2
+- last 3 completed: S3-03 CVE-2025-4275 Hydroph0bia SecureFlash shadow (15/15 after
+  3 added branch tests, G-078; R-0045/R-0046; PB-0105) · S3-02 CVE-2026-97631 PXE
+  exposure window (11/11 on FIRST PASS, G-077; R-0043/R-0044; PB-0104) · S3-01
+  WPBT forensics (10/10 on FIRST PASS, G-076; R-0041/R-0042; PB-0103) · S2-05
+  Secure Boot KEY STORE audit, S2
   EXIT clause 4 closed (10/10; G-075; R-0040; PB-0102) ·
   S2-05b enumeration surfaced (8/8; G-073) · S2-05 namespace enumeration
   (10/10; G-071/G-072) · S2 P/Invoke marshalling repair (4/4)
@@ -198,9 +200,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   exposure; mutation 11/11 FIRST PASS; R-0043/R-0044; PB-0104; G-077)
 - turn 44b (2026-12-04T00s265, ADOPT): **drift 1** — advisory_debt 1 (ledger +
   docs sync for the same turn; no code change)
+- turn 45 (2026-12-04T00s266, ADOPT): **drift 1** — advisory_debt 1 (S3-03
+  Hydroph0bia; mutation 12/15 then 15/15 after 3 branch-direction tests exposed real
+  gaps; R-0045/R-0046; PB-0105; G-078)
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **44 claims, 43 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **46 claims, 45 VALID, 1 EXPIRED**. R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and

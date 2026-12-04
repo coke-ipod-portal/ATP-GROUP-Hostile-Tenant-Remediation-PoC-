@@ -9,6 +9,34 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S3-03 — CVE-2025-4275 "Hydroph0bia" SecureFlash certificate shadow, read-only (turn 45, R-0045/R-0046).**
+  During a firmware update Insyde H2O creates `SecureFlashSetupMode` and
+  `SecureFlashCertData` to carry its signing certificate, and normal code creates
+  them **volatile** so they vanish on reset. Insyde's `SecurityStubDxe` reads them
+  back without checking that attribute. An attacker who already has local admin
+  pre-creates the same two names **non-volatile** under
+  `{382AF2BB-FFFF-ABCD-AAEE-CCE099338877}`, and the firmware then trusts any image
+  the attacker's certificate signs — Secure Boot is bypassed before any OS code runs.
+  The design turn is that **the exploitation precondition is an attribute, not a
+  presence**: a volatile carrier is what a legitimate update looks like, so the
+  `VARIABLE_ATTRIBUTE_NON_VOLATILE` bit (`0x1`) is the only thing separating benign
+  from forged — and the natural call, `GetFirmwareEnvironmentVariableW`, cannot read
+  attributes at all. `Get-SecureFlashExposureState` therefore reads both names through
+  `GetFirmwareEnvironmentVariableExW`, records the raw bitmask and value length (the
+  bytes are never retained), and reports `FORGED-SHADOW-PRESENT` /
+  `VOLATILE-TRANSIENT` / `NOT-OBSERVED` / `NOT-APPLICABLE` / `UNKNOWN`.
+  Three refusals hold it honest. `PatchState` is `UNKNOWN` by construction: the fix
+  registers a `VariablePolicy` that **blocks** OS-level creation of both names, so a
+  missing variable and a vulnerable-but-never-attacked build are indistinguishable
+  from user mode — absence is reported as **not observed**, never "patched". The flaw
+  is one OEM's implementation, so a non-Insyde vendor yields `NOT-APPLICABLE`
+  (CERT/CC records AMI, ASUS, Google and Microsoft as *not affected*), which is a
+  statement about the vendor and not about the device's patch level. And unreadable
+  firmware or an unavailable SMBIOS yields `UNKNOWN`, never "not affected".
+  **Read-only, absolutely**: no Set and no Delete binding exists in the file, because
+  deleting a shadow would destroy the only evidence of compromise and would not
+  remove the vulnerable code path — the fix is an OEM firmware update.
+  Coverage row S3-03, guard G-078, trap PB-0105, 20 tests (449 total).
 - **S3-02 — CVE-2026-97631 PXE exposure window, read-only (turn 44, R-0043/R-0044).**
   The flaw is an overflow of the fixed 504-byte `Mode.IcmpError` field in EDK II's
   `NetworkPkg/UefiPxeBcDxe`, reachable by an unauthenticated attacker sending a

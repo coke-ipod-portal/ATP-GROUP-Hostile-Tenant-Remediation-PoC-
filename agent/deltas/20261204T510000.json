@@ -1,0 +1,35 @@
+{
+ "turn": "2026-12-04T510000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0105",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0045",
+     "R-0046"
+    ],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S3"
+    ],
+    "severity": "HIGH",
+    "trigger": "A CVE whose exploitation precondition is a STATE OF AN ARTIFACT (an attribute, a flag, a mode) rather than the artifact's mere presence.",
+    "wrong_assumption": "The artifact being there is the finding, so detect presence and report it; conversely, the artifact being gone means the device is patched.",
+    "root_cause": "For CVE-2025-4275 the two states of the same variable are benign and malicious. The firmware legitimately creates SecureFlashCertData VOLATILE during an update, so an attribute-blind presence check sees exactly the same thing whether a legitimate update is running or an attacker has forged a NON-VOLATILE shadow. Worse, the obvious API - GetFirmwareEnvironmentVariableW - cannot read attributes at all, so the distinction is invisible to the most natural implementation. And the fixed firmware BLOCKS creation of the variable, which makes its absence look identical to a vulnerable machine that was simply never attacked.",
+    "correction": "Detect the DISCRIMINATING BIT, not the object: read variable attributes with the Ex variant (GetFirmwareEnvironmentVariableExW returns the attribute bitmask; VARIABLE_ATTRIBUTE_NON_VOLATILE = 0x1), and let that bit - not presence - select the verdict. Keep the benign state as its own reported state rather than folding it into 'clean', because a detector cannot see whether the benign cause is in flight. Treat absence as NOT-OBSERVED and pin PatchState to UNKNOWN, since a policy-blocked variable and a never-attacked build are indistinguishable from user mode. And gate on the affected IMPLEMENTATION (vendor string), because a flaw in one OEM's firmware means a non-matching platform is NOT-APPLICABLE, not clean.",
+    "oracle": "Turn 45: /tmp/mut45.py M-02 (wrong non-volatile bit), M-03 (inverted shadow/transient mapping), M-04 (verdict keys on presence) and M-07 (absence rendered as PATCHED) survive the first-pass tests and are killed only after the branch-direction tests were added; 15/15 killed on the second pass.",
+    "guard": "tests/test_device_link.py::SecureFlashShadowTest (20 tests)",
+    "sig": "4b100ca8302a6692a177c91f9bdd0b266b709e0b"
+   }
+  }
+ ]
+}

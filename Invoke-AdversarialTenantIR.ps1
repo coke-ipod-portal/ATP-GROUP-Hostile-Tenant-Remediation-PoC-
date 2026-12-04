@@ -2365,6 +2365,21 @@ $script:FirmwareBootMgrId    = '{fwbootmgr}'      # SRC: R-0044  (displayorder =
 # ('Network Boot', 'IPV4 Network - Intel(R) Ethernet...', 'UEFI: PXE IPv4 ...').
 # A miss here is reported as NOT-DETECTED, never as 'no network boot'.
 $script:PxeBootDescriptionHints = @('Network Boot', 'PXE', 'IPV4 Network', 'IPV6 Network', 'Onboard LAN')  # SRC: R-0044
+# S3-03: CVE-2025-4275 (Hydroph0bia), Insyde H2O. The GUID and both variable
+# names come from the researcher's write-up and are corroborated by CERT/CC's
+# description of the same two variables (R-0045).
+$script:SecureFlashNamespace       = '{382AF2BB-FFFF-ABCD-AAEE-CCE099338877}'  # SRC: R-0045
+$script:SecureFlashCertVariable    = 'SecureFlashCertData'                    # SRC: R-0045
+$script:SecureFlashTriggerVariable = 'SecureFlashSetupMode'                   # SRC: R-0045
+$script:SecureFlashCve             = 'CVE-2025-4275'                          # SRC: R-0045
+# The bit that decides benign from forged. A volatile variable is a firmware
+# update in progress; a NON-VOLATILE one is the shadow the exploit needs (R-0046).
+$script:UefiAttributeNonVolatile   = 0x00000001                                # SRC: R-0046
+# The vulnerability is Insyde-H2O-specific. CERT/CC records AMI, ASUS, Google and
+# Microsoft as NOT AFFECTED, so a non-Insyde platform is NOT-APPLICABLE rather
+# than 'clean' (R-0045).
+$script:InsydeFirmwareHints        = @('Insyde', 'InsydeH2O', 'Insyde Corp')   # SRC: R-0045
+
 
 
 function Get-FirmwareApiProbe {
@@ -2414,6 +2429,15 @@ namespace AtpIr {
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern uint EnumSystemFirmwareTables(
             uint FirmwareTableProviderSignature, [Out] byte[] pFirmwareTableEnumBuffer, uint BufferSize);
+
+        // S3-03: attributes, not just value. The plain
+        // GetFirmwareEnvironmentVariableW cannot distinguish a volatile variable
+        // from a non-volatile one, and volatile-vs-non-volatile IS the whole of
+        // CVE-2025-4275: the firmware creates these volatile during a legitimate
+        // update, so a NON-VOLATILE one is the forged shadow (R-0045, R-0046).
+        [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern uint GetFirmwareEnvironmentVariableExW(
+            string lpName, string lpGuid, [Out] byte[] pBuffer, uint nSize, ref uint pdwAttributes);
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern uint GetSystemFirmwareTable(
@@ -3445,6 +3469,245 @@ function Get-PxeExposureState {
             $(if ($result.FirmwareVersion) { $result.FirmwareVersion } else { '?' }))
     }
     return $result
+}
+
+function Get-SecureFlashExposureState {
+    <#
+      S3-03: CVE-2025-4275 "Hydroph0bia", Insyde H2O, read-only, contract §8 S3.
+
+      WHAT THE VULNERABILITY ACTUALLY IS. During a firmware update the DXE core
+      creates two variables - SecureFlashSetupMode and SecureFlashCertData - to
+      carry the Insyde signing certificate, and normal code creates them VOLATILE
+      so they vanish on the next reset. Insyde's SecurityStubDxe reads them back
+      without checking that attribute (R-0045). An attacker who already has local
+      admin can pre-create the same two names NON-VOLATILE from the running OS;
+      the firmware then trusts whatever image the attacker's certificate signs,
+      and Secure Boot is bypassed before any OS code runs.
+
+      WHY THE DETECTOR READS ATTRIBUTES AND NOT VALUES. Presence alone cannot
+      distinguish the two cases: a volatile SecureFlashCertData is what an update
+      in progress looks like, and it is benign. The NON-VOLATILE bit is the
+      forgery - NVRAM that outlives the reset precisely so the firmware will find
+      it. So the probe must use GetFirmwareEnvironmentVariableExW, the only
+      documented call that returns the attribute bitmask; the older
+      GetFirmwareEnvironmentVariableW cannot see it at all (R-0046). This function
+      therefore never reports "variable present" as a finding on its own.
+
+      WHY VENDOR GATING IS NOT OPTIONAL. This is one OEM's implementation. CERT/CC
+      records AMI, ASUS, Google and Microsoft as NOT AFFECTED, and AMI's statement
+      is that it "does not share the same implementation" (R-0045). A detector
+      that fired on any device holding these variables would report false
+      compromise on platforms that cannot be affected; one that reported "clean"
+      on an Insyde box because the variables were absent would be worse. So
+      non-Insyde yields NOT-APPLICABLE, and unreadable firmware yields UNKNOWN.
+
+      WHAT A MISSING VARIABLE MEANS. Nothing conclusive. The fixed firmware
+      registers a VariablePolicy that BLOCKS creation of both names from the OS,
+      so absence is consistent with a patched build - and equally consistent with
+      a vulnerable build that was never attacked. Absence is reported as
+      NOT-OBSERVED and never as "patched". No Windows-side read can tell those
+      apart, so PatchState is always UNKNOWN, and a test enforces it.
+
+      WHAT IT WILL NOT DO. It never writes, never deletes, and never creates a
+      variable. Deleting a suspicious shadow would destroy the only evidence of
+      compromise and is not the fix - the fix is firmware. Microsoft's own
+      documentation notes that changing a variable's attributes requires
+      deleting and recreating it, which is another reason this path stays read-
+      only (R-0046).
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        Cve                  = $script:SecureFlashCve
+        PatchState           = 'UNKNOWN'   # ALWAYS - see the header
+        FirmwareVendor       = $null
+        FirmwareVersion      = $null
+        SmbiosAvailable      = $null        # $true / $false / $null = never determined
+        PlatformVendorMatch  = $null        # $true / $false / $null = could not read
+        VendorClass          = 'UNKNOWN'    # INSYDE / NOT-INSYDE / UNKNOWN
+        ApiAvailable         = $null
+        CertVariableState    = 'UNKNOWN'    # NON-VOLATILE-SHADOW / VOLATILE-TRANSIENT / NOT-OBSERVED / UNREADABLE / UNKNOWN
+        CertVariablePresent  = $null
+        CertVariableAttrs    = $null
+        CertVariableBytes    = $null
+        TriggerVariableState = 'UNKNOWN'
+        TriggerVariableAttrs = $null
+        ExposureVerdict      = 'UNKNOWN'    # FORGED-SHADOW-PRESENT / VOLATILE-TRANSIENT / NOT-OBSERVED / NOT-APPLICABLE / UNKNOWN
+        IsPartialRead        = $true
+        ProbeErrors          = @()
+        Note                 = ''
+    }
+
+    # Both variables must be probed independently: the exploit needs the pair, but
+    # an unreadable one must not hide the state of the other.
+    $names = @($script:SecureFlashTriggerVariable, $script:SecureFlashCertVariable)
+
+    # ---- 1. firmware identity, for vendor gating. Win32_BIOS carries identity
+    # only. Same graceful-degradation contract as Get-PxeExposureState: an
+    # unavailable SMBIOS is an unanswered question, never "not affected".
+    try {
+        $bios = Get-CimInstance -ClassName $script:BiosIdentityClass -ErrorAction Stop
+        if ($null -ne $bios) {
+            $result.SmbiosAvailable = $true
+            $result.FirmwareVendor  = [string]$bios.Manufacturer
+            $result.FirmwareVersion = $(if ($bios.SMBIOSBIOSVersion) { [string]$bios.SMBIOSBIOSVersion } else { [string]$bios.Version })
+        }
+        else {
+            $result.SmbiosAvailable = $false
+            $result.ProbeErrors += 'Win32_BIOS returned nothing'
+        }
+    }
+    catch {
+        $result.SmbiosAvailable = $false
+        $result.ProbeErrors += 'Win32_BIOS probe threw'
+    }
+
+    if ($result.SmbiosAvailable -eq $true) {
+        # Substring match against the hint list. Hints are vendor strings, which
+        # are free text an OEM can change, so a miss is NOT-INSYDE but never a
+        # positive claim that this firmware is unaffected by construction.
+        $vendorText = [string]$result.FirmwareVendor
+        $hit = $false
+        foreach ($hint in $script:InsydeFirmwareHints) {
+            if ($vendorText -and $vendorText.IndexOf($hint, [System.StringComparison]::OrdinalIgnoreCase) -ge 0) { $hit = $true }
+        }
+        $result.PlatformVendorMatch = $hit
+        $result.VendorClass = $(if ($hit) { 'INSYDE' } else { 'NOT-INSYDE' })
+    }
+
+    # ---- 2. the variables. Read-only, attribute-aware, elevated.
+    if ($null -eq (Get-FirmwareApiProbe)) {
+        $result.ApiAvailable = $false
+        $result.IsPartialRead = $true
+        $result.Note = 'firmware API unavailable - SecureFlash state UNKNOWN, not clean'
+        return $result
+    }
+    $result.ApiAvailable = $true
+
+    $priv = Enable-SystemEnvironmentPrivilege
+    if (-not $priv.Ok) {
+        $result.IsPartialRead = $true
+        $result.Note = ('{0} - SecureFlash state UNKNOWN, not clean' -f $priv.Reason)
+        return $result
+    }
+
+    try {
+        $reads = @{}
+        foreach ($name in $names) {
+            $attrs = [uint32]0
+            $rc    = 0
+            $win32 = 0
+            try {
+                # 4096 is far beyond any real certificate payload; if a build ever
+                # exceeds it the call returns 0 with ERROR_INSUFFICIENT_BUFFER and
+                # lands in the unreadable branch rather than silently truncating.
+                $buf = New-Object byte[] 4096
+                $rc = [AtpIr.FirmwareApi]::GetFirmwareEnvironmentVariableExW(
+                    $name, $script:SecureFlashNamespace, $buf, [uint32]$buf.Length, [ref]$attrs)
+                $win32 = [int][System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+            }
+            catch {
+                $result.ProbeErrors += ('{0} threw' -f $name)
+                $reads[$name] = [pscustomobject]@{ State = 'UNREADABLE'; Present = $null; Attributes = $null; Bytes = $null }
+                continue
+            }
+
+            if ($rc -gt 0) {
+                # $rc is the BYTE LENGTH of the value. The bytes themselves are
+                # never retained: a forged certificate is forensic material, and
+                # §17.2 keeps payloads out of the journal. Only the length and the
+                # attribute bitmask survive this scope.
+                $nonVolatile = (($attrs -band [uint32]$script:UefiAttributeNonVolatile) -ne 0)
+                $reads[$name] = [pscustomobject]@{
+                    State      = $(if ($nonVolatile) { 'NON-VOLATILE-SHADOW' } else { 'VOLATILE-TRANSIENT' })
+                    Present    = $true
+                    Attributes = [uint32]$attrs
+                    Bytes      = [int]$rc
+                }
+            }
+            elseif ($win32 -eq $script:UefiErrorNotFound) {
+                $reads[$name] = [pscustomobject]@{ State = 'NOT-OBSERVED'; Present = $false; Attributes = $null; Bytes = $null }
+            }
+            else {
+                # A Win32 error is not absence. Recording it as NOT-OBSERVED would
+                # turn an unprivileged or failed read into a clean result.
+                $result.ProbeErrors += ('{0} win32={1}' -f $name, $win32)
+                $reads[$name] = [pscustomobject]@{ State = 'UNREADABLE'; Present = $null; Attributes = $null; Bytes = $null }
+            }
+        }
+
+        $cert    = $reads[$script:SecureFlashCertVariable]
+        $trigger = $reads[$script:SecureFlashTriggerVariable]
+
+        $result.CertVariableState    = $cert.State
+        $result.CertVariablePresent  = $cert.Present
+        $result.CertVariableAttrs    = $cert.Attributes
+        $result.CertVariableBytes    = $cert.Bytes
+        $result.TriggerVariableState = $trigger.State
+        $result.TriggerVariableAttrs = $trigger.Attributes
+
+        # ---- 3. verdict. Vendor gate first: on a platform that does not share
+        # the implementation, the variables mean nothing and must not be dressed
+        # up as a finding.
+        if ($result.VendorClass -eq 'NOT-INSYDE') {
+            $result.ExposureVerdict = 'NOT-APPLICABLE'
+            $result.IsPartialRead   = $false
+        }
+        elseif ($result.VendorClass -eq 'UNKNOWN') {
+            # No vendor, no gate. If the shadow is nevertheless visible, say so -
+            # the evidence outranks the gate - but keep the gate's uncertainty in
+            # the verdict rather than reporting a bare UNKNOWN over real evidence.
+            if ($cert.State -eq 'NON-VOLATILE-SHADOW') {
+                $result.ExposureVerdict = 'UNKNOWN'
+                $result.Note = ('NON-VOLATILE {0} observed, but firmware vendor could not be read, so this platform could not be gated as Insyde. Treat as suspicious and verify the OEM manually.' -f $script:SecureFlashCertVariable)
+            }
+            else {
+                $result.ExposureVerdict = 'UNKNOWN'
+            }
+            $result.IsPartialRead = $true
+        }
+        else {
+            # INSYDE.
+            if ($cert.State -eq 'NON-VOLATILE-SHADOW') {
+                # THE finding. A non-volatile certificate carrier is exactly the
+                # forged shadow: normal updates create it volatile (R-0045).
+                $result.ExposureVerdict = 'FORGED-SHADOW-PRESENT'
+                $result.IsPartialRead   = $false
+            }
+            elseif ($cert.State -eq 'VOLATILE-TRANSIENT') {
+                # Benign-looking, but only if no update is in flight. This tool
+                # cannot see whether one is, so it reports the state, not a verdict
+                # of health.
+                $result.ExposureVerdict = 'VOLATILE-TRANSIENT'
+                $result.IsPartialRead   = $false
+            }
+            elseif ($cert.State -eq 'NOT-OBSERVED' -and $trigger.State -ne 'UNREADABLE') {
+                # The expected state of a device that is either patched or simply
+                # never attacked. NOT "patched" - see the header.
+                $result.ExposureVerdict = 'NOT-OBSERVED'
+                $result.IsPartialRead   = $false
+            }
+            else {
+                $result.ExposureVerdict = 'UNKNOWN'
+                $result.IsPartialRead   = $true
+            }
+        }
+
+        if (-not $result.Note) {
+            $result.Note = ('{0} ({1}): {2} on {3} firmware; cert variable {4}, trigger variable {5}; patch state UNKNOWN - a VariablePolicy-blocked variable and an un-attacked build look identical from user mode' -f `
+                $result.Cve, $result.VendorClass, $result.ExposureVerdict,
+                $(if ($result.FirmwareVendor) { $result.FirmwareVendor } else { '?' }),
+                $result.CertVariableState, $result.TriggerVariableState)
+        }
+        return $result
+    }
+    finally {
+        # Restore the privilege to the state it was FOUND in, not merely disabled:
+        # Disable-SystemEnvironmentPrivilege is a no-op when the privilege was
+        # already enabled, and a plain CloseHandle would leak it either way.
+        try { [void](Disable-SystemEnvironmentPrivilege -State $priv) } catch { }
+    }
 }
 
 function Get-SecureBootKeyStoreState {
@@ -5118,6 +5381,71 @@ function Invoke-Phase {
                 sig_status = 'not-applicable'; error_code = $null
                 note = ('patch={0}; network-entries={1}; before-disk={2}; fw={3}' -f `
                     $px.PatchState, @($px.NetworkEntries).Count, $px.NetworkBeforeDisk, $px.FirmwareVersion)
+            } | Out-Null
+
+            # S3-03: CVE-2025-4275 "Hydroph0bia". Unlike S3-02 above, the
+            # discriminator here is a variable ATTRIBUTE, not a boot order: a
+            # non-volatile certificate carrier is the forged shadow (R-0045).
+            $sf = Get-SecureFlashExposureState
+            Write-Output ''
+            Write-Output '=== S3 CVE-2025-4275 SECUREFLASH CERTIFICATE SHADOW (read-only) ==='
+            Write-Output ("  firmware     : {0} {1}" -f `
+                $(if ($sf.FirmwareVendor) { $sf.FirmwareVendor } else { '?' }), `
+                $(if ($sf.FirmwareVersion) { $sf.FirmwareVersion } else { '?' }))
+            Write-Output ("  vendor gate  : {0}" -f $sf.VendorClass)
+            Write-Output ("  {0} : {1}{2}" -f $script:SecureFlashCertVariable, $sf.CertVariableState, `
+                $(if ($null -ne $sf.CertVariableAttrs) { (' (attrs 0x{0:X8})' -f $sf.CertVariableAttrs) } else { '' }))
+            Write-Output ("  {0} : {1}" -f $script:SecureFlashTriggerVariable, $sf.TriggerVariableState)
+            if ($sf.ExposureVerdict -eq 'FORGED-SHADOW-PRESENT') {
+                Write-Output '  ^ A NON-VOLATILE SecureFlashCertData carrier is present. Normal firmware'
+                Write-Output '  ^ updates create this variable VOLATILE, so that it disappears on reset; NVRAM'
+                Write-Output '  ^ that survives is the forged shadow CVE-2025-4275 depends on. The firmware'
+                Write-Output '  ^ will trust images signed by the certificate it points at, before any OS code'
+                Write-Output '  ^ runs. DO NOT delete it here - that destroys the evidence and is not the fix.'
+                Write-Output '  ^ Preserve it, capture the certificate, and update the OEM firmware.'
+            }
+            elseif ($sf.ExposureVerdict -eq 'VOLATILE-TRANSIENT') {
+                Write-Output '  ^ The variable is VOLATILE, which is what a firmware update in progress'
+                Write-Output '  ^ looks like; it is also what the firmware creates legitimately. It clears on'
+                Write-Output '  ^ reset. If no update was underway, re-run after a reboot before concluding'
+                Write-Output '  ^ anything - this tool cannot see whether an update is in flight.'
+            }
+            elseif ($sf.ExposureVerdict -eq 'NOT-OBSERVED') {
+                # The single most easily misread outcome in this block.
+                Write-Output '  ^ Neither variable was observed. That is consistent with a PATCHED build,'
+                Write-Output '  ^ whose fix registers a VariablePolicy blocking OS-level creation of both -'
+                Write-Output '  ^ and equally consistent with a VULNERABLE build that was never attacked.'
+                Write-Output '  ^ This is a non-detection, not a clean bill of health. Confirm the OEM'
+                Write-Output '  ^ patch level in the firmware setup screen or on the vendor support page.'
+            }
+            elseif ($sf.ExposureVerdict -eq 'NOT-APPLICABLE') {
+                Write-Output '  ^ The firmware vendor is not Insyde. CVE-2025-4275 is one OEM''s'
+                Write-Output '  ^ implementation flaw; CERT/CC records AMI, ASUS, Google and Microsoft as'
+                Write-Output '  ^ NOT AFFECTED, with AMI stating it "does not share the same implementation".'
+                Write-Output '  ^ This verdict is about the VENDOR STATEMENT, not about this device''s patch level.'
+            }
+            else {
+                Write-Output '  ^ verdict UNKNOWN - the firmware vendor or the variables could not be read.'
+                Write-Output '  ^ This is NOT "not affected": an unreadable platform is an unanswered question.'
+            }
+            Write-Output ("  patch state  : {0}" -f $sf.PatchState)
+            Write-Output '  ^ UNKNOWN BY CONSTRUCTION. A variable the VariablePolicy now blocks and a build'
+            Write-Output '  ^ that was never attacked look identical from user mode. Never record this device'
+            Write-Output '  ^ as patched on the strength of a missing variable or a BIOS date.'
+            if (@($sf.ProbeErrors).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($sf.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  {0}" -f $sf.Note)
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S3'; action = 'cve-2025-4275-secureflash-shadow'; target = $sf.Cve; irreversible = $false
+                value_sha256 = $null; value_length = $sf.CertVariableBytes
+                prior_value = $sf.ExposureVerdict; prior_value_kind = 'exposure-verdict'; prior_value_restorable = $false
+                sig_status = 'not-applicable'; error_code = $null
+                note = ('patch={0}; vendor={1}; cert-state={2}; attrs={3}; trigger-state={4}' -f `
+                    $sf.PatchState, $sf.VendorClass, $sf.CertVariableState,
+                    $(if ($null -ne $sf.CertVariableAttrs) { ('0x{0:X8}' -f $sf.CertVariableAttrs) } else { 'n/a' }),
+                    $sf.TriggerVariableState)
             } | Out-Null
 
             Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message 'WPBT removal not implemented - firmware-side only; this phase is detection'

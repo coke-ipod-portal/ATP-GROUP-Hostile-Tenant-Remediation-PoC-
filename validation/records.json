@@ -105,7 +105,7 @@
   "G-077": "PASSING"
  },
  "guards_summary": {
-  "PASSING": 77,
+  "PASSING": 78,
   "PLANNED": 1
  },
  "implementation": {
@@ -130,22 +130,22 @@
   "block_rules_sha256": "350256bb300e56180659656ed52c1ccea1fc847c10f1d3b139a5c589cd85f457",
   "check_count": 53,
   "check_split": {
+   "pass": 51,
    "fail": 0,
-   "not_run": 2,
-   "pass": 51
+   "not_run": 2
   },
   "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
   "merger_sha256": "ca030255f4ef721466b7e9ba9c67a14c2e094ae5d9fe3006540ad9da348f8d7c",
   "oracle_tier": "UNIT (Ran 401 tests) + 53 python structural checks (51 pass, 2 NOT RUN) incl. tree-sitter PS parse; PS RUNTIME on Windows NOT RUN",
-  "po_c_bytes": 285037,
+  "po_c_bytes": 304198,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
-  "po_c_lines": 5393,
-  "po_c_sha256": "1c2a2902fb65ad9c43444fdb78e53296e3c4df62c93d705cfc6cbe8d08ceaf45",
-  "research_sha256": "668f178bac8c2c1a70d206cffa442083ab0bc2386955e060eb8329c3594cacbf",
-  "runbook_sha256": "2db71978395b9c2b37ffc89cc6a1fbc240da3f2f198150c5cffc2a570957762d",
+  "po_c_lines": 5721,
+  "po_c_sha256": "a0097d7c0ec55dbe610a5b09c4e816e9b1fd33c5dd28e14217340f6b2b2bae92",
+  "research_sha256": "cf0cb948fee67bd26e5ec5f0bf3ea27467eb2a16b3dcbdb443cff8354e866a1e",
+  "runbook_sha256": "5c7585ff2adb4fe685c03000865dbb41fedbbbda39ed42f72cba2b5c2231fb20",
   "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-  "test_suite": "429 tests",
+  "test_suite": "449 tests",
   "test_suite_exit": 0,
   "validator_exit": 0,
   "validator_sha256": "a0291f03d7b0d1b571d2feae90a84f0b26512b4ad7c6958e62c60141af812871"
