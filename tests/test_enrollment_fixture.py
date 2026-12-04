@@ -1050,6 +1050,79 @@ class MdmPushTaskTest(_PsFunctionAssertions):
                             "the OMA-DM family must not borrow the MENROLL failure verdict")
 
 
+    def test_registration_family_is_not_folded_into_enrollment(self):
+        # 0x8019xxxx is MREGISTER_* (facility 0x19), NOT MENROLL_* (0x18) - R-0018.
+        # Before this test both branches were absent, so 0x80190190 fell through
+        # to the ACTION branch: a real HRESULT in a known family was reported as
+        # a program exit code, which sends the reader to the wrong docs.
+        fn = self.code_only(self._classifier())
+        # The CONSTANT is file-scope; only the branch is inside the function body.
+        # re.escape on a file-scope declaration and searching the sliced body was
+        # the same mistake as the queued-constant test earlier this turn - fixed
+        # here before it cost another cycle.
+        # Plain substring: re.escape() output contains literal backslashes and
+        # assertIn does NOT unescape them, so escaping here searched the file for
+        # "\$script:..." and could never match (2026-12-04).
+        self.assertIn("$script:MregisterResultPrefix = [uint32]0x80190000", self.src,
+                      "the registration facility must have its own sourced constant")
+        pat = (re.escape("(($u -band $script:ResultFamilyMask) -eq $script:")
+               + r"(\w+)\) \{\s*\$family = '([^']*)'\s*\$verdict = '([^']*)'")
+        got = {c: (f, v) for c, f, v in re.findall(pat, fn)}
+        self.assertIn("MregisterResultPrefix", got, "the MREGISTER branch must exist")
+        self.assertEqual(got["MregisterResultPrefix"][1], "MREGISTER-UNRECOGNISED",
+                         "an undocumented facility-0x19 value must not be given a name")
+        self.assertNotEqual(got["MregisterResultPrefix"][0], got["MenrollResultPrefix"][0],
+                            "registration and enrollment are different facilities")
+        self.assertEqual(got["MenrollResultPrefix"][1], "MENROLL-ERROR",
+                         "the enrollment failure verdict must survive the new branch")
+
+    def test_unknown_high_bit_code_is_not_called_an_action_exit_code(self):
+        # R-0019: LastTaskResult carries the action's exit code when the
+        # scheduler ran it, so a high-bit code is an HRESULT from somewhere the
+        # field cannot name. Calling it ACTION-NONZERO is a wrong-docs bug.
+        fn = self.code_only(self._classifier())
+        tail = fn[fn.index("$family = 'ACTION'"):]
+        self.assertIn("HRESULT-UNRECOGNISED", tail,
+                      "an unknown high-bit code needs its own verdict")
+        self.assertLess(tail.index("HRESULT-UNRECOGNISED"), tail.index("ACTION-NONZERO"),
+                        "the high-bit test must precede the action-exit-code verdict, "
+                        "or the HRESULT branch is unreachable")
+        self.assertRegex(tail, r"\$u -ge \[uint32\]0x80000000",
+                         "the split must be on the documented high-bit boundary")
+
+    def test_contract_error_code_defects_are_pinned(self):
+        # The contract lists 0x8018000a and 2149056522 as DIFFERENT codes with
+        # DIFFERENT meanings; they are the same integer. And it labels
+        # 0x80180014 "Device Association Tag is not valid", while Microsoft
+        # defines that value as MENROLL_E_DEVICENOTSUPPORTED. Test, not prose,
+        # so a future turn cannot quietly re-import the contract's readings.
+        self.assertEqual(2149056522, 0x8018000A,
+                         "the contract's two codes are one code; any table keyed on "
+                         "both would report one condition twice")
+        menroll = json.loads((ROOT / "agent" / "RESEARCH.jsonl").read_text(encoding="utf-8")
+                             .splitlines()[0] if False else
+                             [l for l in (ROOT / "agent" / "RESEARCH.jsonl").read_text(encoding="utf-8").splitlines()
+                              if json.loads(l)["id"] == "R-0018"][0])
+        blob = menroll["claim"]
+        self.assertIn("DEVICENOTSUPPORTED = 0x80180014", blob.replace("MENROLL_E_", ""),
+                      "0x80180014's documented name must be recorded verbatim")
+        # The PoC must not ship the contract's invented meaning - and this scan
+        # deliberately runs over the RAW source, comments included. Stripping
+        # comments (as the forbidden-API scans must) hides exactly the place a
+        # false claim lives: prose. Mutation N7 put the claim in a comment and
+        # survived every stripped scan (2026-12-04). A genuine retraction is
+        # still allowed, the way the Type-14 guard allows one.
+        for line in self.src.splitlines():
+            if "0x80180014" in line and "Device Association Tag" in line:
+                # NOT an allowance for the word "not": "is NOT valid" is the
+                # claim itself, and a first draft accepted it because "not"
+                # appeared inside it. Only an explicit retraction marker passes.
+                self.assertTrue(re.search(r"retract|unsourced|do not cite|not documented|"
+                                          r"never documented|contract (lists|says|claims)",
+                                          line, re.I),
+                                f"the contract's unsourced meaning for 0x80180014 "
+                                f"reappeared as fact: {line.strip()[:110]}")
+
     def test_no_management_verb_anywhere_in_the_detector(self):
         code = self.code_strings_stripped(self.fn)
         for forbidden in ("Start-ScheduledTask", "Stop-ScheduledTask", "Register-ScheduledTask",

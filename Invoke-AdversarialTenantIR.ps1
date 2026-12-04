@@ -1015,7 +1015,8 @@ $script:MdmPushServiceName      = 'dmwappushservice'                            
 # throttled device as failed - the exact mistake the contract warns about.
 $script:OmadmQueuedResult   = [uint32]0x82AC0204  # SRC: R-0017  # queued, not failed
 $script:OmadmResultPrefix   = [uint32]0x82AC0000  # SRC: R-0017  # OMA-DM family; no published per-code table
-$script:MenrollResultPrefix = [uint32]0x80180000  # SRC: R-0017  # documented MENROLL_E_* table
+$script:MenrollResultPrefix = [uint32]0x80180000  # SRC: R-0017  # documented MENROLL_E_* table (facility 0x18)
+$script:MregisterResultPrefix = [uint32]0x80190000 # SRC: R-0018  # MREGISTER_E_* (facility 0x19); table ends 0x8019000E
 $script:TaskSchedResultHigh = [uint32]0x00040000  # SRC: R-0017  # SCHED_S_*/SCHED_E_* live here
 $script:ResultFamilyMask    = [uint32]0xFFFF0000  # SRC: R-0017
 
@@ -1073,6 +1074,14 @@ function Get-MdmTaskResultClass {
         $family = 'MENROLL'
         $verdict = 'MENROLL-ERROR'
     }
+    elseif (($u -band $script:ResultFamilyMask) -eq $script:MregisterResultPrefix) {
+        # Facility 0x19 is the REGISTRATION family, distinct from enrollment
+        # (R-0018). Microsoft documents MREGISTER_E_* only as far as
+        # 0x8019000E, so a code like 0x80190190 is a real HRESULT in a known
+        # family with an UNDOCUMENTED value - it gets no invented name.
+        $family = 'MREGISTER'
+        $verdict = 'MREGISTER-UNRECOGNISED'
+    }
     elseif (($u -band $script:ResultFamilyMask) -eq $script:OmadmResultPrefix) {
         $family = 'OMA-DM'
         $verdict = 'OMADM-UNRECOGNISED'
@@ -1085,11 +1094,16 @@ function Get-MdmTaskResultClass {
         else { $verdict = 'SCHED-UNRECOGNISED' }
     }
     else {
-        # No high bit and not a scheduler code: the ACTION's own exit code.
-        # 0 is success; anything else needs the program's documentation, which
-        # this function does not have, so it is not called a failure here.
+        # LastTaskResult is the action's exit code when the scheduler ran it, so
+        # a low value is the program's own code and 0 is success. A HIGH-BIT
+        # value with an unrecognised facility is almost certainly an HRESULT the
+        # action's own API returned, and the field cannot tell the two apart
+        # (R-0019). Labelling it an action exit code would send a human to read
+        # the wrong program's documentation, so the two cases are separated.
         $family = 'ACTION'
-        if ($u -eq 0) { $verdict = 'COMPLETED' } else { $verdict = 'ACTION-NONZERO' }
+        if ($u -eq 0) { $verdict = 'COMPLETED' }
+        elseif ($u -ge [uint32]0x80000000) { $verdict = 'HRESULT-UNRECOGNISED' }
+        else { $verdict = 'ACTION-NONZERO' }
     }
 
     return [pscustomobject]@{

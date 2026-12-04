@@ -9,6 +9,16 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-19 MDM/MENROLL/MREGISTER error-code table.** `Get-MdmTaskResultClass` now
+  recognises **four** facilities, not two: `0x8018xxxx` MENROLL (*enrollment*),
+  `0x8019xxxx` MREGISTER (*registration*), `0x82ACxxxx` OMA-DM and `0x0004xxxx`
+  Task Scheduler, plus the action's own exit code. Microsoft documents
+  `MREGISTER_E_*` only to `0x8019000E`, so `0x80190190` — a code the contract
+  itself cites — is reported `MREGISTER-UNRECOGNISED` rather than given a name.
+  An unknown **high-bit** code is now `HRESULT-UNRECOGNISED`, never
+  `ACTION-NONZERO`: `LastTaskResult` cannot distinguish an API failure inside the
+  action from the action's own exit code, so calling it the latter sends a reader
+  to the wrong documentation (R-0019). Mutation-tested **7/7**.
 - **S1-05 MDM push channel.** `Get-MdmPushTaskState` + `Get-MdmTaskResultClass`
   inventory `PushLaunch`/`PushRenewal` per EnterpriseMgmt enrollment folder, the
   `EnterpriseMgmtNonCritical` retry queue, and `dmwappushservice`. Result codes are
@@ -34,6 +44,23 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   mutation-tested **16/16**.
 
 ### Fixed
+- **A defect shipped last turn: `0x80190190` was reported as a program exit code.**
+  Facility `0x19` is the *registration* family, and the classifier had no branch
+  for it, so the contract's own cited code fell through to `ACTION-NONZERO`. The
+  turn that shipped it was headlined "classify by value, never by sign" and no
+  test named an unknown facility — the guard existed, the coverage did not.
+- **The contract's error-code list contains two arithmetic/logic defects.**
+  `2149056522 == 0x8018000a` exactly, so §8 S1 lists **one** code twice under two
+  different meanings ("already-enrolled-elsewhere" and "stale enrollment blocks
+  the autoenroll task"). And `0x80180014` is glossed "Device Association Tag is
+  not valid" when Microsoft defines it as `MENROLL_E_DEVICENOTSUPPORTED`
+  ("platform or version is not supported — upgrade the device"). Surfaced per
+  §5.1 and **pinned by test** so neither reading can be re-imported.
+- **A false claim in a comment is invisible to every scan that strips comments.**
+  Mutation N7 put the contract's invented `0x80180014` meaning in a comment and
+  survived all `code_only()`-based scans — prose is exactly where claims live.
+  The first fix then passed the mutant because its retraction allowance matched
+  the word "not" inside "is *not* valid" (PB-0066).
 - **The contract's "queued, not failed" warning invites the bug it warns about.**
   `0x82AC0204` is not a Task Scheduler constant: every `SCHED_S_` success code
   begins `0x0004` and the scheduler's queued code is `0x00041325`. It is an OMA-DM

@@ -286,6 +286,20 @@
    "pid": null,
    "status": "PASSING",
    "where": "validate.py::V-110 (every playbook entry carries a §6.2 status; ADD defaults to ACTIVE) - mutation: deleting one status key FAILS the check"
+  },
+  {
+   "clause": "§8 S1, §4.4, §6.3",
+   "id": "G-041",
+   "pid": "PB-0066",
+   "status": "PASSING",
+   "where": "MdmPushTaskTest::test_contract_error_code_defects_are_pinned (decimal/hex identity; 0x80180014 named verbatim from the primary table; raw-source scan so a false gloss in a COMMENT fails) - mutation-tested N7"
+  },
+  {
+   "clause": "§8 S1, §6.3",
+   "id": "G-042",
+   "pid": "PB-0066",
+   "status": "PASSING",
+   "where": "MdmPushTaskTest::test_registration_family_is_not_folded_into_enrollment + ::test_unknown_high_bit_code_is_not_called_an_action_exit_code (MREGISTER distinct from MENROLL; high-bit split ordered before the action verdict) - mutation-tested N1-N6"
   }
  ],
  "version": 1

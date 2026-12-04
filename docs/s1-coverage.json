@@ -168,6 +168,15 @@
    "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_no_plaintext_upn_anywhere",
    "evidence": "L0",
    "note": "The one S1 property with a real negative test. §8 S1 EXIT names redaction as required; it is the only EXIT clause currently met."
+  },
+  {
+   "id": "S1-19",
+   "artifact": "MDM/MENROLL/MREGISTER error codes recorded from enrollment and task results",
+   "detector": "Get-MdmTaskResultClass (four sourced facilities + UNRECOGNISED buckets)",
+   "remediation": "NONE (a code is evidence, not an object)",
+   "test": "tests/test_enrollment_fixture.py::MdmPushTaskTest::test_registration_family_is_not_folded_into_enrollment",
+   "evidence": "L0",
+   "note": "Classifies an error/result code by VALUE against Microsoft's published tables and gives every uncovered code an UNRECOGNISED verdict with the raw value recorded verbatim (R-0018, R-0019). FOUR facilities, not two: 0x8018xxxx MENROLL (enrollment), 0x8019xxxx MREGISTER (registration), 0x82ACxxxx OMA-DM, 0x0004xxxx Task Scheduler, plus the action's own exit code. 0x80190190 is facility 0x19 - the contract's §8 S1 lists it among the MDM channel codes without saying it is a DIFFERENT facility from MENROLL, and MREGISTER is documented only to 0x8019000E, so that value gets UNRECOGNISED rather than a name. TWO CONTRACT DEFECTS SURFACED, NOT SILENTLY FIXED (§5.1): the contract lists 0x8018000a and 2149056522 as separate codes with separate meanings, but they are the same integer; and it glosses 0x80180014 as 'Device Association Tag is not valid', while Microsoft defines it as MENROLL_E_DEVICENOTSUPPORTED ('platform or version is not supported'). Both are TESTED so the readings cannot come back. An unknown high-bit code is HRESULT-UNRECOGNISED, never an action exit code. STILL L0: never run."
   }
  ]
 }

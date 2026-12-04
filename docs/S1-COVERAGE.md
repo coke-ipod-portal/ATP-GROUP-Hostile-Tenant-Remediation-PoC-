@@ -10,7 +10,7 @@ than to argue it away.
 
 ## Totals
 
-- Rows: **18**
+- Rows: **19**
 - No detector: **4** — the artifact is named in the contract
   and nothing in the PoC looks for it.
 - Detector is a constant only (path string held, never queried): **2**
@@ -44,6 +44,7 @@ be the defect.
 | S1-16 | .ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs | **NONE** | NONE | **none** | L0 |
 | S1-17 | Rogue-device / device-code artifacts (.pem/.key/.json/.pfx from roadtx, GraphSpy, iAuthFlow-Device) | **NONE** | NONE | **none** | L0 |
 | S1-18 | Redaction of identity material in all S1 output (UPN as hash + length + domain only) | logic | N/A - a property of the tool, not an artifact to remove | `test_no_plaintext_upn_anywhere` | L0 |
+| S1-19 | MDM/MENROLL/MREGISTER error codes recorded from enrollment and task results | logic | NONE (a code is evidence, not an object) | `test_registration_family_is_not_folded_into_enrollment` | L0 |
 
 ## Gaps, in the order they cost the most
 
