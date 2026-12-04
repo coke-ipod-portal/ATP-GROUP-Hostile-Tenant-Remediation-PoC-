@@ -145,11 +145,11 @@
   {
    "id": "S1-16",
    "artifact": ".ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs",
-   "detector": "NONE",
-   "remediation": "NONE",
-   "test": null,
+   "detector": "GATED Get-ProvisioningSurface (documented package folders + MDM diagnostic channel metadata)",
+   "remediation": "GATED",
+   "test": "tests/test_enrollment_fixture.py::ProvisioningSurfaceTest::test_only_documented_folders_are_named",
    "evidence": "L0",
-   "note": "GAP."
+   "note": "Two halves, deliberately read together: a package sitting in a DOCUMENTED engine folder is not a leftover file, it is a re-application surface (C:\\Recovery\\Customizations is applied at every boot; the ProgramData folder is processed in the background past OOBE - R-0024), and the DeviceManagement-Enterprise-Diagnostic-Provider Admin channel is where the engine records whether enrollment ever ran. Where this row could have gone wrong, and did not: (1) the tempting registry tree HKLM\\SOFTWARE\\Microsoft\\Provisioning\\PackageLocations and its numbered slots are UNDOCUMENTED and rest on a single non-Microsoft source that says so itself (R-0026), so at L1 the detector does NOT read it - a test asserts the absence, because guessing at a persistence surface is worse than naming where you stopped; (2) only TWO event IDs carry a Microsoft-published meaning (75 succeeded, 76 failed - R-0025), so every other ID is counted as UNRECOGNISED rather than glossed from the widely-copied 404/813/814/900 tables that no Microsoft page retrieved this turn confirms; (3) Microsoft documents that no 75 and no 76 means autoenrollment never TRIGGERED, a third state, and the detector keeps it three-valued instead of folding it into 'failed'; (4) event MESSAGES are never read - they carry OMA-URI values and tenant identifiers (§17.2) - only channel metadata and IDs; (5) package PRESENCE is never a verdict, because OEM images ship packages and the supported removal path is the Settings provisioning UI, so the zero-package note says 'not a clean bill' in words. Mutation matrix 18/18 after a first pass of 14/18 in which every survivor asserted a token rather than its wiring (PB-0071 again)."
   },
   {
    "id": "S1-17",

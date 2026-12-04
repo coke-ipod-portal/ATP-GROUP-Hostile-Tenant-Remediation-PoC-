@@ -9,6 +9,23 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-16 provisioning packages and the MDM diagnostic channel.**
+  `Get-ProvisioningSurface` inventories the **four documented** `.ppkg` engine
+  folders and reads the `DeviceManagement-Enterprise-Diagnostic-Provider/Admin`
+  channel as **metadata only**. A package in `C:\Recovery\Customizations` is
+  re-applied at every boot and one in `%ProgramData%\Microsoft\Provisioning` keeps
+  being processed past OOBE, so both are persistence surfaces rather than
+  leftovers (R-0024). Only event IDs **75/76** carry a Microsoft-published
+  meaning; every other ID is counted `UNRECOGNISED` rather than glossed from the
+  widely-copied 404/813/814/900 table that no retrieved Microsoft page confirms.
+  No 75 and no 76 is Microsoft's documented third state — autoenrollment never
+  *triggered* — and stays three-valued. Event **messages** are never read (§17.2).
+  Deliberately **not** implemented: `HKLM\SOFTWARE\Microsoft\Provisioning\
+  PackageLocations`, the undocumented tree that wires the folders together and
+  rests on a single non-Microsoft source that says so itself (R-0026) — a test
+  asserts the absence, because guessing at a persistence surface is worse than
+  naming where you stopped. `ProvisioningSurfaceTest` (15 tests),
+  mutation-tested **18/18**.
 - **S1-10 MDM Bridge policy surface.** `Get-MdmPolicySurface` inventories
   `root\cimv2\mdm\dmmap`, separating `./Vendor/MSFT/Policy/Config` (what the
   server **requested**) from `./Vendor/MSFT/Policy/Result` (what was **applied**)

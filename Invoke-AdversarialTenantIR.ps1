@@ -1017,6 +1017,28 @@ $script:MdmPushServiceName      = 'dmwappushservice'                            
 $script:ServiceRegistryRoot   = 'HKLM:\SYSTEM\CurrentControlSet\Services'         # SRC: R-0022
 $script:MdmPushServiceRegPath = 'HKLM:\SYSTEM\CurrentControlSet\Services\dmwappushservice' # SRC: R-0022
 
+# Provisioning and MDM-diagnostic surface (S1-16, R-0024..R-0026).
+# These FOUR folders are the documented ones. The ORDER matters: Customizations
+# is applied by the engine at every boot from the recovery partition, so a stale
+# package there is a re-application surface, not a leftover file.
+# DELIBERATELY ABSENT: HKLM\SOFTWARE\Microsoft\Provisioning\PackageLocations.
+# That tree, its numbered slots and its precedence rule are UNDOCUMENTED (R-0026)
+# and only one non-Microsoft source describes them, so reading it would mean
+# guessing at a persistence surface. A test asserts the absence.
+$script:ProvisioningPackageFolders = @(
+    @{ Path = 'C:\Recovery\Customizations';                           Role = 'applied-by-engine-each-boot' } # SRC: R-0024
+    @{ Path = 'C:\ProgramData\Microsoft\Provisioning';                Role = 'processed-in-background-past-OOBE' } # SRC: R-0024
+    @{ Path = "$env:WINDIR\Provisioning\Packages";                    Role = 'system-context-apply-location' } # SRC: R-0024
+    @{ Path = 'C:\Windows\Provisioning';                              Role = 'image-provisioning-location' } # SRC: R-0024
+)
+$script:MdmDiagnosticChannel = 'Microsoft-Windows-DeviceManagement-Enterprise-Diagnostics-Provider/Admin' # SRC: R-0025
+# Only these two IDs carry a Microsoft-published meaning (R-0025). Everything
+# else in the channel is counted and called UNRECOGNISED by design - the same
+# discipline S1-19 applies to result codes.
+$script:MdmDiagEnrollSucceeded = 75     # SRC: R-0025
+$script:MdmDiagEnrollFailed    = 76     # SRC: R-0025
+$script:ProvisioningPackageExtension = '.ppkg'
+
 # Result-code tables (R-0017). 0x82AC0204 is 'queued' and is NOT a Task
 # Scheduler constant at all: every SCHED_S_ success code begins 0x0004. It is
 # an OMA-DM client code surfacing as the task's exit code, so it is an
@@ -1358,6 +1380,172 @@ function Get-MdmPushServiceState {
     }
     if ($result.SvcHostHosted -eq $true) {
         $bits += 'hosted in svchost.exe, so the service shares a process with other services and per-service process evidence cannot attribute activity to it'
+    }
+
+    $result.Note = ($bits -join ' | ')
+    return $result
+}
+function Get-ProvisioningSurface {
+    <#
+      Inventories provisioning packages (.ppkg) and the MDM diagnostic channel
+      (S1-16, R-0024/R-0025).
+
+      WHY THESE TWO TOGETHER. A package in a documented engine folder is applied
+      by the provisioning engine - in C:\Recovery\Customizations at every boot,
+      and in the ProgramData folder in the BACKGROUND past OOBE. That makes a
+      stale package a re-application surface, not a leftover file. The
+      diagnostic channel is the other half: it is where the engine records what
+      MDM did, and Microsoft documents that the ABSENCE of both autoenrollment
+      success (75) and failure (76) means enrollment never TRIGGERED - a third
+      state that is neither success nor failure.
+
+      WHAT IT REFUSES TO CONCLUDE. Presence of a package is not hostility.
+      OEMs ship packages (an Apps.ppkg in C:\Recovery\Customizations is stock on
+      some hardware), and the supported removal path is the Settings UI, not
+      deletion. So this function reports what is there, where, when it was
+      written, and how big it is - and never a verdict.
+
+      It reads event channel METADATA only (channel existence, record count, and
+      the two documented IDs). Event MESSAGES routinely embed OMA-URI values,
+      tenant identifiers and error text, so message bodies are never read or
+      emitted (§17.2).
+
+      It does NOT enumerate HKLM\SOFTWARE\Microsoft\Provisioning\PackageLocations.
+      That tree is undocumented (R-0026) and only one non-Microsoft source
+      describes it; a detector that guessed at a persistence surface would be
+      worse than one that says where it stopped.
+
+      Returns fixed keys on every path (V-103).
+    #>
+    param()
+
+    $result = [pscustomobject]@{
+        FoldersChecked        = 0
+        FoldersAbsent         = 0
+        PackageCount          = 0
+        Packages              = @()
+        RecoveryPackageCount  = $null
+        BackgroundApplyRisk   = $null
+        EventChannelPresent   = $null
+        EventRecordCount      = $null
+        AutoEnrollSucceeded   = $null
+        AutoEnrollFailed      = $null
+        AutoEnrollNeverRan    = $null
+        UnrecognisedEventIds  = @()
+        EventReadError        = $null
+        IsPartialRead         = $true
+        Note                  = ''
+    }
+
+    $foldersSeen = @()
+    foreach ($f in $script:ProvisioningPackageFolders) {
+        $result.FoldersChecked += 1
+        if (-not (Test-Path -LiteralPath $f.Path)) {
+            $result.FoldersAbsent += 1
+            continue
+        }
+        $foldersSeen += $f.Path
+        # -Force so a package dropped in a hidden folder is still counted; the
+        # engine's glob does not skip hidden entries.
+        $found = @(Get-ChildItem -LiteralPath $f.Path -Filter ('*' + $script:ProvisioningPackageExtension) -File -Force -ErrorAction SilentlyContinue)
+        foreach ($p in $found) {
+            $result.PackageCount += 1
+            $result.Packages += [pscustomobject]@{
+                Folder     = $f.Path
+                Name       = $p.Name
+                Length     = $p.Length
+                LastWrite  = $p.LastWriteTimeUtc.ToString('o')
+                EngineRole = $f.Role
+            }
+        }
+        if ($f.Role -eq 'applied-by-engine-each-boot') { $result.RecoveryPackageCount = $found.Count }
+    }
+
+    # Background-apply risk: the ProgramData folder is the one the engine keeps
+    # processing after OOBE, so a package there outlives the session that made it.
+    $bg = @($result.Packages | Where-Object { $_.EngineRole -eq 'processed-in-background-past-OOBE' })
+    $result.BackgroundApplyRisk = ($bg.Count -gt 0)
+
+    $chCmd = Get-Command -Name Get-WinEvent -ErrorAction SilentlyContinue
+    if ($null -eq $chCmd) {
+        # No cmdlet, no measurement. UNKNOWN, and the partial flag stays set.
+        $result.EventReadError = 'Get-WinEvent unavailable'
+    }
+    else {
+        try {
+            $log = Get-WinEvent -ListLog $script:MdmDiagnosticChannel -ErrorAction Stop
+            $result.EventChannelPresent = [bool]$log.IsEnabled
+            $result.EventRecordCount    = [int]$log.RecordCount
+        }
+        catch {
+            # A channel that does not exist and a channel that cannot be read
+            # are different facts, and neither is "no MDM activity happened".
+            $result.EventChannelPresent = $false
+            $result.EventReadError = $_.Exception.Message
+        }
+
+        if ($result.EventChannelPresent -eq $true) {
+            $ids = @()
+            try {
+                # -MaxEvents bounds the read: a busy channel can hold thousands
+                # of records and this is an inventory, not a forensic export.
+                $evts = @(Get-WinEvent -LogName $script:MdmDiagnosticChannel -MaxEvents 500 -ErrorAction Stop)
+                $ids = @($evts | ForEach-Object { [int]$_.Id })
+            }
+            catch {
+                # -MaxEvents with an empty channel throws "No events were found";
+                # that is zero records, not a failed read.
+                if ($_.Exception.Message -match 'No events were found') { $ids = @() }
+                else { $result.EventReadError = $_.Exception.Message }
+            }
+            if ($null -ne $ids) {
+                $result.AutoEnrollSucceeded = @($ids | Where-Object { $_ -eq $script:MdmDiagEnrollSucceeded }).Count
+                $result.AutoEnrollFailed    = @($ids | Where-Object { $_ -eq $script:MdmDiagEnrollFailed }).Count
+                $result.UnrecognisedEventIds = @($ids |
+                    Where-Object { $_ -ne $script:MdmDiagEnrollSucceeded -and $_ -ne $script:MdmDiagEnrollFailed } |
+                    Sort-Object -Unique)
+                # Documented three-state: neither ID present means autoenrollment
+                # never ran. Only meaningful once the channel really was read.
+                if ($result.EventReadError -eq $null) {
+                    $result.AutoEnrollNeverRan = (($result.AutoEnrollSucceeded + $result.AutoEnrollFailed) -eq 0)
+                }
+            }
+        }
+    }
+
+    # Partial only while something was genuinely unread. A complete read of four
+    # folders plus a readable channel is not partial just because it found little.
+    $result.IsPartialRead = [bool](($null -ne $result.EventReadError) -or ($result.FoldersAbsent -eq $result.FoldersChecked))
+
+    $bits = @()
+    if ($result.PackageCount -eq 0) {
+        $bits += ('no {0} package in {1} documented folder(s), {2} of which do not exist on this build - absence here is inventory, not a clean bill' -f $script:ProvisioningPackageExtension, $result.FoldersChecked, $result.FoldersAbsent)
+    }
+    else {
+        $bits += ('{0} provisioning package(s) across {1} folder(s)' -f $result.PackageCount, @($foldersSeen).Count)
+    }
+    if ($result.RecoveryPackageCount -gt 0) {
+        $bits += ('{0} package(s) in the recovery Customizations folder, which the engine re-applies at boot: these survive a disk-only cleanup and must be removed through the Settings provisioning UI, not deleted' -f $result.RecoveryPackageCount)
+    }
+    if ($result.BackgroundApplyRisk -eq $true) {
+        $bits += 'a package sits in the ProgramData folder, which the engine keeps processing in the background past OOBE'
+    }
+    switch ($result.EventChannelPresent) {
+        $true {
+            $bits += ('MDM diagnostic channel present with {0} record(s): autoenroll succeeded {1}, failed {2}' -f $result.EventRecordCount, $result.AutoEnrollSucceeded, $result.AutoEnrollFailed)
+            if ($result.AutoEnrollNeverRan -eq $true) {
+                $bits += 'neither event 75 nor 76 is present, which Microsoft documents as autoenrollment never having TRIGGERED - not as a failure and not as success (R-0025)'
+            }
+            if ($result.UnrecognisedEventIds.Count -gt 0) {
+                $bits += ('{0} other event ID(s) in the channel are UNRECOGNISED: Microsoft publishes a meaning only for 75 and 76, so these are counted for a human to look up, never interpreted' -f $result.UnrecognisedEventIds.Count)
+            }
+        }
+        $false {
+            $bits += ('MDM diagnostic channel could not be read ({0}): MDM history is UNKNOWN, not empty' -f $result.EventReadError)
+        }
+    }
+    if ($result.PackageCount -gt 0) {
+        $bits += 'package presence is not itself evidence of hostility - OEM images ship packages, and the supported removal path is Settings > Accounts > Access work or school'
     }
 
     $result.Note = ($bits -join ' | ')
@@ -2578,6 +2766,26 @@ function Invoke-Phase {
                     phase = 'S1'; action = 'mdm-push-service-start-observed'; target = $script:MdmPushServiceRegPath; irreversible = $false
                     value_sha256 = $null; value_length = $svcState.StartValue; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
                     note = ("start={0};delayed={1};triggers={2};quote={3};candidates={4};writability={5};channel={6};partial={7}" -f $svcState.StartTypeName, $svcState.DelayedAutoStart, $svcState.TriggerInfoPresent, $svcState.QuoteState, $svcState.HijackCandidateCount, $svcState.Writability, $svcState.SyncChannelVerdict, $svcState.IsPartialRead)
+                } | Out-Null
+
+                # S1-16: provisioning packages and the MDM diagnostic channel.
+                # The two are read together because a package in a documented
+                # engine folder is re-applied, and the channel is where the
+                # engine records whether it ever ran at all.
+                $prov = Get-ProvisioningSurface
+                Write-Output ("[S1-16] {0} folders={1} absent={2} packages={3} recovery={4} backgroundRisk={5} channel={6} records={7} enrollOK={8} enrollFail={9} neverRan={10} unrecognised={11} partialRead={12}" -f `
+                    $script:ProvisioningPackageExtension, $prov.FoldersChecked, $prov.FoldersAbsent, $prov.PackageCount, `
+                    $prov.RecoveryPackageCount, $prov.BackgroundApplyRisk, $prov.EventChannelPresent, $prov.EventRecordCount, `
+                    $prov.AutoEnrollSucceeded, $prov.AutoEnrollFailed, $prov.AutoEnrollNeverRan, `
+                    @($prov.UnrecognisedEventIds).Count, $prov.IsPartialRead)
+                foreach ($pkg in @($prov.Packages)) {
+                    Write-Output ("  ppkg: {0} ({1} bytes, {2}) in {3}" -f $pkg.Name, $pkg.Length, $pkg.LastWrite, $pkg.EngineRole)
+                }
+                Write-Output ("  {0}" -f $prov.Note)
+                Add-JournalEntry -Journal $Journal -Entry @{
+                    phase = 'S1'; action = 'mdm-provisioning-surface-observed'; target = (($script:ProvisioningPackageFolders | ForEach-Object { $_.Path }) -join ';'); irreversible = $false
+                    value_sha256 = $null; value_length = $prov.PackageCount; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
+                    note = ("packages={0};recovery={1};backgroundRisk={2};channel={3};records={4};enrollOK={5};enrollFail={6};neverRan={7};partial={8}" -f $prov.PackageCount, $prov.RecoveryPackageCount, $prov.BackgroundApplyRisk, $prov.EventChannelPresent, $prov.EventRecordCount, $prov.AutoEnrollSucceeded, $prov.AutoEnrollFailed, $prov.AutoEnrollNeverRan, $prov.IsPartialRead)
                 } | Out-Null
             }
 

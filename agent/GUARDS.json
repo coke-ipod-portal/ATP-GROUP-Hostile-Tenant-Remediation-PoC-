@@ -328,6 +328,20 @@
    "pid": null,
    "status": "PASSING",
    "where": "MdmPushServiceStateTest::test_the_image_path_string_is_never_returned + ::test_writability_is_never_measured_or_guessed (shape reported, writability UNKNOWN, string never emitted) - mutation-tested P10"
+  },
+  {
+   "clause": "\u00a78 S1, \u00a76.3",
+   "id": "G-047",
+   "pid": "PB-0072",
+   "status": "PASSING",
+   "where": "ProvisioningSurfaceTest::test_the_undocumented_package_locations_tree_is_never_read + ::test_channel_is_the_documented_admin_channel_not_the_debug_one + ::test_only_two_event_ids_carry_a_published_meaning (documented surface only; undocumented PackageLocations tree absent from code and named as a refusal; only 75/76 glossed) - mutation-tested P7/P13/P15"
+  },
+  {
+   "clause": "\u00a78 S1, \u00a76.3",
+   "id": "G-048",
+   "pid": "PB-0073",
+   "status": "PASSING",
+   "where": "ProvisioningSurfaceTest::test_absence_is_never_worded_as_a_clean_result + ::test_presence_is_not_a_verdict (a zero-package note states its scope and refuses the 'clean' inference; package presence is never called malicious) - mutation-tested P18"
   }
  ],
  "version": 1

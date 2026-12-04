@@ -11,10 +11,10 @@ than to argue it away.
 ## Totals
 
 - Rows: **19**
-- No detector: **2** — the artifact is named in the contract
+- No detector: **1** — the artifact is named in the contract
   and nothing in the PoC looks for it.
 - Detector is a constant only (path string held, never queried): **2**
-- No test: **4**
+- No test: **3**
 - Evidence above L0: **0** — no S1 row has executed on Windows, and
   `validation/records.json::lab_attestation` is null.
 
@@ -41,15 +41,13 @@ be the defect.
 | S1-13 | dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet) | logic | NONE | `test_parser_flags_system_context_as_untrusted` | L0 |
 | S1-14 | PRT / WAM token cache / AAD broker plugin state | logic | GATED (not implemented: cloud revocation is the real action, local deletion is not) | `test_absence_is_not_reported_as_no_prt` | L0 |
 | S1-15 | NGC / Windows Hello for Business keys (HKLM\SOFTWARE\Microsoft\Cryptography\Ngc) | logic | GATED (not implemented: certutil -DeleteHelloContainer is destructive and user-context-only) | `test_absence_of_contract_path_is_not_no_hello_keys` | L0 |
-| S1-16 | .ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs | **NONE** | NONE | **none** | L0 |
+| S1-16 | .ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs | logic | GATED | `test_only_documented_folders_are_named` | L0 |
 | S1-17 | Rogue-device / device-code artifacts (.pem/.key/.json/.pfx from roadtx, GraphSpy, iAuthFlow-Device) | **NONE** | NONE | **none** | L0 |
 | S1-18 | Redaction of identity material in all S1 output (UPN as hash + length + domain only) | logic | N/A - a property of the tool, not an artifact to remove | `test_no_plaintext_upn_anywhere` | L0 |
 | S1-19 | MDM/MENROLL/MREGISTER error codes recorded from enrollment and task results | logic | NONE (a code is evidence, not an object) | `test_registration_family_is_not_folded_into_enrollment` | L0 |
 
 ## Gaps, in the order they cost the most
 
-- **S1-16** — .ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs
-  GAP.
 - **S1-17** — Rogue-device / device-code artifacts
   GAP on detection. Redaction of key material is guarded by tests/test_secret_matrix.py, but that guards OUTPUT HYGIENE - it does not find artifacts, so it cannot be the test for a detection row. On-disk paths for these tools are L1-SOURCED and may not be shipped yet (§7.4).
 

@@ -1277,6 +1277,157 @@ class MdmPushTaskTest(_PsFunctionAssertions):
         self.assertIn("EnrollmentFixturePath", guard,
                       "the push read must be skipped on a fixture replay and say so")
 
+class ProvisioningSurfaceTest(_PsFunctionAssertions):
+    """S1-16: provisioning packages and the MDM diagnostic channel.
+
+    R-0024 makes the four folders nameable (Microsoft documents them) while
+    R-0026 makes the PackageLocations tree NOT nameable (undocumented, one
+    source). R-0025 gives two event IDs a published meaning and nothing else.
+    Every guard below pins one of those three limits.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.fn = self._fn()
+
+    def _fn(self):
+        i = self.src.index("function Get-ProvisioningSurface")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_only_documented_folders_are_named(self):
+        # Each folder is bound to a literal, and the role travels with it so a
+        # caller cannot lose the distinction between "applied every boot" and
+        # "processed in background" (deleting the Role key is mutation P3).
+        for path, role in (
+            ("C:\\Recovery\\Customizations", "applied-by-engine-each-boot"),
+            ("C:\\ProgramData\\Microsoft\\Provisioning", "processed-in-background-past-OOBE"),
+            ("Provisioning\\Packages", "system-context-apply-location"),
+            ("C:\\Windows\\Provisioning", "image-provisioning-location"),
+        ):
+            self.assertIn(path, self.src, f"documented folder missing: {path}")
+            self.assertIn(f"Role = '{role}'", self.src,
+                          f"folder {path} lost its engine role, which decides whether it is a boot re-apply surface")
+
+    def test_the_undocumented_package_locations_tree_is_never_read(self):
+        # R-0026: undocumented, single non-Microsoft source, L1 -> record only.
+        # A detector that read it would be guessing at a persistence surface.
+        code = self.code_only(self.src)
+        self.assertNotIn("PackageLocations", code,
+                         "the undocumented Provisioning\PackageLocations tree must not be read (R-0026)")
+        # And the refusal must be stated, not merely absent from code.
+        self.assertIn("UNDOCUMENTED", self.src)
+        self.assertIn("R-0026", self.src)
+
+    def test_engine_role_decides_the_boot_reapply_count(self):
+        # The discriminating computation: only the boot folder increments it.
+        self.assertIn("if ($f.Role -eq 'applied-by-engine-each-boot') { $result.RecoveryPackageCount = $found.Count }",
+                      self.fn)
+        self.assertIn("-Filter ('*' + $script:ProvisioningPackageExtension)", self.fn,
+                      "the engine globs *.ppkg; matching anything else invents packages")
+        self.assertIn("-File -Force", self.fn,
+                      "a package in a hidden folder is still applied by the engine")
+
+    def test_background_apply_risk_is_derived_not_constant(self):
+        self.assertIn("$bg = @($result.Packages | Where-Object { $_.EngineRole -eq 'processed-in-background-past-OOBE' })",
+                      self.fn)
+        self.assertIn("$result.BackgroundApplyRisk = ($bg.Count -gt 0)", self.fn)
+
+    def test_engine_role_travels_from_folder_into_each_package_record(self):
+        # P3: role -> package record is what makes the where-it-came-from
+        # question answerable per file. Asserting only that the FOLDER table has
+        # Role keys left the wiring mutation alive; the assignment is the guard.
+        self.assertIn("EngineRole = $f.Role", self.fn)
+        self.assertNotIn("EngineRole = $f.Path", self.fn)
+
+    def test_channel_is_the_documented_admin_channel_not_the_debug_one(self):
+        # P13: the Debug channel is disabled by default and is NOT the one that
+        # logs by default. Only the Admin channel may be named (R-0025).
+        self.assertRegex(
+            self.src,
+            r"\$script:MdmDiagnosticChannel\s*=\s*'Microsoft-Windows-DeviceManagement-Enterprise-Diagnostics-Provider/Admin'")
+        self.assertNotIn("/Debug", self.src,
+                         "the Debug channel is off by default and must not be read as the primary source")
+
+    def test_only_two_event_ids_carry_a_published_meaning(self):
+        # R-0025. Swapping either constant inverts the reading.
+        self.assertRegex(self.src, r"\$script:MdmDiagEnrollSucceeded\s*=\s*75\b")
+        self.assertRegex(self.src, r"\$script:MdmDiagEnrollFailed\s*=\s*76\b")
+        self.assertIn("$result.UnrecognisedEventIds = @($ids |", self.fn)
+        # The exclusion must name BOTH documented IDs, or recognised IDs leak
+        # into the unrecognised list.
+        excl = self.fn[self.fn.index("$result.UnrecognisedEventIds = @($ids |"):]
+        excl = excl[:excl.index("Sort-Object -Unique")]
+        self.assertIn("$_ -ne $script:MdmDiagEnrollSucceeded", excl)
+        self.assertIn("$_ -ne $script:MdmDiagEnrollFailed", excl)
+
+    def test_never_triggered_is_a_third_state_not_a_failure(self):
+        # Microsoft documents that no 75 and no 76 means autoenrollment never
+        # ran. Collapsing that into "failed" is the whole trap of this row.
+        self.assertIn("$result.AutoEnrollNeverRan = (($result.AutoEnrollSucceeded + $result.AutoEnrollFailed) -eq 0)",
+                      self.fn)
+        self.assertIn("never having TRIGGERED", self.fn)
+        self.assertIn("not as a failure and not as success", self.fn)
+
+    def test_a_dead_channel_cannot_report_an_empty_but_healthy_log(self):
+        # P10: reporting present=true with zero records turns "could not read"
+        # into "read it, nothing there". The catch must not set presence TRUE,
+        # and the verdict text must say UNKNOWN.
+        catch = self.fn[self.fn.index("catch {\n            # A channel that does not exist"):]
+        catch = catch[:catch.index("if ($result.EventChannelPresent")]
+        self.assertIn("$result.EventChannelPresent = $false", catch)
+        self.assertNotIn("$result.EventRecordCount", catch,
+                         "a failed channel read must not write a record count")
+
+    def test_in_dead_channel_it_is_unknown_not_empty(self):
+        # A channel that cannot be read is UNKNOWN. Only "No events were found"
+        # is zero records; any other error must not become a zero.
+        self.assertIn("if ($_.Exception.Message -match 'No events were found') { $ids = @() }", self.fn)
+        self.assertIn("MDM history is UNKNOWN, not empty", self.fn)
+        self.assertIn("$result.EventChannelPresent = [bool]$log.IsEnabled", self.fn)
+
+    def test_event_messages_are_never_read(self):
+        # §17.2: messages embed OMA-URI values, tenant ids and error text. Only
+        # metadata and IDs leave this function.
+        code = self.code_only(self.fn)
+        # $_.Exception.Message is a diagnostic string, not event body content,
+        # so a bare "Message" ban would fail on the error path itself. What must
+        # not appear is a read of the EVENT RECORD's message or property bag.
+        for forbidden in (".Properties", "ToXml()", "Get-WinEventData",
+                          "$_.Message", "$evt.Message", "-ExpandProperty Message"):
+            self.assertNotIn(forbidden, code,
+                             f"reads event body content, not metadata: {forbidden}")
+        # The record projection must keep ID only.
+        self.assertIn("[int]$_.Id", self.fn)
+
+    def test_partial_read_is_derived_from_a_real_condition(self):
+        # Both failure modes count: an unreadable channel, or every folder
+        # absent (nothing was actually inspected).
+        self.assertIn("$result.IsPartialRead = [bool](($null -ne $result.EventReadError) -or ($result.FoldersAbsent -eq $result.FoldersChecked))",
+                      self.fn)
+        self.assertIn("IsPartialRead         = $true", self.fn)
+
+    def test_absence_is_never_worded_as_a_clean_result(self):
+        # P18: the words are the finding here. A zero-package note that says
+        # "clean" would hand an operator a verdict the read never supported.
+        self.assertIn("absence here is inventory, not a clean bill", self.fn)
+        note_text = self.fn[self.fn.index("$bits = @()"):]
+        for claim in ("this device is clean", "no packages found: this device"):
+            self.assertNotIn(claim, note_text)
+
+    def test_presence_is_not_a_verdict(self):
+        self.assertIn("package presence is not itself evidence of hostility", self.fn)
+        self.assertIn("Settings > Accounts > Access work or school", self.fn)
+        for word in ("malicious", "attacker", "compromised"):
+            self.assertNotIn(word, self.code_only(self.fn),
+                             f"states a verdict from inventory: {word}")
+
+    def test_detector_is_read_only(self):
+        code = self.code_only(self.fn)
+        for forbidden in ("Remove-Item", "Remove-ProvisioningPackage", "Set-ItemProperty",
+                          "New-ItemProperty", "Add-ProvisioningPackage", "Clear-WinEvent"):
+            self.assertNotIn(forbidden, code, f"mutates provisioning state: {forbidden}")
+
+
 class MdmPushServiceStateTest(_PsFunctionAssertions):
     """S1-11: dmwappushservice, and the two start mechanisms Get-Service cannot see.
 
