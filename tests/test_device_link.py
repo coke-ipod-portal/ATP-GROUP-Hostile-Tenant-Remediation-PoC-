@@ -249,6 +249,162 @@ class DeviceLinkPrivilegeTest(unittest.TestCase):
         self.assertIn("privilege-restore-failed", dl)
 
 
+class AssociationTokenReadTest(unittest.TestCase):
+    """S2-02: the pre-removal forensic read.
+
+    No pwsh here, so the decode is never executed. What is asserted is the set of
+    properties that make it safe and honest: it cannot return content, it cannot
+    claim a signature check it did not perform, and it does not collapse distinct
+    failures into one verdict.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        i = self.src.index("function Read-DeviceLinkAssociationToken")
+        self.fn = self.src[i:i + self.src[i:].index("\nfunction Get-DeviceLinkState")]
+        self.code = strip_comments(self.fn)
+
+    # ---- redaction: the load-bearing property ----
+
+    def test_no_returned_field_can_hold_token_text(self):
+        # Every property the function returns is enumerated; none may be a string
+        # that carries payload. Lengths, hashes, names and verdicts only.
+        fields = re.findall(r"^\s{4,8}(\w+)\s{2,}=", self.fn, re.MULTILINE)
+        self.assertIn("RawSha256", fields)
+        self.assertIn("RawLength", fields)
+        forbidden = [f for f in fields if re.search(r"(Token|Payload|Text|Raw|Jwt|Body)", f)
+                     and f not in ("RawLength", "RawSha256")]
+        self.assertEqual(forbidden, [], f"fields that could carry token content: {forbidden}")
+
+    def test_decompressed_text_is_never_returned_or_printed(self):
+        # $text holds the decoded JWT. It may be inspected and must be discarded.
+        self.assertIn("$text = $null", self.code, "the decoded text must be explicitly dropped")
+        self.assertNotRegex(self.code, r"Write-(Output|Host|Verbose|Warning)[^\n]*\$text")
+        self.assertNotRegex(self.code, r"return\s+\$text")
+        # And it must never reach the result object.
+        self.assertNotRegex(self.code, r"\$r\.\w+\s*=\s*\$text")
+
+    def test_claim_values_are_never_extracted(self):
+        # Only .PSObject.Properties.Name may be used - never a named claim access.
+        self.assertIn("PSObject.Properties.Name", self.code)
+        for claim in ("tenantId", "linkId", "tpmKeyId", "discoveryUrl", "deviceModel"):
+            self.assertNotRegex(self.code, rf"\$claims\.{claim}\b",
+                                f"{claim} must not be read by name")
+            self.assertNotRegex(self.code, rf"\$claims\[['\"]{claim}")
+
+    def test_unexpected_claims_are_counted_not_named(self):
+        self.assertIn("ClaimsUnexpected", self.fn)
+        # A names list of unrecognised claims would put new identifying strings in
+        # the report; the field must be an int count.
+        self.assertRegex(self.fn, r"ClaimsUnexpected\s*=\s*0")
+        self.assertNotIn("ClaimsUnexpectedNames", self.fn)
+        # The ASSIGNMENT must end in .Count - asserting only the initialiser lets
+        # the array of names through while the zero default keeps the test green.
+        assigns = [ln.strip() for ln in self.code.splitlines()
+                   if ln.strip().startswith("$r.ClaimsUnexpected =")]
+        self.assertEqual(len(assigns), 1, assigns)
+        self.assertTrue(assigns[0].endswith(".Count"),
+                        f"ClaimsUnexpected must be a count, got: {assigns[0]}")
+        # No returned property may hold the raw name list: every assignment that
+        # projects $names must reduce it first.
+        for ln in self.code.splitlines():
+            st = ln.strip()
+            if st.startswith("$r.") and "@($names" in st:
+                self.assertTrue(st.endswith(".Count"), f"names leak: {st}")
+
+    # ---- the signature verdict ----
+
+    def test_signature_status_is_never_validated(self):
+        # No issuer key ships, and the tool makes no network calls. 'VALIDATED' in
+        # any form would be a claim this build cannot support.
+        self.assertIn("SigStatus          = 'NOT-VALIDATED'", self.fn)
+        self.assertNotIn("'VALID'", self.fn)
+        self.assertNotIn("'VERIFIED'", self.fn)
+        # The reason must travel with the field, not be left to documentation.
+        self.assertIn("SigStatusReason", self.fn)
+        self.assertIn("no network calls", self.fn)
+
+    def test_no_crypto_verification_call_is_reachable(self):
+        for banned in ("VerifyData", "VerifyHash", "CheckSignature", "RSACryptoServiceProvider",
+                       "ImportFromPem", "X509Certificate2"):
+            self.assertNotIn(banned, self.code, f"{banned} implies a signature check")
+
+    # ---- the padding trap ----
+
+    def test_buffer_is_sliced_to_the_reported_length_before_hashing(self):
+        # $RawLength is the byte count the API returned; the buffer is a fixed
+        # 8192 bytes. Hashing the whole buffer digests ~6800 bytes of zeros that
+        # are not the token - and gzip tolerates trailing bytes, so the
+        # decompression would still succeed and nothing would complain.
+        self.assertIn("[System.Array]::Copy($RawBytes, $payload, $RawLength)", self.fn)
+        self.assertIn("Get-Sha256Hex -Bytes $payload", self.fn)
+        self.assertNotIn("Get-Sha256Hex -Bytes $RawBytes", self.fn)
+        self.assertIn("$RawLength -gt $RawBytes.Length", self.fn)
+
+    # ---- three-valued decompression ----
+
+    def test_distinct_encoding_verdicts_exist(self):
+        # R-0035: an independent implementation also tries plain UTF-8 and Deflate.
+        # Those must not collapse into "not gzip" - that is a false negative on a
+        # readable association.
+        for fmt in ("'PLAINTEXT-UNSUPPORTED'", "'DEFLATE-UNSUPPORTED'", "'UNDECODABLE'", "'NOT-JWT'", "'JWT'"):
+            self.assertIn(fmt, self.fn, f"missing distinct verdict {fmt}")
+
+    def test_corrupt_payload_is_not_reported_as_absent(self):
+        # The object is initialised Present=$false, which is correct. What must not
+        # happen is a corrupt payload setting it BACK to false after the bytes were
+        # successfully read - that would report "no association" for a device whose
+        # association exists but cannot be decoded.
+        self.assertEqual(self.fn.count("Present            = $false"), 1,
+                         "Present=$false may only appear in the initialiser")
+        self.assertEqual(self.code.count("$r.Present = $false"), 0,
+                         "no failure path may downgrade a read payload to absent")
+        self.assertIn("'UNDECODABLE'", self.fn)
+        self.assertIn("contents unknown", self.fn)
+
+    def test_not_gzip_is_not_silently_decompressed_anyway(self):
+        # Without the magic check, garbage bytes are handed to GZipStream and the
+        # exception is indistinguishable from a corrupt token.
+        self.assertIn("$script:GzipMagic", self.fn)
+        self.assertRegex(self.fn, r"\$isGzip\s*=\s*\(")
+
+    def test_nbf_is_in_the_documented_claim_list(self):
+        # R-0035: both sources that discuss temporal claims mention nbf.
+        self.assertIn("'nbf'", self.src)
+        block = self.src[self.src.index("$script:DeviceLinkJwtClaimNames"):]
+        block = block[:block.index(")   # SRC: R-0035")]
+        for name in ("tid", "tenantId", "iss", "aud", "linkId", "tpmKeyId",
+                     "deviceIdKeyType", "deviceModel", "discoveryUrl", "iat", "exp", "nbf"):
+            self.assertIn(f"'{name}'", block, f"{name} missing from the documented claim list")
+
+
+    # ---- the call site ----
+
+    def test_state_probe_calls_the_reader_with_the_reported_length(self):
+        # $rc is the byte count the firmware API returned, NOT a status code.
+        # Passing the buffer's fixed capacity, or a literal, would hash padding.
+        i = self.src.index("function Get-DeviceLinkState")
+        body = strip_comments(self.src[i:i + self.src[i:].index("\nfunction Get-")])
+        calls = [ln.strip() for ln in body.splitlines()
+                 if "Read-DeviceLinkAssociationToken" in ln]
+        self.assertEqual(len(calls), 1, f"expected exactly one call site, got {calls}")
+        after = calls[0].split("Read-DeviceLinkAssociationToken", 1)[1]
+        args = re.findall(r"-\w+\s+\S+", after)
+        self.assertEqual(args, ["-RawBytes $buf", "-RawLength ([int]$rc)"],
+                         "wrong arguments at the call site")
+
+    def test_reader_is_only_called_for_the_compressed_variable(self):
+        i = self.src.index("function Get-DeviceLinkState")
+        body = strip_comments(self.src[i:i + self.src[i:].index("\nfunction Get-")])
+        # Reading e.g. DeviceLinkId (a bare GUID) through the JWT decoder would
+        # produce a DEFLATE-UNSUPPORTED verdict that looks like a fault.
+        self.assertIn("$name -eq 'DeviceLinkJwtCompressed'", body)
+
+    def test_reader_result_is_exposed_on_the_state_object(self):
+        self.assertIn("AssociationToken      = $null", self.src)
+        self.assertIn("$result.AssociationToken = Read-DeviceLinkAssociationToken", self.src)
+
+
 class FirmwareMarshallingTest(unittest.TestCase):
     """The P/Invoke declarations must match how PowerShell actually calls them.
 

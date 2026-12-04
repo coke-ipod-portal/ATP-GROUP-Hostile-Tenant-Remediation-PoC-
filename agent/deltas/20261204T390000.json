@@ -1,0 +1,63 @@
+{
+ "turn": "2026-12-04T390000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0088",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0035"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A byte buffer and an integer come back from an API together, and the integer looks like a status code.",
+    "wrong_assumption": "`$rc -gt 0` means success, so `$rc` is a status/enum and the buffer is the value.",
+    "root_cause": "GetFirmwareEnvironmentVariableW returns the byte LENGTH written, or 0 on failure, into a caller-allocated array. The buffer is a fixed 8192 bytes and the tail past the returned length is zero padding. Hashing or decompressing the whole array digests ~6800 bytes that are not the token: the digest is stable and therefore looks right, and gzip IGNORES TRAILING BYTES so the decompression still succeeds. Nothing throws, nothing looks wrong, and the evidence is quietly wrong.",
+    "correction": "When a length is returned alongside a caller-sized buffer, the slice to that length is the value. Treat 'the buffer' and 'the value' as different objects and never let the padded buffer reach a hash, a decoder or a size check. Write the structural test before the defect can be introduced: assert the slice call, and assert the call site passes the returned length rather than the array length.",
+    "oracle": "bash: python3 /tmp/mut34.py -> 10/10 killed; MT-01 (hash $RawBytes) and MT-02 (pass $bufferSize) both die on AssociationTokenReadTest",
+    "guard": "tests/test_device_link.py::AssociationTokenReadTest::test_buffer_is_sliced_to_the_reported_length_before_hashing + ::test_state_probe_calls_the_reader_with_the_reported_length",
+    "sig": "c4a1e7b93f0d2a6c58be41d7a90f3621ce8b5d47"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0089",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0035"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A test asserts a property of a returned object, and the property is initialised in the object literal to a safe value.",
+    "wrong_assumption": "`assertRegex(fn, r'ClaimsUnexpected\\s*=\\s*0')` proves the field is a count, because 0 is a count.",
+    "root_cause": "The assertion matched the INITIALISER. The mutant replaced the later `.Count` assignment with the raw array of claim names and every test stayed green: the field was still declared `= 0`, so the only assertion on it passed. Mutation testing caught it; reading the test would not have. This is the hollow-assertion class in a new costume - the guard checked that a safe default existed, not that an unsafe value could not be assigned.",
+    "correction": "Assert the ASSIGNMENT, not the declaration, whenever the risk is what gets written later. Enumerate the lines that assign to the field, assert their count, and assert the shape of each (e.g. ends with `.Count`). Then confirm with a mutant that replaces the assignment with the unsafe value.",
+    "oracle": "bash: python3 /tmp/mut34.py -> MT-05 survived before the fix, killed after",
+    "guard": "tests/test_device_link.py::AssociationTokenReadTest::test_unexpected_claims_are_counted_not_named",
+    "sig": "8f2b0c6a41d9e5377bc2a0184de6f902b3c7a125"
+   }
+  }
+ ]
+}

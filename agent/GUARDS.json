@@ -440,6 +440,20 @@
    "pid": "PB-0087",
    "status": "PASSING",
    "where": "FirmwareMarshallingTest - no write-through to a value-type struct field in either privilege path; the whole field is assigned from a boxed struct; mutation A2/A3"
+  },
+  {
+   "clause": "§8 S2",
+   "id": "G-063",
+   "pid": "PB-0088",
+   "status": "PASSING",
+   "where": "AssociationTokenReadTest - the firmware buffer is sliced to the returned length before hashing or decoding; the call site passes $rc, not $bufferSize; mutation MT-01/MT-02/MT-03"
+  },
+  {
+   "clause": "§8 S2",
+   "id": "G-064",
+   "pid": "PB-0089",
+   "status": "PASSING",
+   "where": "AssociationTokenReadTest - every assignment projecting claim names must reduce to .Count; guards the ASSIGNMENT, not the safe initialiser; mutation MT-05"
   }
  ],
  "version": 1

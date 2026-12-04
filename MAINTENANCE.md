@@ -13,12 +13,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (51 checks, 327 tests) · S5 reviewed + runbook written, unrun ·
-  S3/S10/S4/S6 not started · **S2: 4 coverage rows, 1 detected (PARTIAL), 3 NONE by
+  (L1) · S8 strong (52 checks, 341 tests) · S5 reviewed + runbook written, unrun ·
+  S3/S10/S4/S6 not started · **S2: 4 coverage rows, 2 carrying a detector (S2-01,
+  S2-02 read-not-validated), 2 NONE by
   deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
+- last 3 completed: S2-02 pre-removal JWT forensic read (10/10 mutation) ·
+  S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
   S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
   S1-17 rogue-device artifacts, 15/15
 - open P1/P2: 1/3 · drift 2 (normal work)
@@ -29,6 +31,21 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a2. **Turn 34 added the pre-removal forensic read (S2-02).** `Read-DeviceLinkAssociationToken`
+   reads `DeviceLinkJwtCompressed` and reports presence, byte length, the SHA-256 of
+   the SLICED value, an encoding verdict, the RS256 alg, the segment count, which
+   DOCUMENTED claim NAMES are present, and how many are unrecognised - as a COUNT.
+   It never returns the token, the decompressed text, or any claim value, and
+   `SigStatus` is `NOT-VALIDATED` with a reason attached, because no issuer key ships
+   and the tool makes no network calls. Two things were learned rather than assumed:
+   the firmware API returns a BYTE LENGTH against a fixed 8192-byte buffer, so the
+   slice is load-bearing (hashing the buffer digests padding and gzip ignores
+   trailing bytes, so the defect would have been silent); and R-0035 shows an
+   independent implementation tries plain UTF-8 and Deflate as well as gzip, so
+   those cases get their own verdicts (`PLAINTEXT-UNSUPPORTED`,
+   `DEFLATE-UNSUPPORTED`) instead of collapsing into "not gzip" - which would have
+   reported a readable association as unreadable. Both decode paths are NOT
+   implemented; recording them as unsupported is the honest state.
 0a. **Turn 33 repaired the S2 detector's P/Invoke surface.** The firmware read was
    declared with `IntPtr pBuffer` but called with a `byte[]`, so every probe would
    have thrown and the detector could never have reported ASSOCIATED - honest and
@@ -150,9 +167,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 31 (2026-12-04T00s160, ADOPT): **drift 2** — advisory_debt 2
 - turn 32 (2026-12-04T00s170, ADOPT): **drift 2** — advisory_debt 2
 - turn 33 (2026-12-04T00s180, ADOPT): **drift 2** — advisory_debt 2
+- turn 34 (2026-12-04T00s190, ADOPT): **drift 2** — advisory_debt 2
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **28 claims, 27 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **35 claims, 34 VALID, 1 EXPIRED**. R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and

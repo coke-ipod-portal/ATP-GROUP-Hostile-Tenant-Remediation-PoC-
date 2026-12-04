@@ -9,6 +9,29 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S2-02 — the pre-removal forensic read of `DeviceLinkJwtCompressed`.**
+  `Read-DeviceLinkAssociationToken` now sits behind `Get-DeviceLinkState` and
+  reports, for the compressed association: presence, the *sliced* byte length, the
+  SHA-256 of that slice, an encoding verdict, the JWT header `alg`, the segment
+  count, which **documented claim names** are present, and how many are
+  unrecognised — **as a count, never a list**. It returns no token, no decompressed
+  text and no claim value, and `SigStatus` is always `NOT-VALIDATED` with its
+  reason travelling alongside, because no issuer key ships and the tool makes no
+  network calls. Two corrections came from evidence rather than design:
+  - **The slice is load-bearing.** `GetFirmwareEnvironmentVariableW` returns the
+    value's *byte length* into a caller-allocated array that is a fixed 8192 bytes.
+    Hashing or decompressing the whole array digests ~6,800 bytes of zero padding —
+    and gzip **ignores trailing bytes**, so the decompression would still succeed
+    and the wrong digest would look perfectly plausible. Nothing would have thrown.
+  - **gzip is not the only encoding.** R-0035 shows an independent implementation
+    also tries plain UTF-8 and Deflate. Treating "not gzip" as one verdict would
+    report a readable association as unreadable, so
+    `PLAINTEXT-UNSUPPORTED` and `DEFLATE-UNSUPPORTED` are now distinct. Neither
+    decode path is implemented; both are recorded as *unsupported*.
+  14 tests (45 in the Device Link suite), 10/10 mutants killed. Mutation found a
+  real gap in the tests first: `MT-05` survived because the redaction assertion
+  checked the field's safe *initialiser* (`= 0`) and never the assignment, so
+  swapping `.Count` for the raw name array left the suite green (PB-0089).
 - **S2 begins — `Get-DeviceLinkState`, a read-only UEFI Device Link detector
   (surface advance out of S1).** Device Link is the only *local* proof of tenant
   affiliation and the only artifact that survives a wipe, a reinstall and an

@@ -2400,6 +2400,22 @@ $script:DeviceLinkVariableNames = @(
 # whole namespace is a DIFFERENT failure and must not be reported as "clean".
 $script:UefiErrorNotFound = 203   # SRC: R-0031 (ERROR_ENVVAR_NOT_FOUND, from removal read-back)
 
+# S2-02 forensic-read constants (R-0035). The claim set below is the ONLY list of
+# claim names any source publishes for the association JWT. It is used to build a
+# per-claim PRESENCE map - "which documented claims are present" - and never to
+# read a value. A claim outside this list is counted, named, and left alone.
+$script:DeviceLinkJwtClaimNames = @(
+    'tid'; 'tenantId'; 'iss'; 'aud'; 'linkId'; 'tpmKeyId';
+    'deviceIdKeyType'; 'deviceModel'; 'discoveryUrl'; 'iat'; 'exp'; 'nbf'
+)   # SRC: R-0035
+# gzip magic. Checked BEFORE handing bytes to a decompressor so "not gzip" is a
+# verdict rather than an exception indistinguishable from a corrupt payload.
+$script:GzipMagic = @(0x1F, 0x8B)   # SRC: R-0035
+# A signed JWT has three dot-separated segments. The presence check is structural
+# only; nothing is decoded for its content.
+$script:JwtSegmentCount = 3   # SRC: R-0035
+
+
 function Enable-SystemEnvironmentPrivilege {
     <#
       S2 step 1 (contract §8): elevation plus an explicit
@@ -2556,6 +2572,172 @@ function Disable-SystemEnvironmentPrivilege {
     catch { return $false }
 }
 
+function Read-DeviceLinkAssociationToken {
+    <#
+      S2-02: the PRE-REMOVAL forensic read, contract §8 S2 step 2.
+
+      WHAT THIS RETURNS, AND WHAT IT REFUSES TO RETURN.
+      Returns: raw length, raw SHA-256, a gzip verdict, and - when the payload
+      decompresses - the header algorithm, the JWT segment count, the set of
+      DOCUMENTED claim NAMES present, and an explicit sig_status.
+
+      It does NOT return the token, the decompressed text, or any claim VALUE.
+      That is not conservatism for its own sake: DeviceLinkJwtCompressed is a
+      tenant-signed credential naming the tenant, the device and the TPM key. A
+      forensic read that prints it has copied a credential into a report, a
+      journal and whatever terminal scrolled past - §17.2 forbids exactly that.
+      The operator does not need the bytes to act; they need to know that the
+      association exists, which tenant it names, and whether they can trust it.
+
+      sig_status IS THE POINT. No issuer public key ships with this tool and the
+      tool makes no network calls, so the signature is NEVER validated here. An
+      unvalidated JWT is UNVERIFIED evidence (contract §8 S2 step 2) and the
+      only honest value is 'NOT-VALIDATED'. A future phase may add real
+      verification against a fetched key; until then the verdict must not imply
+      a check that did not happen.
+
+      EVERY OUTCOME IS THREE-VALUED. Not-gzip, decompressed-but-not-a-JWT, and
+      could-not-decompress are three different facts and a report that collapses
+      them into "unreadable" has thrown away the distinction that matters.
+    #>
+    param(
+        [Parameter(Mandatory)][AllowEmptyCollection()][byte[]]$RawBytes,
+        [Parameter(Mandatory)][int]$RawLength
+    )
+
+    $r = [pscustomobject]@{
+        Present            = $false
+        RawLength          = 0
+        RawSha256          = $null
+        # NONE | UNDECODABLE | DEFLATE-UNSUPPORTED | PLAINTEXT-UNSUPPORTED | NOT-JWT | JWT
+        # The two UNSUPPORTED verdicts exist because R-0035 shows an independent
+        # implementation also tries plain UTF-8 and Deflate. Collapsing those into
+        # "not gzip" would report a readable association as unreadable.
+        Format             = 'NONE'
+        HeaderAlg          = $null
+        SegmentCount       = 0
+        ClaimsDocumented   = @()             # names from the published list that are present
+        ClaimsUnexpected   = 0               # count only; names are not recorded
+        SigStatus          = 'NOT-VALIDATED' # never any other value in this build
+        SigStatusReason    = 'no issuer key is available and this tool makes no network calls'
+        IsPartialRead      = $true
+        Note               = ''
+    }
+
+    if ($RawLength -le 0) {
+        $r.Note = 'no payload to read - absence is NOT the same as an unvalidated association'
+        return $r
+    }
+    $r.Present = $true
+
+    # THE SLICE IS LOAD-BEARING. $RawLength is what the API returned; the buffer is
+    # a fixed 8192 bytes and anything past $RawLength is zero padding. Hashing the
+    # whole buffer would digest ~6800 bytes of zeros that are not part of the
+    # token, producing a stable but WRONG digest - and gzip tolerates trailing
+    # bytes, so the decompression would still succeed and nothing would object.
+    if ($RawLength -gt $RawBytes.Length) {
+        $r.Format = 'UNDECODABLE'
+        $r.Note = 'reported length exceeds the buffer - refusing to hash a partial value'
+        return $r
+    }
+    $payload = New-Object byte[] $RawLength
+    [System.Array]::Copy($RawBytes, $payload, $RawLength)
+
+    $r.RawLength = $payload.Length
+    $r.RawSha256 = Get-Sha256Hex -Bytes $payload
+
+    # Encoding verdict BEFORE decompression, so each case has its own name.
+    $isGzip = ($payload.Length -ge 2 -and $payload[0] -eq $script:GzipMagic[0] -and $payload[1] -eq $script:GzipMagic[1])
+    if (-not $isGzip) {
+        # A plaintext JWT begins with a base64-encoded opening brace, so its first
+        # two bytes are 'ey'. Detecting that costs nothing and stops a readable
+        # association being reported as "not gzip" - a false negative on the exact
+        # artifact this function exists to read.
+        $looksLikePlainJwt = ($payload.Length -gt 2 -and $payload[0] -eq 0x65 -and $payload[1] -eq 0x79)
+        if ($looksLikePlainJwt) {
+            $r.Format = 'PLAINTEXT-UNSUPPORTED'
+            $r.Note = ('payload looks like an uncompressed JWT (starts ''ey'') - the UTF-8 decode path is NOT implemented; recorded as unsupported, NOT as an absent or invalid association (R-0035)')
+        }
+        else {
+            $r.Format = 'DEFLATE-UNSUPPORTED'
+            $r.Note = ('payload is neither gzip (magic absent) nor an obvious plaintext JWT - the Deflate path is NOT implemented; recorded as unsupported, NOT as unreadable (R-0035)')
+        }
+        return $r
+    }
+
+    $text = $null
+    try {
+        $ms = New-Object System.IO.MemoryStream(,$payload)
+        try {
+            $gz = New-Object System.IO.Compression.GZipStream($ms, [System.IO.Compression.CompressionMode]::Decompress)
+            try {
+                $sr = New-Object System.IO.StreamReader($gz, [System.Text.Encoding]::UTF8)
+                try { $text = $sr.ReadToEnd() } finally { $sr.Dispose() }
+            }
+            finally { $gz.Dispose() }
+        }
+        finally { $ms.Dispose() }
+    }
+    catch {
+        $r.Format = 'UNDECODABLE'
+        $r.Note = 'gzip payload present but could not be decompressed - size/length/hash recorded, contents unknown'
+        return $r
+    }
+
+    if ([string]::IsNullOrWhiteSpace($text)) {
+        $r.Format = 'NOT-JWT'
+        $r.Note = 'decompressed to empty text - recorded as a structural anomaly, not as an absent association'
+        return $r
+    }
+
+    $segments = @($text.Trim().Split('.'))
+    $r.SegmentCount = $segments.Count
+    if ($r.SegmentCount -ne $script:JwtSegmentCount) {
+        $r.Format = 'NOT-JWT'
+        $r.Note = ('{0} dot-separated segment(s), expected {1} - not parsed' -f $r.SegmentCount, $script:JwtSegmentCount)
+        return $r
+    }
+    $r.Format = 'JWT'
+
+    # Header: alg only. Decoding the payload would put claim VALUES in memory for
+    # no operational gain, and every value here is identifying.
+    try {
+        $hdrB64 = $segments[0].Replace('-', '+').Replace('_', '/')
+        switch ($hdrB64.Length % 4) { 2 { $hdrB64 += '==' } 3 { $hdrB64 += '=' } }
+        $hdrText = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($hdrB64))
+        $hdr = $hdrText | ConvertFrom-Json
+        if ($hdr.PSObject.Properties.Name -contains 'alg') { $r.HeaderAlg = [string]$hdr.alg }
+    }
+    catch {
+        $r.HeaderAlg = $null
+        $r.Note = 'header segment did not decode - alg unknown'
+    }
+
+    # Payload: PRESENCE of documented claim names only. The signature segment is
+    # never touched; it is opaque bytes and nothing here verifies it.
+    try {
+        $pB64 = $segments[1].Replace('-', '+').Replace('_', '/')
+        switch ($pB64.Length % 4) { 2 { $pB64 += '==' } 3 { $pB64 += '=' } }
+        $pText = [System.Text.Encoding]::UTF8.GetString([System.Convert]::FromBase64String($pB64))
+        $claims = $pText | ConvertFrom-Json
+        $names = @($claims.PSObject.Properties.Name)
+        $r.ClaimsDocumented = @($script:DeviceLinkJwtClaimNames | Where-Object { $names -contains $_ })
+        # Count only. A claim we do not recognise may be a tenant identifier or a
+        # future field; naming it would put new identifying strings in the report.
+        $r.ClaimsUnexpected = @($names | Where-Object { $script:DeviceLinkJwtClaimNames -notcontains $_ }).Count
+        $pText = $null; $claims = $null
+    }
+    catch {
+        $r.Note = 'payload segment did not decode - claim presence unknown'
+    }
+
+    if (-not $r.Note) {
+        $r.Note = ('{0} documented claim name(s) present, {1} unrecognised (counted, never named); signature NOT validated, so these are UNVERIFIED evidence' -f @($r.ClaimsDocumented).Count, $r.ClaimsUnexpected)
+    }
+    $text = $null
+    return $r
+}
+
 function Get-DeviceLinkState {
     <#
       S2 detector: is this firmware carrying a tenant affiliation?
@@ -2597,6 +2779,11 @@ function Get-DeviceLinkState {
         VariablesUnreadable   = @()
         PresentInUnofficialList = @()
         AssociationPresent    = $null
+        # S2-02 forensic read of DeviceLinkJwtCompressed. $null means "never read"
+        # - the variable was absent, the namespace was unreadable, or the API is
+        # unavailable - which is NOT the same as an unvalidated token. The object
+        # holds lengths, a hash and verdicts; it never retains the bytes.
+        AssociationToken      = $null
         AssociationVerdict    = 'UNKNOWN'
         IsPartialRead         = $true
         ProbeErrors           = @()
@@ -2641,6 +2828,14 @@ function Get-DeviceLinkState {
                 if ($rc -gt 0) {
                     $result.VariablesPresent += $name
                     if (-not $entry.Doc) { $result.PresentInUnofficialList += $name }
+                    # $rc is the BYTE LENGTH of the value, not a status, and $buf is
+                    # a fixed $bufferSize array. Both are passed so the reader can
+                    # slice off the zero padding: hashing the whole buffer would
+                    # digest padding that is not token, and gzip ignores trailing
+                    # bytes, so the mistake would decompress and stay invisible.
+                    if ($name -eq 'DeviceLinkJwtCompressed') {
+                        $result.AssociationToken = Read-DeviceLinkAssociationToken -RawBytes $buf -RawLength ([int]$rc)
+                    }
                 }
                 elseif ($win32 -eq $script:UefiErrorNotFound) {
                     $result.VariablesAbsent += $name
