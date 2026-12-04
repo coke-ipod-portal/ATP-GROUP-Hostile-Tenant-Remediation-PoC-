@@ -171,6 +171,22 @@ def snapshot() -> dict:
         comps.setdefault(k, 0)
     comps.update(derived_components())
     total, working = compute_drift(comps)
+
+    # §6.9 says drift >= 4 forces a stabilization turn. It does NOT say the
+    # forced turn starts at drift 4: measured at the START of turn N+1 the
+    # per-turn components have reset, so this tool reported "drift 1 -> normal
+    # work" on 2026-12-04 while turn 47 had closed at 4 and the mandate was
+    # still outstanding. A tool that answers "may I start features?" with a
+    # number computed for a different question is the same defect class as
+    # PB-0108 (a denominator from the author's backlog).
+    #
+    # So the MANDATE is carried explicitly and separately from the score.
+    prior_total = prior.get("total", 0)
+    mandated = bool(
+        (isinstance(prior_total, (int, float))
+         and prior_total >= STABILIZATION_THRESHOLD)
+        or total >= STABILIZATION_THRESHOLD
+    )
     return {
         "branch": git("branch", "--show-current"),
         "head": git("rev-parse", "--short=7", "HEAD"),
@@ -192,13 +208,23 @@ def snapshot() -> dict:
         "drift_total": total,
         "drift_working": " + ".join(working) if working else "(all components zero)",
         "drift_forces_stabilization": total >= STABILIZATION_THRESHOLD,
+        "prior_turn_drift": prior_total,
+        "stabilization_mandated": mandated,
+        "stabilization_reason": (
+            f"turn {last.get('turn', '?')} closed at drift {prior_total} "
+            f"(>= {STABILIZATION_THRESHOLD})" if mandated and total < STABILIZATION_THRESHOLD
+            else (f"this turn's drift {total}" if mandated else "not mandated")
+        ),
     }
 
 
 def sitrep() -> str:
     s = snapshot()
     d = s["drift_total"]
-    mode = "STABILIZATION" if s["drift_forces_stabilization"] else "normal work"
+    if s["stabilization_mandated"]:
+        mode = f"STABILIZATION ({s['stabilization_reason']})"
+    else:
+        mode = "normal work"
     return "\n".join([
         f"branch: {s['branch']}  head: {s['head']}  contract: {s['contract']}  dirty: {s['dirty']}",
         f"playbook: {s['playbook_active']} ACTIVE/{s['playbook_total']} ({s['playbook_high']} HIGH, "

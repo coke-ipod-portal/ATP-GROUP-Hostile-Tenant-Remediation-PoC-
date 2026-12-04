@@ -176,3 +176,101 @@ class RetrievalTest(unittest.TestCase):
         r = state.retrieval_report(state.read_playbook())
         self.assertTrue(r["cap_respected"], f"returned {r['returned']} > cap {r['cap']}")
         self.assertTrue(r["excluded_statuses_absent"])
+
+
+class StabilizationMandateTest(unittest.TestCase):
+    """§6.9: drift >= 4 at turn N forces a stabilization turn at N+1.
+
+    The score is per-turn, so it resets. The MANDATE is not per-turn and must
+    not be lost in the reset. On 2026-12-04 the tool printed
+    "drift: 1 = 1*advisory_debt(1) -> normal work" at the start of a turn that
+    turn 47 had explicitly mandated for stabilization. A fresh model reading
+    only that line would have started a feature.
+    """
+
+    def _snap(self, prior_drift, current=None):
+        """Recompute snapshot() with a synthetic prior turnlog entry."""
+        real_read = state.read_turnlog
+        real_derived = state.derived_components
+        try:
+            state.read_turnlog = lambda: [{"turn": 99, "drift": prior_drift}]
+            if current is not None:
+                state.derived_components = lambda: dict(current)
+            return state.snapshot()
+        finally:
+            state.read_turnlog = real_read
+            state.derived_components = real_derived
+
+    def test_mandate_survives_the_per_turn_reset(self):
+        # prior turn closed at 4 (false_claims), current turn has no debt at all
+        s = self._snap({"false_claims": 1, "total": 4}, {})
+        self.assertEqual(s["drift_total"], 0, "per-turn components must reset")
+        self.assertTrue(
+            s["stabilization_mandated"],
+            "drift reset to 0 but the stabilization mandate must persist")
+
+    def test_no_mandate_when_prior_turn_was_below_threshold(self):
+        s = self._snap({"advisory_debt": 1, "total": 1}, {})
+        self.assertFalse(s["stabilization_mandated"])
+        self.assertEqual(s["stabilization_reason"], "not mandated")
+
+    def test_mandate_reason_names_the_prior_turn(self):
+        s = self._snap({"false_claims": 1, "total": 4}, {})
+        self.assertIn("turn 99", s["stabilization_reason"])
+
+    def test_mandate_reason_carries_the_actual_prior_total(self):
+        # a bare assertIn("4") is satisfied by the ">= 4" in the template -
+        # it pins the THRESHOLD, not the measurement. Use a value that
+        # appears nowhere else in the sentence.
+        s = self._snap({"false_claims": 2, "total": 7}, {})
+        self.assertIn("drift 7", s["stabilization_reason"])
+        self.assertNotIn("drift 4", s["stabilization_reason"])
+
+    def test_current_turn_can_mandate_on_its_own(self):
+        s = self._snap({"total": 0}, {"false_claims": 2})  # 2*3 = 6
+        self.assertEqual(s["drift_total"], 6)
+        self.assertTrue(s["stabilization_mandated"])
+
+    def test_sitrep_line_says_stabilization_not_normal_work(self):
+        real_read = state.read_turnlog
+        real_derived = state.derived_components
+        try:
+            state.read_turnlog = lambda: [{"turn": 99, "drift": {"total": 4}}]
+            state.derived_components = lambda: {}
+            line = state.sitrep()
+        finally:
+            state.read_turnlog = real_read
+            state.derived_components = real_derived
+        drift_line = [l for l in line.splitlines() if l.startswith("drift:")][0]
+        self.assertIn("STABILIZATION", drift_line)
+        self.assertNotIn("normal work", drift_line)
+
+    def test_prior_drift_is_reported_raw(self):
+        s = self._snap({"total": 7}, {})
+        self.assertEqual(s["prior_turn_drift"], 7)
+
+    def test_missing_prior_total_is_not_a_mandate(self):
+        # a turnlog entry with no 'total' key must not crash or false-alarm.
+        # The dict must be NON-empty, or a mutant that reads prior["total"]
+        # unguarded survives on the falsy-empty shortcut alone.
+        s = self._snap({"false_claims": 1, "advisory_debt": 1}, {})
+        self.assertFalse(s["stabilization_mandated"])
+
+    def test_empty_turnlog_does_not_crash(self):
+        # prior["total"] with no default raises KeyError on a fresh repo
+        real_read = state.read_turnlog
+        real_derived = state.derived_components
+        try:
+            state.read_turnlog = lambda: []
+            state.derived_components = lambda: {}
+            s = state.snapshot()
+        finally:
+            state.read_turnlog = real_read
+            state.derived_components = real_derived
+        self.assertEqual(s["prior_turn_drift"], 0)
+        self.assertFalse(s["stabilization_mandated"])
+
+    def test_malformed_prior_total_is_not_a_mandate(self):
+        # a hand-written turnlog row could carry a string; it must not raise
+        s = self._snap({"total": "4"}, {})
+        self.assertFalse(s["stabilization_mandated"])

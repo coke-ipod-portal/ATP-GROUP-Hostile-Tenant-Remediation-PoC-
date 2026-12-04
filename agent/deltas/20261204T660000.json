@@ -1,0 +1,55 @@
+{
+  "turn": "2026-12-04T660000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0109",
+        "kind": "FAILURE_MODE",
+        "status": "ACTIVE",
+        "src": [],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 1,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S10", "META"],
+        "severity": "HIGH",
+        "sig": "per-turn score cannot enforce a standing mandate",
+        "trigger": "A gate computed from per-turn inputs whose consequence lands on the NEXT turn (drift, burn rate, retry budget, rate limit).",
+        "wrong_assumption": "If the tool prints a number and the number is below threshold, no obligation is outstanding.",
+        "root_cause": "The score and the mandate have different lifetimes. drift resets per turn by design (a per-turn RATE, so an error does not tax turns that did not make it), but §6.9's consequence - 'drift >= 4 forces a stabilization turn' - is an obligation that outlives the turn that created it. Recomputing the score from scratch each turn silently deletes the obligation. On 2026-12-04 turn 47 closed at 4 and the tool said 'drift: 1 -> normal work' at the start of turn 48.",
+        "correction": "Keep the MANDATE as state separate from the SCORE. state.py now emits prior_turn_drift, stabilization_mandated and stabilization_reason; sitrep() prints STABILIZATION (turn N closed at drift X) whenever the previous turn crossed the threshold, even when this turn's score is 0.",
+        "oracle": "python3 tools/state.py prints STABILIZATION on the first turn after any drift>=4 turn.",
+        "guard": "G-082 (tests/test_state.py::StabilizationMandateTest)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0110",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": [],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 1,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S10", "META"],
+        "severity": "MED",
+        "sig": "substring ban also bans the sentence denying the claim",
+        "trigger": "Writing an assertNotIn guard to prove an artefact does not claim X.",
+        "wrong_assumption": "If the forbidden phrase appears nowhere, the artefact makes no such claim.",
+        "root_cause": "The correct hedged sentence 'it does not assert the certificate set is current' CONTAINS 'is current'. The guard fired on the safe text and would have passed a mutant that deleted the qualification entirely - backwards. Same shape as asserting on comments after strip_comments(): the assertion measures presence, not meaning.",
+        "correction": "Assert the qualification EXISTS first, then strip the negated clause and ban the phrase only in the affirmative remainder. State what the positive claim looks like and assert its absence.",
+        "oracle": "tests/test_device_link.py::S10RotationIsNecessaryNotSufficientTest::test_rotated_reason_does_not_assert_currency",
+        "guard": "G-083 (S10RotationIsNecessaryNotSufficientTest)"
+      }
+    }
+  ]
+}

@@ -1331,9 +1331,29 @@ def check_memory_freshness(report):
         turns, _ = parse_jsonl(tp)
         drift_part = text.split("## DRIFT")[1] if "## DRIFT" in text else ""
         if drift_part and turns:
+            # §5 caps this file at 250 lines, so DRIFT rolls older entries into
+            # archive/ (the mechanism §5 itself prescribes). Requiring every
+            # turn in MAINTENANCE.md alone made the two rules unsatisfiable at
+            # 50 turns: rolling off to satisfy the cap broke this check. Count
+            # the ROLLED-OFF files too, and separately require that the live
+            # section still carries the newest turns - otherwise "archive
+            # everything" would pass, which is the silent-drop failure this
+            # check exists to prevent.
             covered = len(re.findall(r"^- turn ", drift_part, re.MULTILINE))
-            if covered < len(turns):
-                bad.append(f"DRIFT covers {covered} turns, TURNLOG holds {len(turns)}")
+            archived = 0
+            for af in sorted((ROOT / "archive").glob("*drift*.md")):
+                archived += len(re.findall(r"^- turn ", af.read_text(encoding="utf-8"),
+                                           re.MULTILINE))
+            total_covered = covered + archived
+            if total_covered < len(turns):
+                bad.append(f"DRIFT covers {total_covered} turns ({covered} live + "
+                           f"{archived} archived), TURNLOG holds {len(turns)}")
+            newest = max(int(t.get("turn", 0)) for t in turns
+                         if isinstance(t.get("turn"), int))
+            live_nums = {int(m) for m in re.findall(r"^- turn (\d+)", drift_part, re.MULTILINE)}
+            if newest not in live_nums:
+                bad.append(f"DRIFT live section stops at turn {max(live_nums) if live_nums else '?'}"
+                           f", TURNLOG newest is {newest}")
 
     report.add(Result("V-107", "§5, §13.0",
                       "FAIL" if bad else "PASS",

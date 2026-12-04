@@ -9,6 +9,41 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+
+### Changed (turn 48 — STABILIZATION, mandated by turn 47's drift 4)
+- **`tools/state.py` now carries the §6.9 mandate separately from the score.**
+  Turn 47 closed at drift 4; because drift is recomputed per turn, the same tool
+  printed `drift: 1 = 1*advisory_debt(1) -> normal work` at the start of turn 48.
+  Both numbers were right about different questions, and the wrong one was the
+  one that gates work. `snapshot()` now emits `prior_turn_drift`,
+  `stabilization_mandated` and `stabilization_reason`, and `sitrep()` prints
+  `STABILIZATION (turn N closed at drift X)`. Guarded by **G-082**
+  (`StabilizationMandateTest`, 7 tests, 11/11 mutants killed). Trap: PB-0109.
+- **Advisory debt paid.** `G-013` was `PLANNED` while `V-072` had implemented it
+  all along — the `advisory_debt` component counted a guard that already existed.
+  Now `PASSING`, cross-referenced to V-108. Guards **86, all PASSING, 0 planned**
+  (was 82 with 1 planned). Three playbook entries whose guard read `pending:`
+  while naming a guard that exists (PB-0002, PB-0004, PB-0108) were re-linked;
+  the two genuinely unbuilt ones (PB-0006/GUARD-0016, PB-0074/GUARD-0049) stay
+  declared as debt.
+- **S10 `ROTATED` no longer implies currency.** R-0037 re-verified against
+  KB5068202: the three-status enum is unchanged, but `Updated` is a
+  *device-local* success signal. The verdict reason and the S10 render now say
+  so and point at S3 for dbx content; `AvailableUpdates` is printed as
+  reference-only, and `AvailableUpdatesPolicy` is never named because Microsoft
+  marks it *"For reference only – do not update this key through the registry"*.
+  Guarded by **G-083** (5 tests, 7/7 mutants killed). Trap: PB-0110.
+- **`V-107` is archive-aware.** §5 caps `MAINTENANCE.md` at 250 lines, so the
+  DRIFT ledger rolls into `archive/`; the check required every turn in the live
+  file, making the two rules unsatisfiable at 50 turns. It now counts rolled-off
+  files *and* requires the live section to carry the newest turn, so "archive
+  everything" still fails. New `archive/MAINTENANCE-lap-3-drift-history.md`.
+- **Research re-verified, not re-dated**: R-0007 → 2026-12-18 (endpoint confirmed
+  verbatim), R-0037 → 2026-12-18 (enum unchanged; the tree has grown since),
+  R-0026 → 2027-01-18 (the undocumented `PackageLocations` half is **still
+  single-sourced L1** and still unimplemented, but Microsoft's own page
+  corroborates the *impact* premise).
+
 - **CORRECTION (turn 47): S3 was wrongly declared complete at "4 of 4" in turn 46.**
   The contract's S3 section names **seven** CVEs; two were implemented. The count
   came from the coverage rows this project had written, not from the requirement —

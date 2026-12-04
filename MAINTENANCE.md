@@ -29,7 +29,7 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   artifacts, CVE-2025-3052 dbx-currency and BlackLotus ESP checks - these are the
   S3 EXIT gaps, NOT a fifth artifact to open · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
   EXIT clauses evidenced) · S1 **15 detectors, 0 executed** (never on Windows) ·
-  S7 complete (L1) · S8 strong (54 checks, 485 tests) · S5 reviewed + runbook
+  S7 complete (L1) · S8 strong (54 checks, 500 tests) · S5 reviewed + runbook
   written, unrun · S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain
   audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row has a detector** - §8
   S1 EXIT criterion MET as of turn 31, though 1 row (S1-07) is deliberately
@@ -43,9 +43,55 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   EXIT clause 4 closed (10/10; G-075; R-0040; PB-0102) ·
   S2-05b enumeration surfaced (8/8; G-073) · S2-05 namespace enumeration
   (10/10; G-071/G-072) · S2 P/Invoke marshalling repair (4/4)
-- open P1/P2: 1/3 · drift 1 (normal work)
+- open P1/P2: 1/3 · drift 0 (normal work) — **stabilization discharged turn 48**
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
+
+## TURN 48 — STABILIZATION (discharged)
+
+- **why it was a stabilization turn.** Turn 47 closed at **drift 4**
+  (`false_claims 3x1` + `advisory_debt 1x1`), which §6.9 says forces the next
+  turn to stabilize. `tools/state.py` printed **drift 1 -> normal work** at the
+  start of turn 48, because the per-turn components reset. Both numbers were
+  right about different questions; the ledger wins, so stabilization was owed.
+  The mismatch is recorded, not dropped: turn 47's row keeps `total: 4`.
+- **the fix (this turn's highest-value change).** The MANDATE is now state
+  separate from the SCORE. `state.py` emits `prior_turn_drift`,
+  `stabilization_mandated` and `stabilization_reason`; `sitrep()` prints
+  `STABILIZATION (turn N closed at drift X)` on the first turn after any
+  drift>=4 turn, even when that turn's own score is 0. A per-turn score cannot
+  enforce a carry-over obligation. Guarded by G-082 (7 tests, 11/11 mutants).
+- **advisory debt paid.** G-013 was `PLANNED` while **V-072 had implemented it
+  all along** — a paid guard misfiled as debt, inflating `advisory_debt` by 1.
+  Now PASSING and cross-referenced to V-108. **Guards 86, all PASSING, 0
+  planned** (was 82 with 1 planned).
+- **three phantom `pending:` guards closed.** PB-0002 (named no guard, said
+  `--`), PB-0004 (`pending:G-005`, which is PASSING), PB-0108 (V-114 shipped
+  last turn). Re-linked to the guards that actually exist. The two remaining
+  pendings — PB-0006/GUARD-0016 and PB-0074/GUARD-0049 — are genuinely
+  unbuilt and stay honestly declared.
+- **expiring claims re-verified against primaries (not merely re-dated).**
+  R-0007 endpoint confirmed verbatim → 2026-12-18. R-0037 (KB5068202 re-read):
+  the three-status enum is **unchanged**, but its change log shows
+  `UEFICA2023ErrorEvent`/`BucketHash`/`ConfidenceLevel` added 2026-02-20 and
+  `AvailableUpdatesPolicy` 2026-03-20, the latter explicitly *"For reference
+  only – do not update this key through the registry"*. R-0026 re-read: the
+  undocumented `PackageLocations` registry half is **still single-sourced at
+  L1** and still not implemented, but Microsoft's own "How provisioning works"
+  page corroborates the *impact* premise — image-embedded packages apply
+  *"regardless of whether the package is signed and trusted"*. → 2027-01-18.
+- **acted on R-0037 in code.** `ROTATED` now says it is a **device-local**
+  success signal that does not assert the certificate set is current; the S10
+  render prints `AvailableUpdates` as reference-only (never a verdict) and
+  hedges that ROTATED does not prove the **latest dbx** — point at S3.
+  Guarded by G-083 (5 tests, 7/7 mutants).
+- **state at close**: validator 52/0/2 GREEN (54 checks) · **500 tests** ·
+  guards 86/86 · playbook 110 (109 ACTIVE) · research 50 (49 VALID) · turnlog
+  50 · S3 coverage 5 rows · mutation **127/127 across 12 harnesses** ·
+  drift **0**. No `pwsh`: V-030 still NOT RUN.
+- **next**: resume S3 at CVE-2022-21894 (needs an ESP writer scan) or the ASUS
+  DriverHub pair — but those two are **L1-sourced**, so retrieving a primary
+  advisory comes *first*.
 
 ## ARCHIVE
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
@@ -132,39 +178,6 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; the
   source of truth is `python3 tools/state.py drift`, never this list).
 
-- turn 01 (2026-12-04T01, BOOTSTRAP): **drift 3** — advisory_debt 3
-- turn 02 (2026-12-04T02, BOOTSTRAP): **drift 3** — advisory_debt 3
-- turn 03 (2026-12-04T03, BOOTSTRAP): **drift 3** — advisory_debt 3
-- turn 04 (2026-12-04T04, BOOTSTRAP): **drift 11** — advisory_debt 8 · false_claims 1
-- turn 05 (2026-12-04T05, STABILIZATION): **drift 10** — advisory_debt 7 · false_claims 1
-- turn 06 (2026-12-04T06, STABILIZATION): **drift 9** — advisory_debt 6 · false_claims 1
-- turn 07 (2026-12-04T07, STABILIZATION): **drift 5** — advisory_debt 5
-- turn 08 (2026-12-04T08, STABILIZATION): **drift 4** — advisory_debt 4
-- turn 09 (2026-12-04T09, STABILIZATION): **drift 3** — advisory_debt 3
-- turn 10 (2026-12-04T10, ADOPT): **drift 2** — advisory_debt 2
-- turn 11 (2026-12-04T11, ADOPT): **drift 2** — advisory_debt 2
-- turn 12 (2026-12-04T12, ADOPT): **drift 2** — advisory_debt 2
-- turn 13 (2026-12-04T16, ADOPT): **drift 2** — advisory_debt 2
-- turn 14 (2026-12-04T17, ADOPT): **drift 3** — advisory_debt 3
-- turn 15 (2026-12-04T18, ADOPT): **drift 2** — advisory_debt 2
-- turn 16 (2026-12-04T19, ADOPT): **drift 2** — advisory_debt 2
-- turn 17 (2026-12-04T20, ADOPT): **drift 2** — advisory_debt 2
-- turn 18 (2026-12-04T21, ADOPT): **drift 2** — advisory_debt 2
-- turn 19 (2026-12-04T22, ADOPT): **drift 2** — advisory_debt 2
-- turn 20 (2026-12-04T23, ADOPT): **drift 2** — advisory_debt 2
-- turn 21 (2026-12-04T00, ADOPT): **drift 2** — advisory_debt 2
-- turn 22 (2026-12-04T00, STABILIZATION): **drift 3** — advisory_debt 3
-- turn 23 (2026-12-04T00, ADOPT): **drift 2** — advisory_debt 2
-- turn 24 (2026-12-04T00, ADOPT): **drift 2** — advisory_debt 2
-- turn 25 (2026-12-04T00s118, ADOPT): **drift 2** — advisory_debt 2
-- turn 26 (2026-12-04T00s119, ADOPT): **drift 2** — advisory_debt 2
-- turn 27 (2026-12-04T00s120, ADOPT): **drift 2** — advisory_debt 2
-- turn 28 (2026-12-04T00s130, ADOPT): **drift 2** — advisory_debt 2
-- turn 29 (2026-12-04T00s140, ADOPT): **drift 2** — advisory_debt 2
-- turn 30 (2026-12-04T00s150, ADOPT): **drift 2** — advisory_debt 2
-- turn 31 (2026-12-04T00s160, ADOPT): **drift 2** — advisory_debt 2
-- turn 32 (2026-12-04T00s170, ADOPT): **drift 2** — advisory_debt 2
-- turn 33 (2026-12-04T00s180, ADOPT): **drift 2** — advisory_debt 2
 - turn 34 (2026-12-04T00s190, ADOPT): **drift 2** — advisory_debt 2
 - turn 35 (2026-12-04T00s200, ADOPT): **drift 2** — advisory_debt 2
 - turn 36 (2026-12-04T00s210, ADOPT): **drift 2** — advisory_debt 2
@@ -193,9 +206,19 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 45 (2026-12-04T00s266, ADOPT): **drift 1** — advisory_debt 1 (S3-03
   Hydroph0bia; mutation 12/15 then 15/15 after 3 branch-direction tests exposed real
   gaps; R-0045/R-0046; PB-0105; G-078)
+- turn 47 (2026-12-04T530000, ADOPT): **drift 4** — false_claims 1 · advisory_debt 1
+  (corrected turn 46's false completion; V-114 caught 4 dropped CVEs on first run;
+  S3-05 dbx revocation content; mutation 12/15 then 15/15; R-0049/R-0050;
+  PB-0107/PB-0108; G-080/G-081). **This is the turn that mandated turn 48.**
+- turn 48 (2026-12-04T660000, STABILIZATION): **drift 0** — all components zero
+  (mandate carried separately from the per-turn score so it cannot reset away;
+  G-013 paid; 3 phantom pending guards closed; R-0007/R-0026/R-0037 re-verified
+  against primaries; mutation 127/127 across 12 harnesses; PB-0109/PB-0110;
+  G-082..G-085)
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **48 claims, 47 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **50 claims, 49 VALID, 1 EXPIRED** (R-0004, expired
+  2026-03-04, documented, backs no `# SRC:` constant). R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and

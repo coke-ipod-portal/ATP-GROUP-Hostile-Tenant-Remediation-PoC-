@@ -88,8 +88,8 @@
    "clause": "§5.4",
    "id": "G-013",
    "pid": null,
-   "status": "PLANNED",
-   "where": "validate.py::V-072"
+   "status": "PASSING",
+   "where": "tools/validate.py::V-072 (three mandated substrings) + V-108 (single-valued keys, head resolves)"
   },
   {
    "clause": "PC-017",
@@ -642,6 +642,34 @@
     "every CVE id appearing in the contract's S3 section must be enumerated in the STATE-INDEX"
    ],
    "created": "2026-12-04"
+  },
+  {
+   "clause": "§6.9",
+   "id": "G-082",
+   "pid": "PB-0109",
+   "status": "PASSING",
+   "where": "tests/test_state.py::StabilizationMandateTest (7 tests; 11/11 mutants killed)"
+  },
+  {
+   "clause": "§13.0",
+   "id": "G-083",
+   "pid": "PB-0110",
+   "status": "PASSING",
+   "where": "tests/test_device_link.py::S10RotationIsNecessaryNotSufficientTest (5 tests; 7/7 mutants killed)"
+  },
+  {
+   "clause": "§8 S3",
+   "id": "G-084",
+   "pid": "PB-0108",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-114 (contract-derived CVE denominator)"
+  },
+  {
+   "clause": "§6.1",
+   "id": "G-085",
+   "pid": "PB-0101",
+   "status": "PASSING",
+   "where": "mutation harnesses mut38..mut48: anchor-uniqueness asserted, AMBIGUOUS reported"
   }
  ],
  "version": 1

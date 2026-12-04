@@ -3009,7 +3009,12 @@ function Get-SecureBootTrustChainState {
     }
     elseif ([string]$r.Status -eq 'Updated') {
         $r.RotationVerdict = 'ROTATED'
-        $r.RotationReason = 'UEFICA2023Status is Updated - the 2023 certificates and the 2023-signed boot manager are applied'
+        # R-0037 (re-verified 2026-12-04, KB5068202): 'Updated' is the documented
+        # success signal, but it is a DEVICE-LOCAL claim about this device's own
+        # update run. It cannot speak to whether this device has since missed a
+        # newer dbx, and Microsoft's own high-confidence bucketing means two
+        # devices reading 'Updated' can carry different certificate sets.
+        $r.RotationReason = 'UEFICA2023Status is Updated - this device reports the 2023 certificates and the 2023-signed boot manager as applied (a device-local success signal; it does not assert the certificate set is current)'
     }
     elseif ([string]$r.Status -eq 'InProgress' -and $null -ne $r.Error -and [int64]$r.Error -ne 0) {
         # The documented failure shape: status does NOT change to a "failed" value.
@@ -5984,6 +5989,7 @@ function Invoke-Phase {
             # Reported, labelled, and NOT used to reach a verdict (R-0037).
             Write-Output ("  capable      : {0}   (REFERENCE ONLY - Microsoft says do not use this for status)" -f $(if ($null -ne $sb.Capable) { $sb.Capable } else { '(absent)' }))
             Write-Output ("  confidence   : {0}" -f $(if ($null -ne $sb.ConfidenceLevel) { $sb.ConfidenceLevel } else { '(absent)' }))
+            Write-Output ("  available    : {0}   (trigger bitmask; 0x5944 = deploy all. Reference only, never a verdict)" -f $(if ($null -ne $sb.AvailableUpdates) { $sb.AvailableUpdates } else { '(absent)' }))
             Write-Output ("  verdict      : {0}" -f $sb.RotationVerdict)
             Write-Output ("  {0}" -f $sb.RotationReason)
             if (@($sb.ReadErrors).Count -gt 0) {
@@ -5993,6 +5999,12 @@ function Invoke-Phase {
                 Write-Output '  ^ Rotation is blocked. Check the named event and the OEM firmware.'
                 Write-Output '  ^ Do NOT "restore factory keys" to clear it - that can strip the 2023'
                 Write-Output '  ^ certificates the installed boot manager depends on.'
+            }
+            if ($sb.RotationVerdict -eq 'ROTATED') {
+                # R-0037: ROTATED is necessary, not sufficient. Say it in the
+                # artefact an operator actually reads, not just in the research log.
+                Write-Output '  ^ ROTATED is a device-local signal. It does not prove this device'
+                Write-Output '  ^ carries the LATEST dbx - check S3 revocation content separately.'
             }
             if ($sb.RotationVerdict -ne 'ROTATED') {
                 # §8 S10: a device that has not rotated cannot receive new

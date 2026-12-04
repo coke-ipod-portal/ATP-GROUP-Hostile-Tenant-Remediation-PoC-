@@ -2141,3 +2141,57 @@ class EfiSignatureListParserTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class S10RotationIsNecessaryNotSufficientTest(unittest.TestCase):
+    """R-0037, re-verified 2026-12-04 against KB5068202.
+
+    'Updated' is documented, but it is a DEVICE-LOCAL success signal. An
+    operator reading 'ROTATED' as "this device is current" would be making a
+    claim the source does not support: Microsoft's high-confidence bucketing
+    means two devices both reporting Updated can carry different certificate
+    sets, and 'Updated' says nothing about the dbx.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-SecureBootTrustChainState")
+        cls.fncode = strip_comments(cls.fn)
+        j = cls.src.index("'S10' {")
+        cls.seg = cls.src[j:cls.src.index("'S5' {", j)]
+
+    def test_rotated_reason_does_not_assert_currency(self):
+        i = self.fncode.index("$r.RotationVerdict = 'ROTATED'")
+        window = self.fncode[i:i + 900]
+        reason = [l for l in window.splitlines() if "RotationReason" in l][0].lower()
+        # Remove explicit NEGATIONS first: "it does not assert the set is
+        # current" contains "is current" and is the opposite of a claim. A raw
+        # substring ban would reject the correct sentence and pass a mutant
+        # that simply dropped the qualification.
+        assert "does not assert" in reason, "the qualification itself is missing"
+        positive = reason.split("does not assert")[0] + reason.split(")")[-1]
+        for banned in ("is current", "fully up to date", "latest dbx"):
+            self.assertNotIn(banned, positive,
+                             f"the ROTATED reason must not claim {banned!r}")
+
+    def test_rotated_reason_says_it_is_device_local(self):
+        i = self.fncode.index("$r.RotationVerdict = 'ROTATED'")
+        window = self.fncode[i:i + 900]
+        self.assertIn("device-local", window)
+
+    def test_rotated_render_points_at_dbx_separately(self):
+        # The hedge must live in the artefact an operator reads, not only in
+        # the research log. Scoped to the S10 segment so an unrelated mention
+        # elsewhere in a 6k-line script cannot satisfy it.
+        self.assertIn("ROTATED is a device-local signal", self.seg)
+        self.assertIn("LATEST dbx", self.seg)
+
+    def test_available_updates_is_rendered_as_reference_only(self):
+        self.assertIn("AvailableUpdates", self.fncode)
+        self.assertIn("never a verdict", self.seg)
+
+    def test_available_updates_policy_is_never_recommended_for_write(self):
+        # KB5068202: "For reference only - do not update this key through the
+        # registry." A tool that told an operator to set it would be wrong.
+        self.assertNotIn("AvailableUpdatesPolicy", self.src)
