@@ -9,6 +9,28 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S5 emission implemented** (`Implemented = $true`): `Read-BlockRules`,
+  `Get-NrptPlan`, `Write-CollateralChecklist` and the `'S5'` phase body. Emits
+  NRPT rules from `data/block-rules.json` only for rules that are `emittable`,
+  not `WITHDRAWN`, and carry a namespace. Journals **before** the write with the
+  prior value, verifies by read-back, and reports a failed read-back as failure.
+- `-BlockRulePath` and `-PlanOnly` wiring so the rule set is a parameter, not a
+  hardcoded path, and `-PlanOnly` enumerates without writing.
+- `V-101`: implemented phases must have switch branches, and the PoC must contain
+  **no** outbound-capable call — enforced mechanically, not trusted.
+- `tests/test_emit.py` (13 tests): disposition logic mirrored in Python, plus
+  source assertions for read-back, journal-order, and the network ban.
+
+### Fixed
+- **A validator that matched a keyword instead of a guard.** V-101's first
+  version searched `Read-BlockRules` for the string `emittable`; the mutation
+  matrix replaced `if ($withdrawn) {` with `if ($false) {` and it still passed
+  (PB-0035). V-101 now asserts the guard conditions themselves.
+- **Unreachable phase body.** The `S5` registry edit silently matched nothing, so
+  the body existed, parsed, and would never have run (PB-0037). Caught only by an
+  explicit registry assertion; V-101 now checks the pairing.
+
+### Added
 - `R-0005`–`R-0007`: sourced endpoint claims (Intune endpoint sets 56 and 163,
   device-code verification URI) with URLs, quotes, and expiry.
 - `BR-004`: wildcard block of `*.dm.microsoft.com` — the documented MDM channel —

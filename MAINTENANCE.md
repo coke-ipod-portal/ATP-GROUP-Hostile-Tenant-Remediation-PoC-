@@ -10,12 +10,13 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: S5 / Lap 2 — rules sourced; 2 emittable, 2 withdrawn. Emission open.
+- cursor: S5 / Lap 2 — emission implemented, NEVER EXECUTED.
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S1 partial (detector only, never executed) · S7 complete ·
-  S8 strong (40 checks, 131 tests) · S5 rules sourced, not yet emitted ·
+  S8 strong (41 checks, 144 tests) · S5 emission written but unrun ·
   S2/S3/S10/S4/S6 not started
-- last 3 completed: G-007 reversal body · G-012 block-rule guard · R-Cycle BR-002/003 withdrawal
+- last 3 completed: R-Cycle BR-002/003 withdrawal · G-012 block-rule guard ·
+  S5 emission body + V-101
 - open P1/P2: 1/2 · drift 2 (normal work)
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
@@ -24,11 +25,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. **S5** — emission body: read `data/block-rules.json`, build NRPT commands from
-   emittable rules only, gate behind Test-Gates, journal each with prior_value.
-2. **S5** — collateral fixtures: prove Windows Update / Defender / CRL still
-   resolve after the wildcard block, per COL-004a..e.
-3. **S1 residual** — the detector has never executed on Windows; standing blocker.
+1. **S5 review** — audit the new bodies for PS 5.1 faults a parser cannot catch
+   (StrictMode property access, if-expressions as values, ShouldProcess scope).
+2. **docs/RUNBOOK-LAB.md** — §11.4 as a human-executable checklist, so the
+   never-executed code has a path to L4 that does not depend on the agent.
+3. **S1 residual** — the detector has never run on Windows; standing blocker.
 
 ## IMPLEMENTED-VS-CLAIMED (read this before believing any output)
 - Real: mode/gate stack, tenant binding, `Test-IsElevated`, journal creation, hash-chained

@@ -888,12 +888,79 @@ def check_block_rules(report):
                           f"({', '.join(withdrawn) or 'none'})"))
 
 
+def check_s5_emission(report):
+    """V-101: S5 emits only emittable rules, and the PoC never reaches the network.
+
+    Two invariants that are cheap to state and expensive to violate:
+
+    1. A phase registered Implemented=$true must have a real switch branch. The
+       registry and the body are two separate edits and it is easy to land one
+       without the other, which produces a phase that silently reports OK while
+       doing nothing.
+
+    2. The PoC promises zero outbound network calls (contract §2.4, and the file
+       header). Containment code is exactly where someone would be tempted to
+       "just check" whether the block worked. Verifying collateral by dialling
+       out would breach the artifact's own guarantee, so the ban is enforced
+       mechanically rather than trusted.
+    """
+    poc = ROOT / "Invoke-AdversarialTenantIR.ps1"
+    if not poc.exists():
+        report.add(Result("V-101", "S5, §2.4", "NOT RUN", "PoC absent"))
+        return
+    text = poc.read_text(encoding="utf-8")
+    bad = []
+
+    # 1. registry vs body
+    for m in re.finditer(r"Id = '(S\d+)';[^\n]*Implemented = \$(true|false)", text):
+        pid, impl = m.group(1), m.group(2)
+        if impl != "true":
+            continue
+        if f"'{pid}' {{" not in text:
+            bad.append(f"{pid} registered Implemented=$true but has no switch branch")
+
+    # 2. network ban
+    banned = {
+        "Invoke-WebRequest": r"Invoke-WebRequest", "Invoke-RestMethod": r"Invoke-RestMethod",
+        "Net.WebClient": r"Net\.WebClient", "HttpClient": r"HttpClient",
+        "Resolve-DnsName": r"Resolve-DnsName", "Test-NetConnection": r"Test-NetConnection",
+        "DownloadString": r"DownloadString", "curl": r"\bcurl\b", "wget": r"\bwget\b",
+    }
+    hits = [name for name, pat in banned.items() if re.search(pat, text, re.IGNORECASE)]
+    if hits:
+        bad.append(f"outbound-capable call(s) present: {hits}")
+
+    # 3. S5 must refuse non-emittable rules, not merely be able to
+    if "'S5' {" in text:
+        body = text.split("'S5' {", 1)[1].split("\n        'S", 1)[0]
+        if "Read-BlockRules" not in body:
+            bad.append("S5 body does not load the rule set through Read-BlockRules")
+        # Presence of the WORD is not presence of the GUARD. A mutation that
+        # replaces `if ($withdrawn) {` with `if ($false) {` leaves the word in
+        # place and disables the refusal, so assert the actual conditions.
+        rb = text.split("function Read-BlockRules", 1)[1].split("\nfunction ", 1)[0]
+        if "if ($withdrawn) {" not in rb:
+            bad.append("Read-BlockRules no longer rejects withdrawn rules")
+        if "if (-not $emittable) {" not in rb:
+            bad.append("Read-BlockRules no longer rejects emittable=false")
+        if "if (-not $hasTarget) {" not in rb:
+            bad.append("Read-BlockRules no longer rejects a rule with no target")
+        # Read-back must exist and must be able to fail.
+        if "did not read back" not in text:
+            bad.append("apply has no failing read-back path")
+
+    if bad:
+        report.add(Result("V-101", "S5, §2.4", "FAIL", "; ".join(bad[:3])))
+    else:
+        report.add(Result("V-101", "S5, §2.4", "PASS",
+                          "implemented phases have bodies; no outbound-capable call present"))
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite,
-               check_journal_schema_agreement, check_block_rules):
+               check_journal_schema_agreement, check_block_rules, check_s5_emission):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

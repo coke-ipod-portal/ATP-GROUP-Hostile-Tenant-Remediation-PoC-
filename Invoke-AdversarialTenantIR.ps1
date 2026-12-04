@@ -108,11 +108,18 @@ param(
 
     [switch]$PlanOnly,
 
-    [string]$EnrollmentFixturePath
+    [string]$EnrollmentFixturePath,
+
+    [string]$BlockRulePath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
+
+# Script-scope handles so Invoke-Phase can see the invocation settings without
+# threading them through every call. Set once, after the param block is bound.
+$script:BlockRulePath      = $BlockRulePath
+$script:PlanOnlyActive     = [bool]$PlanOnly
 
 # ------------------------------------------------ S1-A1: enrollment inventory ---
 # S1-A1 is READ-ONLY. It enumerates classic MDM enrollment records and reports
@@ -393,7 +400,7 @@ $script:PhaseRegistry = @(
     [pscustomobject]@{ Id = 'S3';  Name = 'WPBT, firmware CVEs, WinRE'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
     [pscustomobject]@{ Id = 'S10'; Name = 'Secure Boot trust-chain currency'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $false }
     [pscustomobject]@{ Id = 'S4';  Name = 'BIOS auth, TPM, BitLocker safety'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
-    [pscustomobject]@{ Id = 'S5';  Name = 'Network containment (NRPT, firewall, DoH)'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $false }
+    [pscustomobject]@{ Id = 'S5';  Name = 'Network containment (NRPT, firewall, DoH)'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $true }
     [pscustomobject]@{ Id = 'S6';  Name = 'Persistent watch, post-reboot evidence'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $false }
     [pscustomobject]@{ Id = 'S7';  Name = 'Journal, binding, rollback coordination'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $true }
 )
@@ -685,6 +692,148 @@ function Write-ReversalPlan {
     Write-Output ''
 }
 
+# ------------------------------------------------------- S5: containment rules ---
+# S5 reads data/block-rules.json rather than carrying endpoint literals. The data
+# file is versioned, cited to agent/RESEARCH.jsonl, and validated at build time by
+# V-100; this file is the consumer and must not duplicate or extend it.
+#
+# TWO RULES THAT THIS CODE ENFORCES AND A READER SHOULD NOT HAVE TO TRUST:
+#   1. emittable=false is NEVER emitted. That includes WITHDRAWN rules, which
+#      exist as negative memory so a future editor cannot reinvent a rule this
+#      project has already disproven (PB-0032, PB-0033, PB-0034).
+#   2. This function NEVER resolves a name and NEVER opens a socket. The tool
+#      performs zero outbound calls, so collateral verification cannot happen
+#      here: it is emitted as a checklist marked NOT RUN and executed by a human
+#      in the lab (contract §11.4 T7). A tool that tested its own collateral by
+#      dialling the internet would be violating its own containment guarantee.
+
+function Read-BlockRules {
+    <#
+      Loads and self-validates the containment rule set. Returns every rule with a
+      disposition, so a refusal is visible rather than silent.
+    #>
+    param([AllowNull()][string]$Path)
+
+    $result = [pscustomobject]@{
+        Ok        = $false
+        Reason    = ''
+        Emittable = @()
+        Refused   = @()
+    }
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        $Path = Join-Path (Split-Path -Parent $PSCommandPath) 'data/block-rules.json'
+    }
+    if (-not (Test-Path -LiteralPath $Path)) {
+        $result.Reason = ("rule set not found at {0}" -f $Path)
+        return $result
+    }
+
+    try {
+        $doc = Get-Content -LiteralPath $Path -Raw -Encoding UTF8 | ConvertFrom-Json
+    } catch {
+        $result.Reason = ("rule set is not valid JSON: {0}" -f $_.Exception.Message)
+        return $result
+    }
+
+    if (-not $doc.PSObject.Properties['rules']) {
+        $result.Reason = 'rule set has no rules array'
+        return $result
+    }
+
+    foreach ($r in @($doc.rules)) {
+        $id = [string]$r.id
+        # A rule is emitted only if it declares itself emittable AND is not
+        # withdrawn AND carries a match target. Any one of the three failing is
+        # enough to refuse: a rule that cannot name what it blocks blocks nothing.
+        $withdrawn = ($r.PSObject.Properties['status'] -and [string]$r.status -eq 'WITHDRAWN')
+        $emittable = ($r.PSObject.Properties['emittable'] -and $r.emittable -eq $true)
+        $hasTarget = ($r.PSObject.Properties['namespace'] -and -not [string]::IsNullOrWhiteSpace([string]$r.namespace))
+
+        if ($withdrawn) {
+            $result.Refused += [pscustomobject]@{ Id = $id; Why = 'WITHDRAWN - kept as negative memory, never emitted' }
+            continue
+        }
+        if (-not $emittable) {
+            $why = 'emittable=false'
+            if ($r.PSObject.Properties['provenance_note'] -and $r.provenance_note) { $why = $why + ' (' + [string]$r.provenance_note + ')' }
+            $result.Refused += [pscustomobject]@{ Id = $id; Why = $why }
+            continue
+        }
+        if (-not $hasTarget) {
+            $result.Refused += [pscustomobject]@{ Id = $id; Why = 'emittable but names no namespace - it would block nothing' }
+            continue
+        }
+        $result.Emittable += $r
+    }
+
+    $result.Ok = $true
+    $result.Reason = ("{0} emittable, {1} refused" -f @($result.Emittable).Count, @($result.Refused).Count)
+    return $result
+}
+
+function Get-NrptRuleName {
+    param([Parameter(Mandatory)][string]$RuleId)
+    return ("AntiTenant-{0}" -f $RuleId)
+}
+
+function Get-NrptPlan {
+    <#
+      Turns emittable rules into an ordered NRPT operation set. Read-only: no call
+      here changes state. Each item records whether it would CREATE a rule (undo =
+      delete) or OVERWRITE one (undo = restore the prior nameserver list), because
+      the journal needs that distinction to know if rollback is even possible.
+    #>
+    param([object[]]$Rules)
+
+    $plan = @()
+    foreach ($r in @($Rules)) {
+        $name = Get-NrptRuleName -RuleId ([string]$r.id)
+        $existing = $null
+        # Get-DnsClientNrptRule is a read. It is guarded so a host without the
+        # DnsClient module reports the gap instead of crashing.
+        if (Get-Command Get-DnsClientNrptRule -ErrorAction SilentlyContinue) {
+            $existing = @(Get-DnsClientNrptRule -Name $name -ErrorAction SilentlyContinue) | Select-Object -First 1
+        }
+        $plan += [pscustomobject]@{
+            RuleId    = [string]$r.id
+            Name      = $name
+            Namespace = [string]$r.namespace
+            Existed   = ($null -ne $existing)
+            PriorValue = if ($null -ne $existing) { (@($existing.NameServers) -join ',') } else { $null }
+            Action    = if ($null -ne $existing) { 'overwrite' } else { 'create' }
+            Purpose   = [string]$r.purpose
+            Breaks    = [string]$r.breaks_if_wrong
+            Rollback  = [string]$r.rollback
+            Collateral = @($r.collateral)
+        }
+    }
+    return $plan
+}
+
+function Write-CollateralChecklist {
+    <#
+      Prints the collateral assertions a HUMAN must execute. Deliberately not run
+      by this tool: verifying "Windows Update still resolves" requires a DNS query,
+      and this artifact makes none. Printing it as NOT RUN is the honest option;
+      printing it as PASS would be a false claim about a test nobody ran.
+    #>
+    param([object[]]$Plan)
+    Write-Output ''
+    Write-Output '=== COLLATERAL VERIFICATION: NOT RUN (human, contract 11.4 T7) ===='
+    Write-Output '  This tool performs no network calls, so it cannot verify these.'
+    Write-Output '  After applying, confirm each ALLOWED line still works and each'
+    Write-Output '  BLOCKED line now fails. Record the results in the evidence bundle.'
+    foreach ($p in @($Plan)) {
+        Write-Output ("  {0} -> {1}" -f $p.RuleId, $p.Namespace)
+        foreach ($c in @($p.Collateral)) {
+            Write-Output ("    [{0,-7}] {1,-9} {2}" -f 'NOT RUN', [string]$c.expect, [string]$c.what)
+        }
+    }
+    Write-Output '================================================================'
+    Write-Output ''
+}
+
 # -------------------------------------------------------------------- gates ---
 
 function Test-TenantBinding {
@@ -863,6 +1012,89 @@ function Invoke-Phase {
             }
             # CI-4: detection is not containment. Say so in the same breath.
             Write-Status -Status 'NOT RUN' -PhaseId 'S1' -Message 'containment/channel-closure NOT attempted in Audit mode - surviving channel may still act'
+        }
+        'S5' {
+            # S5 containment: emit NRPT rules from versioned, cited data.
+            $rules = Read-BlockRules -Path $script:BlockRulePath
+            if (-not $rules.Ok) {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S5' -Message $rules.Reason
+                Add-JournalEntry -Journal $Journal -Entry @{
+                    phase = 'S5'; action = 'rule-set-unavailable'; target = 'data/block-rules.json'; irreversible = $false
+                    value_sha256 = $null; value_length = $null; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
+                    note = $rules.Reason
+                } | Out-Null
+                return
+            }
+
+            Write-Output ("[SOURCE] S5 :: rule set {0}" -f $rules.Reason)
+            foreach ($ref in @($rules.Refused)) {
+                # Refusals are printed, not swallowed: an operator who sees four
+                # rules in the file and two lines of output must be told why.
+                Write-Output ("  refused  {0}  {1}" -f $ref.Id, $ref.Why)
+            }
+
+            if (@($rules.Emittable).Count -eq 0) {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S5' -Message 'no emittable rule - nothing to apply, and nothing was applied'
+                return
+            }
+
+            $plan = Get-NrptPlan -Rules $rules.Emittable
+
+            # -WhatIf / PlanOnly: enumerate and stop. No write, no journal entry
+            # claiming a mutation. G-006 applies to this phase like any other.
+            if ($WhatIfPreference -or $script:PlanOnlyActive) {
+                foreach ($p in $plan) {
+                    Write-Output ("  would {0,-9} {1}  ({2})" -f $p.Action, $p.Namespace, $p.Name)
+                }
+                Write-CollateralChecklist -Plan $plan
+                Write-Status -Status 'OK' -PhaseId 'S5' -Message ("plan only - {0} rule(s) would be applied, nothing was changed" -f @($plan).Count)
+                return
+            }
+
+            foreach ($p in $plan) {
+                if (-not $PSCmdlet.ShouldProcess($p.Namespace, ("Apply NRPT block {0}" -f $p.Name))) { continue }
+
+                # Journal BEFORE the write, carrying the prior value. An overwrite
+                # of an existing rule is reversible; a create is reversible by
+                # deletion. Both are declared, so rollback knows what it can undo.
+                Add-JournalEntry -Journal $Journal -Entry @{
+                    phase = 'S5'; action = $p.Action; target = $p.Namespace; irreversible = $false
+                    value_sha256 = $null; value_length = $null
+                    prior_value = $p.PriorValue
+                    prior_value_kind = if ($p.Existed) { 'raw' } else { 'none' }
+                    prior_value_restorable = [bool]$p.Existed
+                    sig_status = $null; error_code = $null
+                    note = ("nrpt:{0};rollback:{1}" -f $p.Name, $p.Rollback)
+                } | Out-Null
+
+                try {
+                    Add-DnsClientNrptRule -Name $p.Name -Namespace $p.Namespace -NameServers '0.0.0.0' -ErrorAction Stop | Out-Null
+                } catch {
+                    # A failed write is reported with its code and NOT counted as
+                    # applied. Partial application is reported as failure.
+                    Write-Status -Status 'FAILED' -PhaseId 'S5' -Message ("{0}: {1}" -f $p.Name, $_.Exception.Message)
+                    Add-JournalEntry -Journal $Journal -Entry @{
+                        phase = 'S5'; action = 'apply-failed'; target = $p.Namespace; irreversible = $false
+                        value_sha256 = $null; value_length = $null; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false
+                        sig_status = $null; error_code = $_.Exception.HResult
+                        note = $_.Exception.Message
+                    } | Out-Null
+                    continue
+                }
+
+                # Read-back: never report applied on the strength of not throwing.
+                $check = @(Get-DnsClientNrptRule -Name $p.Name -ErrorAction SilentlyContinue)
+                if ($check.Count -eq 1) {
+                    Write-Status -Status 'OK' -PhaseId 'S5' -Message ("{0} applied to {1}" -f $p.Name, $p.Namespace)
+                } else {
+                    Write-Status -Status 'FAILED' -PhaseId 'S5' -Message ("{0} did not read back after apply - reported as failure, not success" -f $p.Name)
+                }
+            }
+
+            Write-CollateralChecklist -Plan $plan
+            Write-Status -Status 'NOT RUN' -PhaseId 'S5' -Message 'collateral verification NOT RUN - requires a network query this tool does not make'
+            # CI-4: local blocking is not containment. Say so in the same breath.
+            Write-Status -Status 'NOT RUN' -PhaseId 'S5' -Message 'channel closure NOT proven - re-association can occur on next check-in if any management channel survived'
         }
         'S7' {
             # S7 is the only implemented phase: it describes and verifies itself.
