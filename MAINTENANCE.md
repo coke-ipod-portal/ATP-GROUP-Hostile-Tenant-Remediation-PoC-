@@ -10,21 +10,23 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- Resume from `HANDOFF.md` first; it names the single next action and the start command.
-- cursor: **Lap 1 / S1** (phase skeleton landed; S1 detection not started)
-- contract: 3.0.0 (hash match, verified this turn)
-- surfaces: S1 TODO · S2 TODO · S3 TODO · S10 TODO · S4 TODO · S5 TODO · S6 TODO · S7 TODO · S8 PARTIAL (validator only) · S9 TODO
-- completed tasks: `BS-001` validator seed · `BS-002` substrate seed · `BS-003` phase skeleton · `BS-004` delta merger + tests (all 2026-12-04)
-- open P1: 2 (`S1-A1` first real detector, `G-005` redaction matrix) · open P2: 3
-- last green: 26 pass / 0 fail / 4 not run (exit 0). **Not a finished build** — the 4 not-run checks are the important ones: PS parse, SRC constants, firmware-privilege gate, handoff freshness. Do not quote these numbers: run the command.
+- cursor: S7 / Lap 2 — **S7 exit criterion met**. Next surface: S8.
+- contract: 3.0.0, hash match (3ba5da65…)
+- surface status: S1 partial (detector only, never executed) · S7 complete (chain,
+  binding, reversal plan) · S2/S3/S10/S4/S5/S6/S8 not started or partial
+- last 3 completed: G-006 whatif, PB-0024 prior-value defect, G-007 reversal body
+- open P1/P2: 1/2 · drift 3 (normal work resumes)
 
 ## ARCHIVE
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. `S1-A1` classic-enrollment detector (`HKLM:\SOFTWARE\Microsoft\Enrollments\*`), **Audit only**, fixture-driven: enumerate GUIDs, read `DeviceEnrollmentType`, flag Type 14, never mutate. Ships with a JSON fixture and a test asserting NOT RUN on a missing hive and a finding on a seeded hive.
-2. `G-005` redaction two-sided fixture matrix (pays PB-0001 + PB-0004 debt).
-3. `S1-A2` channel-coverage report: classic vs MMP-C vs IME, with an explicit `UNKNOWN` state rather than an implied clean (PB-0006 / G-016).
+1. **S8 / G-012** — `tests/test_block_rules.py` + versioned S5 block-rule data;
+   every rule carries `purpose`, `breaks_if_wrong`, `rollback`, `collateral_test`.
+2. **S5** — NRPT-first layered containment from that data, with collateral
+   fixtures proving Windows Update / Defender / Store still resolve.
+3. **S7 residual** — store-level reversal writes for the first real mutating
+   phase once one exists (currently none, and Rollback mode says so).
 
 ## IMPLEMENTED-VS-CLAIMED (read this before believing any output)
 - Real: mode/gate stack, tenant binding, `Test-IsElevated`, journal creation, hash-chained

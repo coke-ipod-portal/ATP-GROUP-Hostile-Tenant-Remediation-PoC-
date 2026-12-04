@@ -32,7 +32,7 @@
   "G-005": "PASSING",
   "G-005b": "PASSING",
   "G-006": "PASSING",
-  "G-007": "PLANNED",
+  "G-007": "PASSING",
   "G-008": "PASSING",
   "G-009": "PASSING",
   "G-010": "PASSING",
@@ -75,24 +75,24 @@
  "lab_attestation": null,
  "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them.",
  "runtime": {
-  "check_count": 38,
+  "check_count": 39,
   "check_split": {
    "fail": 0,
    "not_run": 3,
-   "pass": 35
+   "pass": 36
   },
-  "journal_tool_sha256": "038f045406b5db826ab3c4e2625d4c1120bfaa7f3a50f4aa1f99891271a60fdf",
+  "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
   "merger_sha256": "cbf976244ba6d7e404c84ea1444ff2ebd16ee36d35585ae8b38af50ef26d2cfc",
-  "oracle_tier": "UNIT (Ran 87 tests in 0.179s + 38 python structural checks incl. tree-sitter PS parse); PS RUNTIME on Windows NOT RUN",
-  "po_c_bytes": 41448,
+  "oracle_tier": "UNIT (Ran 101 tests in 0.189s + 39 python structural checks incl. tree-sitter PS parse); PS RUNTIME on Windows NOT RUN",
+  "po_c_bytes": 46568,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
-  "po_c_lines": 868,
-  "po_c_sha256": "2bb40e4c1f1f5e6160b74c338e0bdb68c0a71edaf88b244c0e4aac7b41b58a36",
+  "po_c_lines": 995,
+  "po_c_sha256": "2b04a57d7c499182f31f5cdef9aff57b168b48cca18284068254a7834a8f76d0",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-  "test_suite": "Ran 87 tests in 0.179s",
+  "test_suite": "Ran 101 tests in 0.189s",
   "test_suite_exit": 0,
   "validator_exit": 0,
-  "validator_sha256": "ba65814b4b8ec567c0beca65bbb2500a219fe250265f86e3aeca47166e5aadd7"
+  "validator_sha256": "c1583688f020dc1680323a96ee7573229db8eeffa42f08f92b0c2073c7f504f4"
  },
  "schema": "1"
 }

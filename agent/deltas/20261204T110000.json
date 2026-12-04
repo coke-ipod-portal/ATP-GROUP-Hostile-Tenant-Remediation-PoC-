@@ -1,0 +1,66 @@
+{
+ "ops": [
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T11"
+    ],
+    "correction": "Transcribe the wire format into an explicit constant (POC_ENTRY_FIELDS) and add a validator check that compares it to the real artefact's source, in order. Any format assertion must be exercised against a byte-exact sample of the REAL format, and the canonicaliser must state whether it sorts keys or preserves insertion order.",
+    "created": "2026-12-04",
+    "guard": "tools/validate.py::V-099 + tests/test_poc_schema.py::PocSchemaTest",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "FAILURE_MODE",
+    "last_used": "2026-12-04",
+    "oracle": "/tmp/tsvenv/bin/python tools/validate.py | grep V-099",
+    "pid": "PB-0027",
+    "root_cause": "tools/journal.py used prior/reversible and key-sorted JSON; the PoC writes prior_value/prior_value_restorable and hashes [ordered] insertion order. Its tests passed the day it was written because they only exercised itself. A model built by reading prose ABOUT a format reproduces the prose, not the format. This is PB-0025 at the schema layer and it recurred within one turn of being recorded, which is itself the signal: recognising the pattern did not prevent repeating it.",
+    "rrr": 0,
+    "scope": [
+     "S7",
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "788d41449342841cd84c6dc7e8aef052b31159c8",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "You write a second implementation of a format because the first cannot run on this platform.",
+    "wrong_assumption": "If the reference model reaches the same conclusions, it models the same artefact."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T11"
+    ],
+    "correction": "Reverse newest-first, emit REVERSIBLE and NOT REVERSIBLE as two separate printed blocks (CI-6), name every refused entry with the reason it cannot be undone, and fail closed on an unverified chain rather than partially acting. Print 'nothing was changed by this invocation' whenever the store-level write does not exist.",
+    "created": "2026-12-04",
+    "guard": "Invoke-JournalReverse + Write-ReversalPlan + tests/test_poc_schema.py::ReversalPlanTest",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "STRATEGY",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest tests.test_poc_schema",
+    "pid": "PB-0028",
+    "root_cause": "Partial restore reported as 'rollback complete' leaves an operator believing the machine is in its prior state when it is not. The dangerous direction is over-claiming, and a summary count is easy to skim. Ordering matters too: reversing out of sequence can restore a stale value over a newer one.",
+    "rrr": 0,
+    "scope": [
+     "S7"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "803b165cdd9ca3fc050c844c45cbdcac177e100d",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "You implement a rollback path over a journal that admits it cannot restore some entries.",
+    "wrong_assumption": "A rollback function that restores what it can is a success if it reports the rest."
+   },
+   "op": "ADD"
+  }
+ ],
+ "turn": "2026-12-04T11"
+}

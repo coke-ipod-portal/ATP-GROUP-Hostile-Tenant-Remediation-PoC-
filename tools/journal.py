@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+from collections import OrderedDict
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
@@ -44,14 +45,42 @@ from pathlib import Path
 ZERO_HASH = "0" * 64
 SCHEMA = 1
 
+# The field set of an entry as Invoke-AdversarialTenantIR.ps1 actually writes it,
+# in the order Add-JournalEntry builds the [ordered] hashtable. This is a
+# TRANSCRIPTION, not a design: if the PoC gains or renames a field, V-099 fails
+# and this tuple must be updated in the same commit. Keeping the reference model
+# and the real artefact field-compatible is what makes cross-verification
+# possible at all (PB-0025: a model that is merely self-consistent is a second
+# fiction, and this module was exactly that before V-099 existed).
+POC_ENTRY_FIELDS = (
+    "seq", "utc", "phase", "action", "target", "irreversible",
+    "value_sha256", "value_length",
+    "prior_value", "prior_value_kind", "prior_value_restorable",
+    "sig_status", "error_code", "note", "prev_hash", "this_hash",
+)
+POC_HEADER_FIELDS = (
+    "tool", "tool_version", "contract", "mode", "tenant_id", "machine",
+    "started_utc", "seq", "prev_hash", "schema", "this_hash",
+)
+
 
 def sha256_text(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()
 
 
 def canonical(obj: dict) -> str:
-    """Compact, key-sorted JSON - the bytes that get hashed."""
+    """Compact JSON, KEY-SORTED - the bytes this module hashes."""
     return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+def canonical_ps(rec: dict) -> str:
+    """Compact JSON in INSERTION ORDER - the bytes PowerShell hashes.
+
+    `ConvertTo-Json -Compress` over a `[ordered]` hashtable emits properties in
+    the order they were built, so recomputation must preserve file order. Using
+    the sorted canonicaliser here would reject every genuine PoC journal.
+    """
+    return json.dumps(OrderedDict(rec), separators=(",", ":"), ensure_ascii=False)
 
 
 class IrreversibleOperation(RuntimeError):
@@ -251,3 +280,66 @@ def plan_readonly(fixture: Fixture, mutations: list[Mutation]) -> dict:
     plan["digest_after"] = fixture.digest()
     plan["mutated"] = plan["digest_before"] != plan["digest_after"]
     return plan
+
+
+# ------------------------------------------------- real-schema interop (V-099) --
+
+def load_poc_journal(path: Path) -> tuple[list[dict], bool, str]:
+    """Read a journal WRITTEN BY the PowerShell, verifying it the way it does.
+
+    Returns (records, chain_ok, reason). The header is records[0]; entries follow.
+    Verification reproduces Test-JournalChain: insertion-order JSON, prev_hash
+    linkage from all-zeros, and this_hash recomputed over every field except
+    itself.
+    """
+    path = Path(path)
+    raw = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+    if not raw:
+        return [], False, "journal empty"
+    records = []
+    for line in raw:
+        records.append(json.loads(line, object_pairs_hook=OrderedDict))
+    expected = ZERO_HASH
+    for i, rec in enumerate(records, 1):
+        if rec.get("prev_hash") != expected:
+            return records, False, f"chain break at line {i}"
+        body = OrderedDict((k, v) for k, v in rec.items() if k != "this_hash")
+        if sha256_text(canonical_ps(body)) != rec.get("this_hash"):
+            return records, False, f"hash mismatch at line {i}"
+        expected = rec["this_hash"]
+    return records, True, "chain intact"
+
+
+def plan_reversal(records: list[dict]) -> dict:
+    """Decide, from PoC-schema records, what can be undone. Newest first.
+
+    This is the function Invoke-JournalReverse is required to agree with. It
+    refuses rather than guesses: an entry whose prior_value_restorable is false,
+    or whose prior_value is absent, is reported by name and never applied.
+    """
+    reversible, refused, unsupported = [], [], []
+    for rec in reversed(records[1:]):            # skip header
+        target = rec.get("target")
+        action = rec.get("action")
+        if action not in ("delete", "overwrite", "create"):
+            unsupported.append({"target": target, "action": action,
+                                "why": "not a state mutation; nothing to reverse"})
+            continue
+        # Irreversibility is declared, not inferred: a phase that changes
+        # hardware identity may HAVE a restorable prior value and still must not
+        # be reversed automatically.
+        if rec.get("irreversible") is True:
+            refused.append({"target": target, "action": action,
+                            "kind": rec.get("prior_value_kind") or "none",
+                            "why": "journaled as IRREVERSIBLE - this tool cannot undo it"})
+            continue
+        if not rec.get("prior_value_restorable"):
+            kind = rec.get("prior_value_kind") or "none"
+            why = (f"prior value not restorable ({kind}) - a hash cannot be inverted"
+                   if "hash" in kind or "sha256" in kind
+                   else f"prior value not restorable ({kind})")
+            refused.append({"target": target, "action": action, "kind": kind, "why": why})
+            continue
+        reversible.append({"target": target, "action": action,
+                           "prior_value": rec.get("prior_value")})
+    return {"reversible": reversible, "refused": refused, "unsupported": unsupported}

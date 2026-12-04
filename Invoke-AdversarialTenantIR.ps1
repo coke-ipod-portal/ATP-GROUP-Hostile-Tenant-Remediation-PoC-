@@ -570,6 +570,121 @@ function Test-JournalChain {
     return [pscustomobject]@{ Valid = $true; Reason = 'chain intact'; Entries = $lines.Count }
 }
 
+function Invoke-JournalReverse {
+    <#
+      Reverses a verified journal, newest entry first. S7 / G-007.
+
+      WHAT THIS FUNCTION IS ALLOWED TO DO
+        It does not write the registry, the filesystem, or UEFI. It consumes the
+        journal, decides what is restorable, and emits the ordered reversal plan
+        as records. Phase bodies that own a store (S1 registry, S5 NRPT) perform
+        the write; this function is the coordinator that they must obey.
+
+      WHY IT REFUSES MORE THAN IT REVERSES
+        An entry is reversible only if it recorded enough to undo itself. A
+        secret is recorded as a hash by contract (§17.2), and a hash cannot be
+        inverted, so a secret overwrite is IRREVERSIBLE BY CONSTRUCTION. A
+        UEFI deletion may change hardware identity. Neither may be reported as
+        undone. Every refusal is emitted by name with a reason - a rollback that
+        quietly skips an entry has turned a partial restore into a false
+        "restored".
+
+      ORDERING
+        Strict reverse sequence. Reversing out of order can restore a stale value
+        over a newer one when several entries target the same path.
+    #>
+    param(
+        [Parameter(Mandatory)][object[]]$Records,
+        [Parameter(Mandatory)][bool]$ChainValid
+    )
+
+    $result = [pscustomobject]@{
+        Reversible = @()
+        Refused    = @()
+        Skipped    = @()
+    }
+
+    if (-not $ChainValid) {
+        # Fail closed: untrusted history is not a rollback source.
+        $result.Refused = @([pscustomobject]@{
+            Target = '*'; Action = 'refuse-all'
+            Reason = 'journal chain did not verify - refusing to reverse untrusted history'
+        })
+        return $result
+    }
+
+    $entries = @($Records | Select-Object -Skip 1)
+    [array]::Reverse($entries)
+
+    foreach ($e in $entries) {
+        $action = [string]$e.action
+
+        if ($action -notin @('delete','overwrite','create')) {
+            $result.Skipped += [pscustomobject]@{
+                Target = $e.target; Action = $action
+                Reason = 'not a state mutation - nothing to reverse'
+            }
+            continue
+        }
+
+        if ($e.irreversible -eq $true) {
+            $result.Refused += [pscustomobject]@{
+                Target = $e.target; Action = $action
+                Reason = 'journaled as IRREVERSIBLE - this tool cannot undo it'
+            }
+            continue
+        }
+
+        if (-not $e.prior_value_restorable) {
+            $kind = if ($e.prior_value_kind) { [string]$e.prior_value_kind } else { 'none' }
+            $result.Refused += [pscustomobject]@{
+                Target = $e.target; Action = $action
+                Reason = ("prior value not restorable ({0}) - a hash cannot be inverted" -f $kind)
+            }
+            continue
+        }
+
+        $result.Reversible += [pscustomobject]@{
+            Target    = $e.target
+            Action    = $action
+            UndoAs    = if ($action -eq 'create') { 'delete' } elseif ($action -eq 'delete') { 'restore' } else { 'restore' }
+            PriorValue = $e.prior_value
+            Seq       = $e.seq
+        }
+    }
+
+    return $result
+}
+
+function Write-ReversalPlan {
+    <#
+      Prints a reversal plan as two distinct blocks (CI-6). An operator must be
+      able to see, before anything runs, exactly which changes will NOT come
+      back. A single merged list is how a partial restore gets reported as a
+      full one.
+    #>
+    param([Parameter(Mandatory)][pscustomobject]$Plan)
+
+    Write-Output ''
+    Write-Output '=== ROLLBACK: REVERSIBLE (will be undone, newest first) ========='
+    if (@($Plan.Reversible).Count -eq 0) { Write-Output '  (none)' }
+    foreach ($r in @($Plan.Reversible)) {
+        Write-Output ("  seq {0,-4} {1,-9} {2}" -f $r.Seq, $r.UndoAs, $r.Target)
+    }
+
+    Write-Output ''
+    Write-Output '=== ROLLBACK: NOT REVERSIBLE (will NOT be undone) =============='
+    if (@($Plan.Refused).Count -eq 0) { Write-Output '  (none)' }
+    foreach ($r in @($Plan.Refused)) {
+        Write-Output ("  {0,-9} {1}" -f $r.Action, $r.Target)
+        Write-Output ("            reason: {0}" -f $r.Reason)
+    }
+    if (@($Plan.Skipped).Count -gt 0) {
+        Write-Output ('  plus {0} non-mutating record(s) with nothing to reverse' -f @($Plan.Skipped).Count)
+    }
+    Write-Output ''
+}
+
 # -------------------------------------------------------------------- gates ---
 
 function Test-TenantBinding {
@@ -818,7 +933,19 @@ if ($Mode -eq 'Rollback' -or $Mode -eq 'Resume') {
         Write-Status -Status 'REFUSED' -PhaseId 'S7' -Message 'journal chain did not verify - refusing to act on untrusted history'
         exit 4
     }
-    Write-Status -Status 'NOT IMPLEMENTED' -PhaseId 'S7' -Message 'rollback/resume execution bodies do not exist yet'
+    # G-007: the reversal PLAN is real; the store-level writes are not.
+    # Building the plan from a verified journal is worth doing on its own,
+    # because it is what tells an operator which changes will not come back.
+    $rawLines = @(Get-Content -LiteralPath $candidates[0].FullName -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
+    $records = @()
+    foreach ($ln in $rawLines) { $records += ($ln | ConvertFrom-Json) }
+
+    $plan = Invoke-JournalReverse -Records $records -ChainValid ([bool]$chain.Valid)
+    Write-ReversalPlan -Plan $plan
+
+    Write-Status -Status 'NOT RUN' -PhaseId 'S7' -Message ("store-level reversal NOT IMPLEMENTED - {0} change(s) would be undone, {1} cannot be" -f @($plan.Reversible).Count, @($plan.Refused).Count)
+    Write-Output 'Nothing was changed by this invocation. To apply a reversal, a phase'
+    Write-Output 'body must own the store, and none does yet.'
     exit 0
 }
 

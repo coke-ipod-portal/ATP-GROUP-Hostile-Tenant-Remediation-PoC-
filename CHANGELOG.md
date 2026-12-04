@@ -8,6 +8,26 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added
+- `Invoke-JournalReverse` + `Write-ReversalPlan` (S7/G-007): reverses a verified
+  journal newest-first, refuses irreversible and non-restorable entries **by
+  name with a reason**, and prints REVERSIBLE / NOT REVERSIBLE as two separate
+  blocks (CI-6). `-Mode Rollback` now emits this plan instead of "NOT IMPLEMENTED",
+  and states plainly that no store-level write exists yet.
+- `V-099`: the journal model's transcribed field list must match the fields the
+  PoC actually builds, **in order** — renames and reorderings both fail.
+- `tests/test_poc_schema.py` (14 tests): byte-exact PoC-format journals,
+  insertion-order canonicalisation, chain tamper detection, reversal ordering.
+
+### Fixed
+- **The reference model shared no schema with the real journal.** `tools/journal.py`
+  used `prior`/`reversible` and key-sorted JSON; the PoC writes
+  `prior_value`/`prior_value_restorable` and hashes `[ordered]` insertion order,
+  so neither could verify the other's journals. Its tests passed because they
+  only ever exercised itself (PB-0027 — PB-0025 repeated at the schema layer).
+- `plan_reversal` ignored the `irreversible` flag and gave refusal reasons that
+  did not explain why the entry could not be undone.
+
 ### Fixed
 - **The rollback promise was false.** `Write-MutationPlan` printed
   "reverse-apply from journal" for every reversible phase, but `Add-JournalEntry`

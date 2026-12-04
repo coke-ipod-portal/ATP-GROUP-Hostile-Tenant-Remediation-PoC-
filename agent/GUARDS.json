@@ -46,8 +46,8 @@
    "clause": "S7",
    "id": "G-007",
    "pid": null,
-   "status": "PLANNED",
-   "where": "pending:tests/test_rollback.py (9 tests GREEN against tools/journal.py; PoC reversal body still absent, secrets unrestorable by design)"
+   "status": "PASSING",
+   "where": "Invoke-AdversarialTenantIR.ps1::Invoke-JournalReverse + tools/journal.py::plan_reversal + tests/test_poc_schema.py (14 tests) + validate.py::V-099"
   },
   {
    "clause": "S7",

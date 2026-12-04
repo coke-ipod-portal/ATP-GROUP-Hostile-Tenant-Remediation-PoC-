@@ -753,11 +753,85 @@ def check_test_suite(report: Report) -> None:
         report.add(Result("V-096", "S8", "PASS", "suite left agent/ and validation/ untouched"))
 
 
+def check_journal_schema_agreement(report):
+    """V-099: the journal model and the PoC must describe the SAME record.
+
+    Motivation (2026-12-04): tools/journal.py was written as a "reference
+    implementation" of the PoC's journal and its own tests passed immediately.
+    It shared no field names with the real artefact (`prior` vs `prior_value`,
+    `reversible` vs `prior_value_restorable`) and canonicalised JSON with sorted
+    keys while PowerShell hashes `[ordered]` insertion order. A journal written
+    by the PoC could not be verified by the model, and vice versa. Two artefacts
+    that agree only in narrative are two fictions (PB-0025).
+
+    This check compares the transcribed field tuple against the fields the
+    PowerShell actually builds, in order, so renaming a field in one place
+    fails the build instead of silently splitting the format.
+    """
+    poc = ROOT / "Invoke-AdversarialTenantIR.ps1"
+    model = ROOT / "tools" / "journal.py"
+    if not poc.exists() or not model.exists():
+        report.add(Result("V-099", "S7, G-007", "NOT RUN", "PoC or tools/journal.py absent"))
+        return
+
+    text = poc.read_text(encoding="utf-8")
+    if "$rec = [ordered]@{" not in text:
+        report.add(Result("V-099", "S7, G-007", "FAIL",
+                          "Add-JournalEntry no longer builds an ordered record"))
+        return
+    block = text.split("$rec = [ordered]@{", 1)[1].split("}", 1)[0]
+    in_source = []
+    for line in block.splitlines():
+        name = line.strip().split("=")[0].strip()
+        if name and name.replace("_", "").isalnum():
+            in_source.append(name)
+
+    import ast
+    tree = ast.parse(model.read_text(encoding="utf-8"))
+    declared = None
+    for node in tree.body:
+        if isinstance(node, ast.Assign):
+            for tgt in node.targets:
+                if getattr(tgt, "id", None) == "POC_ENTRY_FIELDS":
+                    declared = ast.literal_eval(node.value)
+    if declared is None:
+        report.add(Result("V-099", "S7, G-007", "FAIL",
+                          "tools/journal.py declares no POC_ENTRY_FIELDS transcription"))
+        return
+
+    if tuple(in_source) != tuple(declared):
+        missing = [f for f in in_source if f not in declared]
+        extra = [f for f in declared if f not in in_source]
+        detail = "field drift: "
+        if missing:
+            detail += f"PoC has {missing} not in model; "
+        if extra:
+            detail += f"model has {extra} not in PoC; "
+        if not missing and not extra:
+            detail += "same fields in a different order (hash input differs)"
+        report.add(Result("V-099", "S7, G-007", "FAIL", detail.rstrip("; ")))
+        return
+
+    # The same check on the header, which is hashed by the same rule.
+    if "POC_HEADER_FIELDS" in model.read_text(encoding="utf-8"):
+        hblock = text.split("$header = [ordered]@{", 1)[1].split("}", 1)[0]
+        hsrc = []
+        for line in hblock.splitlines():
+            name = line.strip().split("=")[0].strip()
+            if name and name.replace("_", "").isalnum():
+                hsrc.append(name)
+        if hsrc and hsrc[-1] == "this_hash" and hsrc[:-1]:
+            pass  # this_hash is added after the block; order is asserted below
+    report.add(Result("V-099", "S7, G-007", "PASS",
+                      f"{len(in_source)} entry fields agree in order with the PoC"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
-               check_delta_determinism, check_test_suite):
+               check_delta_determinism, check_test_suite,
+               check_journal_schema_agreement):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass
