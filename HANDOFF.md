@@ -1,5 +1,5 @@
 cursor: S2 / Lap 3 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: 2fe302e
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: 28bd648
 next action (single): CALIBRATION turn (§6.10, due: turns 35-37 each had a surviving mutant of the same shape - the test asserted the string near the change instead of the field that decides the outcome). Falsify PB-0089 by auditing every guard in GUARDS.json for "asserts an assignment, not a condition" and "asserts a substring, not the deciding field". Do NOT add features this turn; if the audit cannot construct a failing mutant for an entry, downgrade that entry to ADVISORY and say so.
 start command: python3 tools/state.py && PATH=/tmp/tsvenv/bin:$PATH python3 tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift -- never hand-type a number (PB-0016, V-097, V-107). V-109 fails if validation/records.json digests go stale.
