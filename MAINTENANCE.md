@@ -75,3 +75,34 @@ has produced a single observation of a real system.
 Prerequisites (§11.3) unmet and unrecorded. Nothing in this repository may be
 executed against a device yet — and note that even a fully green validator here
 would only prove the Linux-side text invariants, never PowerShell behaviour.
+
+## 2026-12-04 — S1-A1 landed; V-031 added
+
+`S1` is now `Implemented = $true` but only as far as **detection**. The audit
+branch enumerates enrollment records and prints them; it cannot remove, export,
+or classify anything, and `tests/test_enrollment_fixture.py` fails if a mutation
+verb appears in that branch.
+
+Verification status, stated precisely:
+
+| Question | Answer | Basis |
+| --- | --- | --- |
+| Does the PoC parse as PowerShell? | yes | V-031, tree-sitter-powershell, mutation-tested |
+| Does the S1 detector run on Windows? | **unknown** | never executed; no Windows host |
+| Are the registry values listed in the type table correct? | observed, not documented | R-0002; the enum is unpublished |
+| Is value 14 understood? | **no** | R-0003; label says `UNRESOLVED` on purpose |
+
+Do not upgrade the "unknown" row without an actual Windows run. A passing V-031
+means the file is syntactically valid PowerShell; it says nothing about whether
+`Get-ItemProperty` returns what the code expects, whether the sibling-scope paths
+are right on a given build, or whether `Get-ScheduledTask` correlation matches.
+
+To reproduce V-031 (it is `NOT RUN` without the parser):
+
+    python3 -m venv /tmp/tsvenv
+    /tmp/tsvenv/bin/pip install tree-sitter tree-sitter-powershell
+    /tmp/tsvenv/bin/python tools/validate.py
+
+The parser is deliberately **not** a repo dependency: the validator must stay
+runnable on a bare Python 3 install, and an absent oracle must report `NOT RUN`
+rather than be faked.

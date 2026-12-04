@@ -8,7 +8,39 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Changed
+- **Retracted a seed claim that would have shipped as a wrong constant.**
+  "DeviceEnrollmentType 14 = app-initiated account-add" is not supported
+  (RESEARCH R-0003). Microsoft Graph's `deviceEnrollmentType` enum maps **7 =
+  `windowsAutoEnrollment`** ("Add work account") and **14 =
+  `azureAdJoinUsingAzureVmExtension`**. The registry value
+  `HKLM:\SOFTWARE\Microsoft\Enrollments\{GUID}\EnrollmentType` is a **separate,
+  unpublished numbering scheme** that Windows reads at runtime to select an
+  enrollment — so a wrong constant does not mislabel a report, it aims a later
+  mutating phase at the wrong enrollment. The refutation is now recorded in the
+  PoC at the table itself, with `R-0003` as provenance.
+
 ### Added
+- S1-A1 detector, audit-only: enumerates `HKLM:\SOFTWARE\Microsoft\Enrollments\{GUID}`,
+  reports raw `EnrollmentType`/`EnrollmentState` verbatim, ProviderID, discovery
+  **host only**, UPN as SHA-256 + length + domain (never the value), sibling-scope
+  blast radius across 7 per-GUID paths, `EnterpriseMgmt` task correlation, and a
+  `StaleCandidate` flag that carries its reasons rather than a verdict. Value 14 is
+  labelled `UNRESOLVED`/`UNVERIFIED`. No mutation verb exists in the branch, and a
+  test asserts that.
+- `V-031` — independent PowerShell parse via `tree-sitter-powershell`. `pwsh` is
+  absent here, so 830 lines of PoC previously had **no** syntax verification.
+  Mutation-tested: unclosed brace / stray quote / dropped paren / broken
+  here-string yield 1 / 1 / 3 / 7 error nodes. Degrades to `NOT RUN`, never `PASS`,
+  when the parser is missing.
+- `tests/fixtures/enrollment-inventory.synthetic.json` — 8 synthetic records
+  (types 0/6/12/14/26/77/absent/`0x1a`), GUIDs obviously fake by construction.
+- 12 more tests (30 total) covering fixture coherence, the hex-value path, and the
+  absence of any mutation verb in the S1 audit branch.
+- Playbook entries PB-0013 (refute a retracted claim where the code would encode
+  it), PB-0014 (an oracle must be shown able to fail before its PASS counts),
+  PB-0015 (a refused delta left on disk breaks every later replay). Guards
+  G-021…G-023.
 - `tools/validate.py` — canonical Linux validator, 25 checks, PASS/FAIL/NOT RUN,
   contract-clause mapping, honest oracle tiering (no `pwsh` → parse is NOT RUN).
 - Learning substrate scaffolding: `agent/PLAYBOOK.jsonl` (6 entries),

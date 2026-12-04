@@ -1,145 +1,166 @@
 {
- "version": 1,
  "guards": [
   {
-   "id": "G-001",
    "clause": "\u00a74.4",
+   "id": "G-001",
+   "pid": null,
    "status": "PASSING",
-   "where": "validate.py::V-025 / V-042",
-   "pid": null
+   "where": "validate.py::V-025 / V-042"
   },
   {
+   "clause": "\u00a76.3",
    "id": "G-002",
-   "clause": "\u00a76.3",
+   "pid": null,
    "status": "PASSING",
-   "where": "tests/test_playbook.py + V-090/V-095",
-   "pid": null
+   "where": "tests/test_playbook.py + V-090/V-095"
   },
   {
+   "clause": "\u00a76.3",
    "id": "G-003",
-   "clause": "\u00a76.3",
+   "pid": null,
    "status": "PASSING",
-   "where": "tests/test_playbook.py::test_retire_high_unguarded_is_refused",
-   "pid": null
+   "where": "tests/test_playbook.py::test_retire_high_unguarded_is_refused"
   },
   {
-   "id": "G-004",
    "clause": "\u00a76.6",
+   "id": "G-004",
+   "pid": null,
    "status": "PLANNED",
-   "where": "tools/retrieve.py",
-   "pid": null
+   "where": "tools/retrieve.py"
   },
   {
-   "id": "G-005",
    "clause": "\u00a717.2",
+   "id": "G-005",
+   "pid": null,
    "status": "FAILING",
-   "where": "tests/test_redaction.py::test_secret_scan_two_sided_matrix (PB-0001)",
-   "pid": null
+   "where": "tests/test_redaction.py::test_secret_scan_two_sided_matrix (PB-0001)"
   },
   {
+   "clause": "S7",
    "id": "G-006",
-   "clause": "S7",
+   "pid": null,
    "status": "PLANNED",
-   "where": "tests/test_whatif.py",
-   "pid": null
+   "where": "tests/test_whatif.py"
   },
   {
+   "clause": "S7",
    "id": "G-007",
-   "clause": "S7",
+   "pid": null,
    "status": "PLANNED",
-   "where": "tests/test_rollback.py",
-   "pid": null
+   "where": "tests/test_rollback.py"
   },
   {
+   "clause": "S7",
    "id": "G-008",
-   "clause": "S7",
+   "pid": null,
    "status": "PASSING",
-   "where": "Invoke-AdversarialTenantIR.ps1::Write-MutationPlan + validate.py::V-022",
-   "pid": null
+   "where": "Invoke-AdversarialTenantIR.ps1::Write-MutationPlan + validate.py::V-022"
   },
   {
+   "clause": "S2",
    "id": "G-009",
-   "clause": "S2",
+   "pid": null,
    "status": "PLANNED",
-   "where": "tests/test_dfci_warning.py",
-   "pid": null
+   "where": "tests/test_dfci_warning.py"
   },
   {
-   "id": "G-010",
    "clause": "S3",
+   "id": "G-010",
+   "pid": null,
    "status": "PASSING",
-   "where": "validate.py::V-024",
-   "pid": null
+   "where": "validate.py::V-024"
   },
   {
-   "id": "G-011",
    "clause": "S2",
+   "id": "G-011",
+   "pid": null,
    "status": "PASSING",
-   "where": "validate.py::V-023",
-   "pid": null
+   "where": "validate.py::V-023"
   },
   {
-   "id": "G-012",
    "clause": "S5",
+   "id": "G-012",
+   "pid": null,
    "status": "PLANNED",
-   "where": "tests/test_block_rules.py",
-   "pid": null
+   "where": "tests/test_block_rules.py"
   },
   {
+   "clause": "\u00a75.4",
    "id": "G-013",
-   "clause": "\u00a75.4",
+   "pid": null,
    "status": "PLANNED",
-   "where": "validate.py::V-072",
-   "pid": null
+   "where": "validate.py::V-072"
   },
   {
-   "id": "G-014",
    "clause": "PC-017",
+   "id": "G-014",
+   "pid": null,
    "status": "PASSING",
-   "where": "validate.py::V-002",
-   "pid": null
+   "where": "validate.py::V-002"
   },
   {
+   "clause": "S8",
    "id": "G-015",
-   "clause": "S8",
+   "pid": null,
    "status": "PASSING",
-   "where": "validate.py::V-061",
-   "pid": null
+   "where": "validate.py::V-061"
   },
   {
-   "id": "G-016",
    "clause": "S1,S2",
+   "id": "G-016",
+   "pid": "PB-0006",
    "status": "PLANNED",
-   "where": "Invoke-AdversarialTenantIR.ps1::phase coverage",
-   "pid": "PB-0006"
+   "where": "Invoke-AdversarialTenantIR.ps1::phase coverage"
   },
   {
+   "clause": "S8",
    "id": "G-017",
-   "clause": "S8",
+   "pid": "PB-0007",
    "status": "PASSING",
-   "where": "tools/validate.py::V-026 (two-sided)",
-   "pid": "PB-0007"
+   "where": "tools/validate.py::V-026 (two-sided)"
   },
   {
-   "id": "G-018",
    "clause": "\u00a75.4",
+   "id": "G-018",
+   "pid": "PB-0009",
    "status": "PLANNED",
-   "where": "tools/validate.py::V-075 handoff-count freshness",
-   "pid": "PB-0009"
+   "where": "tools/validate.py::V-075 handoff-count freshness"
   },
   {
-   "id": "G-019",
    "clause": "S8",
+   "id": "G-019",
+   "pid": "PB-0011",
    "status": "PASSING",
-   "where": "validate.py::V-096",
-   "pid": "PB-0011"
+   "where": "validate.py::V-096"
   },
   {
-   "id": "G-020",
    "clause": "\u00a76.3",
+   "id": "G-020",
+   "pid": "PB-0010",
    "status": "PASSING",
-   "where": "tools/playbook.py merge idempotency",
-   "pid": "PB-0010"
+   "where": "tools/playbook.py merge idempotency"
+  },
+  {
+   "clause": "\u00a78 S8",
+   "id": "G-021",
+   "pid": "PB-0014",
+   "status": "PASSING",
+   "where": "validate.py::V-031 (tree-sitter parse, mutation-tested)"
+  },
+  {
+   "clause": "\u00a74.4",
+   "id": "G-022",
+   "pid": "PB-0013",
+   "status": "PASSING",
+   "where": "tests/test_enrollment_fixture.py::test_retracted_claim_is_not_reintroduced"
+  },
+  {
+   "clause": "\u00a76.5",
+   "id": "G-023",
+   "pid": "PB-0015",
+   "status": "PASSING",
+   "where": "tests/test_playbook.py::RealRepoTest (deltas dir is append-only-valid)"
   }
- ]
+ ],
+ "version": 1
 }

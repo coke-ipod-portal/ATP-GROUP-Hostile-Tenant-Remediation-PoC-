@@ -272,6 +272,51 @@ def check_parse(report: Report) -> None:
                       (proc.stdout or "").strip()[:200] or "parsed clean"))
 
 
+def check_parse_alt(report: Report) -> None:
+    """V-031: independent PowerShell parse via tree-sitter.
+
+    V-030 needs `pwsh`, which is absent here, so the PoC would otherwise ship
+    with its syntax entirely unverified. tree-sitter-powershell is a separate
+    implementation from PowerShell's own parser, so agreement between the two is
+    real evidence rather than a tautology.
+
+    Honest degradation: the module is optional. If it is not installed this is
+    NOT RUN, never PASS - an absent oracle is not a clean bill of health (CI-2).
+    Mutation-tested 2026-12-04: an unclosed brace, a stray quote, a dropped
+    paren and a broken here-string each produce >=1 ERROR node, so a PASS here
+    is falsifiable and not merely a parser that never complains.
+    """
+    if not POC.exists():
+        report.add(Result("V-031", "§8 S8", "NOT RUN", "no PoC to parse"))
+        return
+    try:
+        import tree_sitter
+        import tree_sitter_powershell
+    except ImportError:
+        report.add(Result("V-031", "§8 S8", "NOT RUN",
+                          "tree-sitter-powershell absent - PS syntax unverified"))
+        return
+
+    lang = tree_sitter.Language(tree_sitter_powershell.language())
+    parser = tree_sitter.Parser(lang)
+    source = POC.read_bytes()
+    tree = parser.parse(source)
+
+    errors = []
+
+    def walk(node):
+        if node.type == "ERROR" or node.is_missing:
+            snippet = source[node.start_byte:node.end_byte][:60].decode("utf-8", "replace")
+            errors.append(f"{node.type}@{node.start_point[0] + 1}: {snippet!r}")
+        for child in node.children:
+            walk(child)
+
+    walk(tree.root_node)
+    report.add(Result("V-031", "§8 S8", "FAIL" if errors else "PASS",
+                      f"{len(errors)} syntax error node(s): {errors[:3]}" if errors
+                      else "tree-sitter parsed clean"))
+
+
 def check_research(report: Report) -> None:
     p = ROOT / "agent" / "RESEARCH.jsonl"
     if not p.exists():
@@ -504,7 +549,7 @@ def check_test_suite(report: Report) -> None:
 
 def main() -> int:
     report = Report()
-    for fn in (check_contract, check_encoding, check_poc, check_parse, check_research,
+    for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite):
         try:

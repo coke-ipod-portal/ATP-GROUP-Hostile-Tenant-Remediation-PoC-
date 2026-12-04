@@ -1,0 +1,173 @@
+{
+  "_fixture_notes": {
+    "PURPOSE": "Exercise the S1-A1 enrollment detector's record shape and labelling logic without touching a live registry.",
+    "SYNTHETIC": true,
+    "WARNING": "Every GUID below is invented. Every UPN hash is of a placeholder. This is NOT a capture from any real device or tenant, and it is NOT evidence about any host.",
+    "EVIDENCE_CLASS": "L0 - synthetic test vector. Never cite as a measurement.",
+    "GUID_NAMING": "Deliberately patterned (aaaa..., bbbb...) so a reader cannot mistake them for real enrollment ids."
+  },
+  "RootPresent": true,
+  "Root": "HKLM:\\SOFTWARE\\Microsoft\\Enrollments",
+  "Note": "8 identified enrollment record(s) of 10 subkey(s)",
+  "Records": [
+    {
+      "EnrollmentId": "aaaa0000-0000-4000-8000-000000000001",
+      "EnrollmentTypeRaw": 6,
+      "EnrollmentTypeLabel": "Intune OMA-DM (ProviderID \"MS DM Server\")",
+      "TypeConfidence": "OBSERVED",
+      "EnrollmentStateRaw": 3,
+      "ProviderID": "MS DM Server",
+      "DiscoveryHost": "enrollment.manage.microsoft.com",
+      "UpnSha256": "0000000000000000000000000000000000000000000000000000000000000000",
+      "UpnLength": 0,
+      "UpnDomain": null,
+      "ValueCount": 14,
+      "SiblingScopes": [
+        "SOFTWARE\\Microsoft\\Enrollments\\Status",
+        "SOFTWARE\\Microsoft\\EnterpriseResourceManager\\Tracked",
+        "SOFTWARE\\Microsoft\\PolicyManager\\Providers",
+        "SOFTWARE\\Microsoft\\Provisioning\\OMADM\\Accounts"
+      ],
+      "EnterpriseMgmtTask": true,
+      "StaleCandidate": false,
+      "StaleReasons": []
+    },
+    {
+      "EnrollmentId": "aaaa0000-0000-4000-8000-000000000002",
+      "EnrollmentTypeRaw": 26,
+      "EnrollmentTypeLabel": "Declared Configuration / MMP-C (Microsoft Device Management)",
+      "TypeConfidence": "OBSERVED",
+      "EnrollmentStateRaw": 3,
+      "ProviderID": "Microsoft Device Management",
+      "DiscoveryHost": "discovery.dm.microsoft.com",
+      "UpnSha256": null,
+      "UpnLength": 0,
+      "UpnDomain": null,
+      "ValueCount": 9,
+      "SiblingScopes": [
+        "SOFTWARE\\Microsoft\\Enrollments\\Status",
+        "SOFTWARE\\Microsoft\\PolicyManager\\Providers"
+      ],
+      "EnterpriseMgmtTask": true,
+      "StaleCandidate": false,
+      "StaleReasons": []
+    },
+    {
+      "EnrollmentId": "aaaa0000-0000-4000-8000-000000000003",
+      "EnrollmentTypeRaw": 12,
+      "EnrollmentTypeLabel": "ConfigMgr co-management (WMI_Bridge_SCCM_Server)",
+      "TypeConfidence": "OBSERVED",
+      "EnrollmentStateRaw": 3,
+      "ProviderID": "WMI_Bridge_SCCM_Server",
+      "DiscoveryHost": null,
+      "UpnSha256": null,
+      "UpnLength": 0,
+      "UpnDomain": null,
+      "ValueCount": 8,
+      "SiblingScopes": [
+        "SOFTWARE\\Microsoft\\Enrollments\\Status"
+      ],
+      "EnterpriseMgmtTask": true,
+      "StaleCandidate": false,
+      "StaleReasons": []
+    },
+    {
+      "EnrollmentId": "aaaa0000-0000-4000-8000-000000000014",
+      "EnrollmentTypeRaw": 14,
+      "EnrollmentTypeLabel": "UNRESOLVED - registry value 14 has no documented meaning. Do NOT read this as Graph deviceEnrollmentType 14 (azureAdJoinUsingAzureVmExtension) and do NOT read it as account-add (Graph 7).",
+      "TypeConfidence": "UNVERIFIED",
+      "EnrollmentStateRaw": 3,
+      "ProviderID": "MS DM Server",
+      "DiscoveryHost": "enrollment.manage.microsoft.com",
+      "UpnSha256": "1111111111111111111111111111111111111111111111111111111111111111",
+      "UpnLength": 24,
+      "UpnDomain": "example.invalid",
+      "ValueCount": 11,
+      "SiblingScopes": [
+        "SOFTWARE\\Microsoft\\Enrollments\\Status",
+        "SOFTWARE\\Microsoft\\Provisioning\\OMADM\\Accounts"
+      ],
+      "EnterpriseMgmtTask": true,
+      "StaleCandidate": false,
+      "StaleReasons": []
+    },
+    {
+      "EnrollmentId": "aaaa0000-0000-4000-8000-000000000005",
+      "EnrollmentTypeRaw": 0,
+      "EnrollmentTypeLabel": "user-driven enrollment (Company Portal / Settings)",
+      "TypeConfidence": "OBSERVED",
+      "EnrollmentStateRaw": 3,
+      "ProviderID": "MS DM Server",
+      "DiscoveryHost": "enrollment.manage.microsoft.com",
+      "UpnSha256": "2222222222222222222222222222222222222222222222222222222222222222",
+      "UpnLength": 30,
+      "UpnDomain": "example.invalid",
+      "ValueCount": 10,
+      "SiblingScopes": [
+        "SOFTWARE\\Microsoft\\Enrollments\\Status",
+        "SOFTWARE\\Microsoft\\Provisioning\\OMADM\\Accounts"
+      ],
+      "EnterpriseMgmtTask": true,
+      "StaleCandidate": false,
+      "StaleReasons": []
+    },
+    {
+      "EnrollmentId": "aaaa0000-0000-4000-8000-000000000077",
+      "EnrollmentTypeRaw": 77,
+      "EnrollmentTypeLabel": "value not present in the observed table",
+      "TypeConfidence": "UNVERIFIED",
+      "EnrollmentStateRaw": 3,
+      "ProviderID": "Some Third Party MDM",
+      "DiscoveryHost": "mdm.vendor.example",
+      "UpnSha256": null,
+      "UpnLength": 0,
+      "UpnDomain": null,
+      "ValueCount": 6,
+      "SiblingScopes": [
+        "SOFTWARE\\Microsoft\\Enrollments\\Status"
+      ],
+      "EnterpriseMgmtTask": false,
+      "StaleCandidate": false,
+      "StaleReasons": []
+    },
+    {
+      "EnrollmentId": "aaaa0000-0000-4000-8000-0000000000de",
+      "EnrollmentTypeRaw": null,
+      "EnrollmentTypeLabel": "(absent)",
+      "TypeConfidence": "MEASURED",
+      "EnrollmentStateRaw": null,
+      "ProviderID": null,
+      "DiscoveryHost": null,
+      "UpnSha256": null,
+      "UpnLength": 0,
+      "UpnDomain": null,
+      "ValueCount": 2,
+      "SiblingScopes": [],
+      "EnterpriseMgmtTask": false,
+      "StaleCandidate": true,
+      "StaleReasons": [
+        "no ProviderID",
+        "no OMADM account for this GUID"
+      ]
+    },
+    {
+      "EnrollmentId": "aaaa0000-0000-4000-8000-0000000000ab",
+      "EnrollmentTypeRaw": "0x1a",
+      "EnrollmentTypeLabel": "Declared Configuration / MMP-C (Microsoft Device Management)",
+      "TypeConfidence": "OBSERVED",
+      "EnrollmentStateRaw": "0x3",
+      "ProviderID": "Microsoft Device Management",
+      "DiscoveryHost": "discovery.dm.microsoft.com",
+      "UpnSha256": null,
+      "UpnLength": 0,
+      "UpnDomain": null,
+      "ValueCount": 7,
+      "SiblingScopes": [
+        "SOFTWARE\\Microsoft\\Enrollments\\Status"
+      ],
+      "EnterpriseMgmtTask": true,
+      "StaleCandidate": false,
+      "StaleReasons": []
+    }
+  ]
+}

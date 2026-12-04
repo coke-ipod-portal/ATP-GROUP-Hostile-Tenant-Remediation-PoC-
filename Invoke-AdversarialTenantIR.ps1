@@ -106,22 +106,289 @@ param(
 
     [switch]$AllowFirmwareMutation,
 
-    [switch]$PlanOnly
+    [switch]$PlanOnly,
+
+    [string]$EnrollmentFixturePath
 )
 
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
+# ------------------------------------------------ S1-A1: enrollment inventory ---
+# S1-A1 is READ-ONLY. It enumerates classic MDM enrollment records and reports
+# what it measured. It performs no removal, no export and no network call.
+#
+# PROVENANCE RULE (contract §4.4): every constant below carries a # SRC: tag.
+# The tags point at agent/RESEARCH.jsonl, which carries the URL, retrieval date
+# and expiry for each claim. A constant without provenance is a rumour.
+#
+# THE 14 PROBLEM - read this before adding a row to the table below.
+# A prior context carried the claim "DeviceEnrollmentType 14 = app-initiated
+# account-add". That claim is NOT supported and is retracted (RESEARCH R-0003):
+#   * Microsoft Graph's deviceEnrollmentType enum maps 14 to
+#     azureAdJoinUsingAzureVmExtension, and maps app-initiated add-work-account
+#     to windowsAutoEnrollment = 7 (R-0001). Different number, different meaning.
+#   * The registry value HKLM\SOFTWARE\Microsoft\Enrollments\{GUID}\EnrollmentType
+#     has NO Microsoft-published enum. The values below are OBSERVED in the field,
+#     not documented (R-0002). The two vocabularies are not interchangeable.
+#   * EnrollmentType is read at runtime by Windows to select which enrollment an
+#     operation targets, so a wrong constant is not a cosmetic defect: it aims a
+#     later mutating phase at the wrong enrollment.
+# Consequence: this table is a LABEL HINT, never a decision input. Unknown values
+# are reported verbatim with Confidence = 'UNVERIFIED'. Value 14 is special-cased
+# to say the meaning is unresolved rather than to guess one.
+$script:EnrollmentTypeObserved = @{
+    0  = 'user-driven enrollment (Company Portal / Settings)'              # SRC: R-0002 OBSERVED
+    5  = 'MAM / MAM SyncML Server'                                        # SRC: R-0002 OBSERVED
+    6  = 'Intune OMA-DM (ProviderID "MS DM Server")'                      # SRC: R-0002 OBSERVED
+    12 = 'ConfigMgr co-management (WMI_Bridge_SCCM_Server)'               # SRC: R-0002 OBSERVED
+    26 = 'Declared Configuration / MMP-C (Microsoft Device Management)'   # SRC: R-0002 OBSERVED
+}
+
+# Per-enrollment sibling scopes: the SAME GUID can hold state in each of these.
+# Listed for DETECTION and blast-radius accounting only. S1-A1 never removes.
+# A remediation phase that clears Enrollments\{GUID} but leaves these behind has
+# not removed the enrollment - it has orphaned it, which is worse (R-0002 cites a
+# field report of an orphaned OMADM\Accounts block blocking re-enrollment).
+$script:EnrollmentSiblingScopes = @(
+    'SOFTWARE\Microsoft\Enrollments\Status'                    # SRC: R-0002
+    'SOFTWARE\Microsoft\Enrollments\Context'                   # SRC: R-0002
+    'SOFTWARE\Microsoft\EnterpriseResourceManager\Tracked'     # SRC: R-0002
+    'SOFTWARE\Microsoft\PolicyManager\Providers'               # SRC: R-0002
+    'SOFTWARE\Microsoft\Provisioning\OMADM\Accounts'           # SRC: R-0002
+    'SOFTWARE\Microsoft\Provisioning\OMADM\Logger'             # SRC: R-0002
+    'SOFTWARE\Microsoft\Provisioning\OMADM\Sessions'           # SRC: R-0002
+)
+
+function Get-EnrollmentTypeLabel {
+    <#
+      Returns a label plus the confidence in that label. UNVERIFIED is a real
+      answer here, not a failure: the registry enum is undocumented.
+    #>
+    param([AllowNull()]$Value)
+
+    if ($null -eq $Value) {
+        return [pscustomobject]@{ Label = '(absent)'; Confidence = 'MEASURED' }
+    }
+
+    $n = $null
+    if ($Value -is [int] -or $Value -is [long]) {
+        $n = [int]$Value
+    }
+    else {
+        $parsed = 0
+        $s = [string]$Value
+        if ($s -match '^0[xX]') {
+            try { $n = [Convert]::ToInt32($s.Substring(2), 16) } catch { $n = $null }
+        }
+        elseif ([int]::TryParse($s, [ref]$parsed)) { $n = $parsed }
+    }
+
+    if ($null -eq $n) {
+        return [pscustomobject]@{ Label = ("raw value '{0}' is not an integer" -f [string]$Value); Confidence = 'UNVERIFIED' }
+    }
+    if ($n -eq 14) {
+        return [pscustomobject]@{
+            Label      = 'UNRESOLVED - registry value 14 has no documented meaning. Do NOT read this as Graph deviceEnrollmentType 14 (azureAdJoinUsingAzureVmExtension) and do NOT read it as account-add (Graph 7).'
+            Confidence = 'UNVERIFIED'
+        }
+    }
+    if ($script:EnrollmentTypeObserved.ContainsKey($n)) {
+        return [pscustomobject]@{ Label = $script:EnrollmentTypeObserved[$n]; Confidence = 'OBSERVED' }
+    }
+    return [pscustomobject]@{ Label = 'value not present in the observed table'; Confidence = 'UNVERIFIED' }
+}
+
+function Get-UrlHostOnly {
+    # Host only. A full DiscoveryServiceFullURL can carry a tenant identifier in
+    # the path, and containment decisions need the host, not the path.
+    param([AllowNull()][string]$Url)
+    if ([string]::IsNullOrWhiteSpace($Url)) { return $null }
+    $u = $null
+    if ([uri]::TryCreate($Url, [System.UriKind]::Absolute, [ref]$u)) { return $u.Host.ToLowerInvariant() }
+    return '<unparseable>'
+}
+
+function Get-RedactedUpnFingerprint {
+    # CI-3 doctrine: report hashes, lengths and markers - never the raw value.
+    # A UPN is personal data; the operator already knows which user enrolled.
+    param([AllowNull()][string]$Upn)
+    if ([string]::IsNullOrWhiteSpace($Upn)) {
+        return [pscustomobject]@{ Hash = $null; Length = 0; Domain = $null }
+    }
+    $domain = $null
+    $at = $Upn.IndexOf('@')
+    if ($at -ge 0 -and $at -lt ($Upn.Length - 1)) { $domain = $Upn.Substring($at + 1).ToLowerInvariant() }
+    return [pscustomobject]@{
+        Hash   = (Get-StringSha256 -Value $Upn)
+        Length = $Upn.Length
+        Domain = $domain
+    }
+}
+
+function Get-EnrollmentInventory {
+    <#
+      Enumerates HKLM:\SOFTWARE\Microsoft\Enrollments\{GUID} and reports, per GUID:
+      raw EnrollmentType, raw EnrollmentState, ProviderID, discovery host, which
+      sibling scopes exist, and whether the EnterpriseMgmt scheduled task exists.
+
+      Deliberately does NOT: remove, export, or classify any value as hostile.
+      "Non-Microsoft discovery host" is reported as an observation because
+      third-party MDM is legitimate; only the operator knows the threat model.
+    #>
+    param([string]$Root = 'HKLM:\SOFTWARE\Microsoft\Enrollments')
+
+    $guidPattern = '^\{?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\}?$'
+    $records = @()
+    $subNames = @()
+
+    if (-not (Test-Path -LiteralPath $Root)) {
+        return [pscustomobject]@{
+            RootPresent = $false
+            Root        = $Root
+            Records     = @()
+            Note        = 'enrollment root absent - nothing measured, NOT "clean"'
+        }
+    }
+
+    $rootKey = Get-Item -LiteralPath $Root -ErrorAction SilentlyContinue
+    if ($null -ne $rootKey) { $subNames = @($rootKey.GetSubKeyNames()) }
+
+    $taskCmd = Get-Command -Name Get-ScheduledTask -ErrorAction SilentlyContinue
+
+    foreach ($name in $subNames) {
+        if ($name -notmatch $guidPattern) { continue }
+
+        $guid = $name.Trim('{', '}')
+        $key = Get-Item -LiteralPath (Join-Path $Root $name) -ErrorAction SilentlyContinue
+        if ($null -eq $key) { continue }
+
+        $typeRaw = $null
+        $stateRaw = $null
+        $provider = $null
+        $discovery = $null
+        $upnRaw = $null
+        try {
+            $typeRaw    = $key.GetValue('EnrollmentType')
+            $stateRaw   = $key.GetValue('EnrollmentState')
+            $provider   = $key.GetValue('ProviderID')
+            $discovery  = $key.GetValue('DiscoveryServiceFullURL')
+            $upnRaw     = $key.GetValue('UPN')
+        }
+        catch {
+            # StrictMode + a protected key can throw; an unreadable record is a
+            # finding, not a reason to abort the whole inventory.
+            $typeRaw = $null
+        }
+
+        $label = Get-EnrollmentTypeLabel -Value $typeRaw
+        $fp = Get-RedactedUpnFingerprint -Upn ([string]$upnRaw)
+
+        $siblings = @()
+        foreach ($scope in $script:EnrollmentSiblingScopes) {
+            $p = 'HKLM:\' + $scope + '\' + $guid
+            if (Test-Path -LiteralPath $p) { $siblings += $scope }
+        }
+
+        $taskPresent = $null
+        if ($null -ne $taskCmd) {
+            try {
+                $t = @(Get-ScheduledTask -TaskPath '\Microsoft\Windows\EnterpriseMgmt\' -ErrorAction SilentlyContinue |
+                       Where-Object { $_.TaskName -eq $guid })
+                $taskPresent = ($t.Count -gt 0)
+            }
+            catch { $taskPresent = $null }
+        }
+
+        # Stale candidate is a HYPOTHESIS with its reasoning attached, never a verdict.
+        # A record with no ProviderID and no OMADM account and a tiny value set is
+        # what a leftover looks like - but only a human can confirm it is dead.
+        $staleReasons = @()
+        if ([string]::IsNullOrWhiteSpace([string]$provider)) { $staleReasons += 'no ProviderID' }
+        if (-not ($siblings -contains 'SOFTWARE\Microsoft\Provisioning\OMADM\Accounts')) { $staleReasons += 'no OMADM account for this GUID' }
+        if ($key.ValueCount -lt 3) { $staleReasons += ("only {0} value(s)" -f $key.ValueCount) }
+
+        $records += [pscustomobject]@{
+            EnrollmentId        = $guid
+            EnrollmentTypeRaw   = $(if ($null -eq $typeRaw) { $null } else { $typeRaw })
+            EnrollmentTypeLabel = $label.Label
+            TypeConfidence      = $label.Confidence
+            EnrollmentStateRaw  = $(if ($null -eq $stateRaw) { $null } else { $stateRaw })
+            ProviderID          = $(if ([string]::IsNullOrWhiteSpace([string]$provider)) { $null } else { [string]$provider })
+            DiscoveryHost       = (Get-UrlHostOnly -Url ([string]$discovery))
+            UpnSha256           = $fp.Hash
+            UpnLength           = $fp.Length
+            UpnDomain           = $fp.Domain
+            ValueCount          = $key.ValueCount
+            SiblingScopes       = $siblings
+            EnterpriseMgmtTask  = $taskPresent
+            StaleCandidate      = ($staleReasons.Count -ge 2)
+            StaleReasons        = $staleReasons
+        }
+    }
+
+    return [pscustomobject]@{
+        RootPresent = $true
+        Root        = $Root
+        Records     = $records
+        Note        = ("{0} identified enrollment record(s) of {1} subkey(s)" -f $records.Count, $subNames.Count)
+    }
+}
+
+function ConvertTo-DeterministicJsonArray {
+    <#
+      ConvertTo-Json unwraps a one-element array into an object, which silently
+      changes the shape of a machine-readable artifact between runs. Building the
+      array by hand keeps the contract stable at exactly one record.
+    #>
+    param([object[]]$Records)
+    if ($null -eq $Records -or $Records.Count -eq 0) { return '[]' }
+    $parts = @()
+    foreach ($r in $Records) { $parts += ($r | ConvertTo-Json -Depth 6 -Compress) }
+    return ('[' + ($parts -join ',') + ']')
+}
+
+function Read-EnrollmentFixture {
+    <#
+      Lab/CI replay path: analyse a captured fixture instead of the live registry.
+      This exists so the detector can be exercised - and its output shape proven -
+      on a machine that is not the target and in a session with no PowerShell
+      registry access. A fixture is evidence, not a substitute for a live run.
+    #>
+    param([Parameter(Mandatory)][string]$Path)
+
+    if (-not (Test-Path -LiteralPath $Path)) {
+        return [pscustomobject]@{ Ok = $false; Reason = ("fixture not found: {0}" -f $Path); Records = @() }
+    }
+    try {
+        $doc = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
+    }
+    catch {
+        return [pscustomobject]@{ Ok = $false; Reason = ("fixture is not valid JSON: {0}" -f $_.Exception.Message); Records = @() }
+    }
+
+    $records = @()
+    if ($null -ne $doc -and $doc.PSObject.Properties.Name -contains 'Records') {
+        $records = @($doc.Records)
+    }
+    else {
+        return [pscustomobject]@{ Ok = $false; Reason = 'fixture has no Records array'; Records = @() }
+    }
+
+    return [pscustomobject]@{ Ok = $true; Reason = 'fixture parsed'; Records = $records }
+}
+
 # ---------------------------------------------------------------- constants ---
 $script:ToolName = 'Invoke-AdversarialTenantIR'
 $script:ToolVersion = '0.1.0-skeleton'
 $script:ContractVersion = '3.0.0'
+$script:EnrollmentFixturePath = $EnrollmentFixturePath
 
 # Ordered phase registry. Implemented=$false means the phase is declared and
 # planned but its detection logic does not exist yet - it must report NOT
 # IMPLEMENTED rather than OK (CI-2).
 $script:PhaseRegistry = @(
-    [pscustomobject]@{ Id = 'S1';  Name = 'Enrollment, MDM, MMP-C, IME, identity'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
+    [pscustomobject]@{ Id = 'S1';  Name = 'Enrollment, MDM, MMP-C, IME, identity'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $true }
     [pscustomobject]@{ Id = 'S2';  Name = 'UEFI Device Link, Autopilot marker, DFCI'; Mutating = $true;  Irreversible = $true;  Firmware = $true;  Implemented = $false }
     [pscustomobject]@{ Id = 'S3';  Name = 'WPBT, firmware CVEs, WinRE'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
     [pscustomobject]@{ Id = 'S10'; Name = 'Secure Boot trust-chain currency'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $false }
@@ -389,6 +656,61 @@ function Invoke-Phase {
     }
 
     switch ($PhaseDef.Id) {
+        'S1' {
+            # S1-A1: audit-only. This branch has no write path by construction.
+            $src = $null
+            if ($script:EnrollmentFixturePath) {
+                $src = Read-EnrollmentFixture -Path $script:EnrollmentFixturePath
+                if (-not $src.Ok) {
+                    Write-Status -Status 'NOT RUN' -PhaseId 'S1' -Message $src.Reason
+                    Add-JournalEntry -Journal $Journal -Entry @{
+                        phase = 'S1'; action = 'fixture-replay-failed'; target = $script:EnrollmentFixturePath; irreversible = $false
+                        value_sha256 = $null; value_length = $null; sig_status = $null; error_code = $null
+                        note = $src.Reason
+                    } | Out-Null
+                    return
+                }
+                Write-Output ("[SOURCE] S1 :: FIXTURE REPLAY {0} - not a live measurement of this host" -f $script:EnrollmentFixturePath)
+            }
+            else {
+                $src = Get-EnrollmentInventory
+                if (-not $src.RootPresent) { Write-Status -Status 'NOT RUN' -PhaseId 'S1' -Message $src.Note }
+            }
+
+            $records = @($src.Records)
+            Write-Status -Status 'OK' -PhaseId 'S1' -Message $src.Note
+
+            foreach ($r in $records) {
+                $flag = ''
+                if ($r.StaleCandidate) { $flag = ' [STALE-CANDIDATE: ' + ($r.StaleReasons -join '; ') + ']' }
+                Write-Output ("  enrollment {0}" -f $r.EnrollmentId)
+                Write-Output ("    type={0}  confidence={1}" -f $r.EnrollmentTypeRaw, $r.TypeConfidence)
+                Write-Output ("           {0}" -f $r.EnrollmentTypeLabel)
+                Write-Output ("    state={0}  provider={1}" -f $r.EnrollmentStateRaw, $r.ProviderID)
+                Write-Output ("    discoveryHost={0}  enterpriseMgmtTask={1}" -f $r.DiscoveryHost, $r.EnterpriseMgmtTask)
+                Write-Output ("    upn=sha256:{0} len:{1} domain:{2}" -f $r.UpnSha256, $r.UpnLength, $r.UpnDomain)
+                Write-Output ("    siblingScopes={0}" -f (@($r.SiblingScopes).Count))
+                foreach ($s in @($r.SiblingScopes)) { Write-Output ("      + {0}" -f $s) }
+                if ($flag) { Write-Output ("   {0}" -f $flag) }
+
+                Add-JournalEntry -Journal $Journal -Entry @{
+                    phase = 'S1'; action = 'enrollment-observed'; target = $r.EnrollmentId; irreversible = $false
+                    value_sha256 = $r.UpnSha256; value_length = $r.UpnLength; sig_status = $null; error_code = $null
+                    note = ("type={0};state={1};provider={2};task={3}" -f $r.EnrollmentTypeRaw, $r.EnrollmentStateRaw, $r.ProviderID, $r.EnterpriseMgmtTask)
+                } | Out-Null
+            }
+
+            $json = ConvertTo-DeterministicJsonArray -Records $records
+            Write-Output 'S1-JSON-BEGIN'
+            Write-Output $json
+            Write-Output 'S1-JSON-END'
+
+            if ($records.Count -eq 0) {
+                Write-Status -Status 'OK' -PhaseId 'S1' -Message 'no enrollment records present (verified absent, not assumed)'
+            }
+            # CI-4: detection is not containment. Say so in the same breath.
+            Write-Status -Status 'NOT RUN' -PhaseId 'S1' -Message 'containment/channel-closure NOT attempted in Audit mode - surviving channel may still act'
+        }
         'S7' {
             # S7 is the only implemented phase: it describes and verifies itself.
             Write-Status -Status 'OK' -PhaseId 'S7' -Message 'journal schema and hash chain available'
