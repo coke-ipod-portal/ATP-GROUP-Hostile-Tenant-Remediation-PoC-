@@ -9,6 +9,16 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Fixed
+- `V-061` reported "every guard resolves" while four guards named test files that
+  did not exist, including `G-005` which had been reported `FAILING` for several
+  turns against a file never created. `V-078` now resolves every `PASSING` /
+  `FAILING` guard target on disk; `PLANNED` guards must use a `pending:` prefix.
+- `G-005` status corrected to `PASSING` (`V-080` was green all along); the
+  unbuilt part split out as `G-005b` and implemented as an 18-test two-sided
+  secret matrix that fails if a rule is dropped *or* if the deleted generic
+  base64 rule returns.
+
+### Fixed (earlier)
 - Drift score was hand-typed and wrong: T04 recorded `4` where the §6.9 formula
   over its own components gives `6`, with `advisory_debt: 3` against a true
   PLANNED-guard count of `8`. `tools/state.py` now owns the formula and `V-097`

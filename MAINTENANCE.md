@@ -135,3 +135,40 @@ Two checks were written and one was deliberately thrown away:
 `drift: 10` is still ≥ 4, so **the next turn is also stabilization**. That is the
 mechanism working: debt is now the dominant term, so the loop refuses to build
 new surfaces until the guards are paid.
+
+## 2026-12-04 — STABILIZATION 2: phantom guards
+
+`V-061` printed **"every guard resolves"** for several turns. It checked only
+that each guard's *clause string* appeared in the contract. Four guards named
+implementation files that had never been written:
+
+| Guard | Claimed | Reality |
+| --- | --- | --- |
+| `G-005` | `FAILING` — secret matrix | `tests/test_redaction.py` did not exist |
+| `G-006` | `PLANNED` | `tests/test_whatif.py` did not exist |
+| `G-007` | `PLANNED` | `tests/test_rollback.py` did not exist |
+| `G-012` | `PLANNED` | `tests/test_block_rules.py` did not exist |
+
+`G-005` is the damaging one. It was reported **FAILING** in turn reports — an
+honest-looking red light — against a file that was never created. That failure
+could neither turn green nor be diagnosed, and it made the other 23 guard
+statuses look more trustworthy than they were.
+
+Corrections, all measured rather than asserted:
+
+- `V-078` added: a `PASSING`/`FAILING` guard must name a file that exists. Only
+  `PLANNED` guards may name future files, behind an explicit `pending:` prefix.
+  Mutation-tested four ways (PASSING→ghost, FAILING→ghost, PLANNED without
+  prefix, PLANNED with prefix).
+- `G-005` set to **PASSING**: `V-080` is green and always was. The status was
+  wrong, not the scanner.
+- `G-005b` created for the genuinely unbuilt part and **built**: 18-test
+  two-sided matrix. It fails if a rule is removed *and* if the deleted generic
+  base64 rule returns — the gate the original code comment promised and nobody
+  had implemented.
+
+Debt **7 → 6**; guards passing **16 → 20**.
+
+Scope limit, stated so nobody over-reads it: `V-078` resolves the named **file**,
+not the named **symbol** inside it. A guard pointing at an existing file with a
+renamed test still passes. That is unbuilt work, not a claim.

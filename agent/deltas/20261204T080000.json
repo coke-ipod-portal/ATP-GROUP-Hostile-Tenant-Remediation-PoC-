@@ -1,0 +1,65 @@
+{
+ "ops": [
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T08"
+    ],
+    "correction": "Every PASSING or FAILING guard must name an implementation that exists on disk. Only PLANNED guards may name a not-yet-written file, and only behind an explicit 'pending:' prefix. Resolving the FILE is the minimum; resolving the named SYMBOL inside it is still unbuilt and must not be claimed.",
+    "created": "2026-12-04",
+    "guard": "tools/validate.py::check... V-078 (mutation-tested: PASSING->ghost, FAILING->ghost, PLANNED without prefix, PLANNED with prefix)",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "FAILURE_MODE",
+    "last_used": "2026-12-04",
+    "oracle": "python3 tools/validate.py  # V-078 FAILs on a guard naming a missing file",
+    "pid": "PB-0019",
+    "root_cause": "V-061 only checked that a guard's clause STRING appeared in the contract, so it printed 'every guard resolves' while four guards pointed at test files that did not exist. G-005 had been reported FAILING for several turns against tests/test_redaction.py, which was never created: the red light could neither turn green nor be diagnosed, because the thing it measured did not exist. A visible failure attributed to a phantom is worse than no check, because it consumes attention and manufactures false confidence in the rest of the registry.",
+    "rrr": 0,
+    "scope": [
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "267ea902ac44e5fdd269e0bbd3ec90774463e0c4",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A guard registry entry is written before its implementation, and a status is recorded against it.",
+    "wrong_assumption": "Recording a guard as FAILING is an honest red light even when the test it names has never been written."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T08"
+    ],
+    "correction": "Every planted secret in a test line carries an allow marker ('fixture') on that line, and the positive assertions use a raw pattern matcher that ignores markers, so the test still proves the pattern fires.",
+    "created": "2026-12-04",
+    "guard": "tests/test_secret_matrix.py (scan_raw for positive assertions, scan_line for marker behaviour)",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "TRAP",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest tests.test_secret_matrix.RealRepoCleanTest::test_repo_has_no_hits",
+    "pid": "PB-0020",
+    "root_cause": "The scanner does not skip tests/; it skips lines containing an allow marker. A new matrix file planting a PEM header without a marker was therefore flagged by the repository-wide secret scan in the very same run - the test file became the leak it was testing for. The allow-marker mechanism was working correctly; the fixture simply did not use it.",
+    "rrr": 0,
+    "scope": [
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "MED",
+    "sig": "e281512c09a33d71bb6bfaa9093eabd6b740ff64",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "You write a test fixture containing a planted credential, token, or key header.",
+    "wrong_assumption": "The fixture lives in tests/, and the scanner skips tests/."
+   },
+   "op": "ADD"
+  }
+ ],
+ "turn": "2026-12-04T08"
+}

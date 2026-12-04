@@ -29,7 +29,8 @@
   "G-002": "PASSING",
   "G-003": "PASSING",
   "G-004": "PLANNED",
-  "G-005": "FAILING",
+  "G-005": "PASSING",
+  "G-005b": "PASSING",
   "G-006": "PLANNED",
   "G-007": "PLANNED",
   "G-008": "PASSING",
@@ -42,13 +43,14 @@
   "G-015": "PASSING",
   "G-016": "PLANNED",
   "G-017": "PASSING",
-  "G-018": "PLANNED",
+  "G-018": "PASSING",
   "G-019": "PASSING",
   "G-020": "PASSING",
   "G-021": "PASSING",
   "G-022": "PASSING",
   "G-023": "PASSING",
-  "G-024": "PASSING"
+  "G-024": "PASSING",
+  "G-025": "PASSING"
  },
  "guards_summary": {
   "FAILING": 1,
@@ -73,23 +75,23 @@
  "lab_attestation": null,
  "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them.",
  "runtime": {
-  "check_count": 37,
+  "check_count": 38,
   "check_split": {
    "fail": 0,
    "not_run": 4,
-   "pass": 33
+   "pass": 34
   },
   "merger_sha256": "cbf976244ba6d7e404c84ea1444ff2ebd16ee36d35585ae8b38af50ef26d2cfc",
-  "oracle_tier": "UNIT (40 unittest tests + 37 python structural checks incl. tree-sitter PS parse); PS RUNTIME on Windows NOT RUN",
+  "oracle_tier": "UNIT (Ran 58 tests in 0.141s + 38 python structural checks incl. tree-sitter PS parse); PS RUNTIME on Windows NOT RUN",
   "po_c_bytes": 39923,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
   "po_c_lines": 851,
   "po_c_sha256": "176994505636f38149180265a46be721afc0c121668e1045cd1e208b254d5549",
   "state_tool_sha256": "56c1526d53cbb97e177906f2b6a66f9d91dfae3161ef6013778de291a561ca81",
-  "test_suite": "Ran 40 tests in 0.122s",
+  "test_suite": "Ran 58 tests in 0.141s",
   "test_suite_exit": 0,
   "validator_exit": 0,
-  "validator_sha256": "c9c358aaa3b37128e1535cf5c4a09db8a4e31eb2c8a2fa82c2d96b0cd905ca1a"
+  "validator_sha256": "64129c1ebf3f112e1328a2492a4c30cb5481c8a91c8d0ba64a685d0e13093848"
  },
  "schema": "1"
 }

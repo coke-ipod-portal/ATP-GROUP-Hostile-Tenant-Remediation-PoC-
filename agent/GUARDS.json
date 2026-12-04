@@ -32,22 +32,22 @@
    "clause": "\u00a717.2",
    "id": "G-005",
    "pid": null,
-   "status": "FAILING",
-   "where": "tests/test_redaction.py::test_secret_scan_two_sided_matrix (PB-0001)"
+   "status": "PASSING",
+   "where": "tools/validate.py::V-080 (secret-shaped scan; decodable formats only)"
   },
   {
    "clause": "S7",
    "id": "G-006",
    "pid": null,
    "status": "PLANNED",
-   "where": "tests/test_whatif.py"
+   "where": "pending:tests/test_whatif.py"
   },
   {
    "clause": "S7",
    "id": "G-007",
    "pid": null,
    "status": "PLANNED",
-   "where": "tests/test_rollback.py"
+   "where": "pending:tests/test_rollback.py"
   },
   {
    "clause": "S7",
@@ -82,7 +82,7 @@
    "id": "G-012",
    "pid": null,
    "status": "PLANNED",
-   "where": "tests/test_block_rules.py"
+   "where": "pending:tests/test_block_rules.py"
   },
   {
    "clause": "\u00a75.4",
@@ -123,8 +123,8 @@
    "clause": "\u00a75.4",
    "id": "G-018",
    "pid": "PB-0009",
-   "status": "PLANNED",
-   "where": "tools/validate.py::V-075 handoff-count freshness"
+   "status": "PASSING",
+   "where": "tools/state.py (derived metrics) + validate.py::V-072"
   },
   {
    "clause": "S8",
@@ -167,6 +167,20 @@
    "pid": "PB-0016",
    "status": "PASSING",
    "where": "validate.py::V-097 + tools/state.py (formula in code, mutation-tested 3 ways)"
+  },
+  {
+   "clause": "\u00a717.2",
+   "id": "G-005b",
+   "pid": "PB-0019",
+   "status": "PASSING",
+   "where": "tests/test_secret_matrix.py (18 tests; matrix fails if a rule is dropped OR a generic base64 rule returns)"
+  },
+  {
+   "clause": "S8, G-015",
+   "id": "G-025",
+   "pid": "PB-0019",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-078 (guard target existence, status-aware, mutation-tested 4 ways)"
   }
  ],
  "version": 1

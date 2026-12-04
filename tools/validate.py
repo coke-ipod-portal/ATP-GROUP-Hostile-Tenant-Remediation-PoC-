@@ -400,6 +400,34 @@ def check_guards(report: Report) -> None:
     report.add(Result("V-061", "S8, G-015", "FAIL" if orphan else "PASS",
                       f"orphan guards: {orphan}" if orphan else "every guard resolves"))
 
+    # V-078: a guard's named implementation must actually exist.
+    #
+    # V-061 above only proves a guard's CLAUSE string appears somewhere in the
+    # contract. It said "every guard resolves" while four guards pointed at test
+    # files that did not exist - including G-005, which this project reported as
+    # FAILING for several turns. A failure attributed to a nonexistent test is
+    # unverifiable in both directions: it cannot pass and it cannot fail, yet it
+    # reads as an honest red light, which is worse than no light at all.
+    #
+    # Scope, stated plainly: this resolves the named FILE, not the named symbol
+    # inside it. A guard pointing at an existing file with a renamed test still
+    # passes here. Symbol-level resolution is G-004-tier work, not done yet.
+    phantom = []
+    for g in guards:
+        where = str(g.get("where", "")).strip()
+        status = g.get("status")
+        # A PLANNED guard may name the file it intends to create, but only behind
+        # an explicit "pending:" prefix. Anything else - PASSING or FAILING -
+        # asserts that the implementation is real and is held to that.
+        if status == "PLANNED" and where.startswith("pending:"):
+            continue
+        for token in re.findall(r"(tests/[\w./-]+\.py|tools/[\w./-]+\.py|Invoke-AdversarialTenantIR\.ps1)", where):
+            if not (ROOT / token).exists():
+                phantom.append(f"{g.get('id')}[{status}]->{token}")
+    report.add(Result("V-078", "S8, G-015", "FAIL" if phantom else "PASS",
+                      f"guard references missing file(s): {phantom}" if phantom
+                      else f"{len(guards)} guard targets resolve to existing files"))
+
     planned = [g.get("id") for g in guards if g.get("status") == "PLANNED"]
     report.add(Result("V-062", "§6.11", "PASS", f"{len(planned)} planned (learning debt)"))
 
