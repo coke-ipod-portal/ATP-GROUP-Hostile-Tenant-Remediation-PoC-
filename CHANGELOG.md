@@ -73,6 +73,15 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   mutation-tested **16/16**.
 
 ### Fixed
+- **A mutation harness silently reverted committed work (V-111).** The S1-16
+  harness snapshotted the PoC to `/tmp` before the live-S1 wiring was added, and
+  its final restore wrote that stale copy back over the file. Nothing failed —
+  the tests exercised the earlier function and `records.json` matched the file as
+  it then was — so the only signal was an unexplained dirty file after the
+  verification loop. `check_no_post_run_revert` now fails when a digest-pinned
+  file reproduces an **earlier commit's** blob, which is the revert signature;
+  merely differing from HEAD is ordinary uncommitted work and must not trip it.
+  Mutation-tested both ways.
 - **A false claim in S1-05's push-channel note.** It said a `Stopped`-but-not-
   `Disabled` service *"is trigger-started, so stopped at rest is normal"* — an
   inference drawn from the **absence of `Disabled`**, with no `TriggerInfo` read

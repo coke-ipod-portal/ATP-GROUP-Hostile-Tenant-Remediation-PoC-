@@ -1,0 +1,40 @@
+{
+ "turn": "2026-12-04T00s140c",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "applied": [
+     "2026-12-04T00s140b"
+    ],
+    "correction": "Take the snapshot IMMEDIATELY before each harness run and run the harness ONCE per turn. Never re-run a harness after further edits without re-snapshotting first. Verify with `git status --short` AFTER any harness run, not just before committing: an inexplicably dirty file is the signature. If already clobbered, restore with `git checkout -- <file>` and re-verify the digest, which will differ from the one in validation/records.json.",
+    "created": "2026-12-04",
+    "guard": "tools/validate.py::V-111 (check_no_post_run_revert) - mutation-tested both ways 2026-12-04",
+    "harmful": 1,
+    "helpful": 0,
+    "kind": "TRAP",
+    "last_used": "2026-12-04",
+    "oracle": "bash: append a line to HANDOFF.md after committing and V-111 reports 'committed state overwritten behind the run: [HANDOFF.md]'; restore it and V-111 reports 4 digest-pinned file(s) match HEAD",
+    "pid": "PB-0075",
+    "root_cause": "It restores the file to the SNAPSHOT, not to the committed state. If the source was edited after the snapshot was taken - here the live-S1 wiring was added between the copy and a later re-run - then the harness's final write silently REVERTS that edit. Nothing fails: the tests still pass (they test the earlier function), the validator is still green (the digest in records.json matches the file as it then was), and git shows the regression as an uncommitted modification. The only reason it was caught was running `git status --short` after the verification loop and seeing a file dirty that had just been committed.",
+    "rrr": 1,
+    "scope": [
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "34a402a6fa3ba46a405b32fda5065c31e3329726",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": "PB-0074",
+    "trigger": "A mutation harness writes the file under test back from a snapshot it took earlier in the turn (base.ps1, a /tmp copy).",
+    "wrong_assumption": "The harness restores the file, so running it again is harmless."
+   }
+  },
+  {
+   "op": "SUPERSEDE",
+   "old": "PB-0074",
+   "new": "PB-0075"
+  }
+ ]
+}

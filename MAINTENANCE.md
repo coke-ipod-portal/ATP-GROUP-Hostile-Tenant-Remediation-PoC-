@@ -13,7 +13,7 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: S1 / Lap 3 (unchanged - 2026-12-04 was a STABILIZATION turn, §6.9).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S1 **13 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (50 checks, 280 tests) · S5 reviewed + runbook written, unrun ·
+  (L1) · S8 strong (51 checks, 280 tests) · S5 reviewed + runbook written, unrun ·
   S2/S3/S10/S4/S6 not started · **S1 rows: 19 total, 3 lack a test, 1 has no
   detector at all** (S1-17).
 - last 3 completed: S1-16 provisioning packages + MDM diagnostic channel, 18/18
@@ -44,7 +44,7 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   entries, chain verification with fail-closed refusal, reversible/irreversible plan
   split, `-PlanOnly`/`-WhatIf`, exit codes 2/3/4.
 - Real (tooling): `tools/playbook.py` deterministic delta merger (12 entries replayed
-  from 3 deltas, 18 unittest tests, idempotent), `tools/validate.py` 45 checks.
+  from 3 deltas, 18 unittest tests, idempotent), `tools/validate.py` 51 checks.
 - Rule now enforced by machine: nothing may mutate live state while inspecting it.
   V-090 replays in a temp copy; V-096 fails if the test suite dirties agent/ or
   validation/.

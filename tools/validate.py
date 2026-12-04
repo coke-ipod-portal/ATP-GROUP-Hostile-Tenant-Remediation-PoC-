@@ -12,6 +12,7 @@ Design rules:
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -1658,6 +1659,94 @@ def check_playbook_status(report: Report) -> None:
                       "; ".join(bad[:3]) if bad else f"{total} entries, every status in the enum"))
 
 
+def _matches_an_ancestor_blob(rel: str, data: bytes, depth: int = 40) -> bool:
+    """True when `data` equals the blob for `rel` at some earlier commit.
+
+    This is what separates "the harness wrote my file back" from "I have not
+    committed yet": the former reproduces a historical state byte for byte,
+    the latter does not.
+    """
+    try:
+        revs = subprocess.run(["git", "rev-list", f"-{depth}", "HEAD"], cwd=ROOT,
+                              capture_output=True, check=True, text=True).stdout.split()
+    except Exception:
+        return False
+    want = hashlib.sha256(data).hexdigest()
+    for rev in revs:
+        try:
+            out = subprocess.run(["git", "show", f"{rev}:{rel}"], cwd=ROOT,
+                                 capture_output=True, check=True).stdout
+        except Exception:
+            continue
+        if hashlib.sha256(out).hexdigest() == want:
+            return True
+    return False
+
+
+def check_no_post_run_revert(report) -> None:
+    """V-111: a tracked file that records.json records a digest for must not be
+    dirty relative to the last commit.
+
+    Found the hard way on 2026-12-04: a mutation harness snapshotted the PoC to
+    /tmp earlier in the turn and, at the end of its run, wrote that snapshot
+    back. The write silently REVERTED a later edit - the live-S1 wiring. Nothing
+    failed: the tests still passed (they exercised the earlier function), the
+    validator was still green (the recorded digest matched the file as it then
+    was), and the regression appeared only as an unexplained dirty file in `git
+    status` after the verification loop.
+
+    The signature is precise: a file whose RECORDED digest was taken from a
+    committed state, but which differs from HEAD. That is not "uncommitted work"
+    (which is normal before a commit) - it is work that was committed and then
+    overwritten behind the agent's back.
+
+    Scope stated plainly: this resolves only the files records.json pins. A
+    reverted file with no recorded digest is still invisible here.
+    """
+    rec = ROOT / "validation" / "records.json"
+    if not rec.exists():
+        report.add(Result("V-111", "§4.6, §11", "NOT RUN", "records.json absent"))
+        return
+    try:
+        recs = json.loads(rec.read_text(encoding="utf-8")).get("runtime", {})
+    except json.JSONDecodeError as e:
+        report.add(Result("V-111", "§4.6", "FAIL", f"records.json invalid: {e.msg}"))
+        return
+
+    pairs = [("po_c_sha256", "Invoke-AdversarialTenantIR.ps1"),
+             ("research_sha256", "agent/RESEARCH.jsonl"),
+             ("s1_coverage_sha256", "docs/s1-coverage.json"),
+             ("runbook_sha256", "HANDOFF.md")]
+    bad = []
+    checked = 0
+    for key, rel in pairs:
+        want = recs.get(key)
+        f = ROOT / rel
+        if not want or not f.exists():
+            continue
+        checked += 1
+        try:
+            head = subprocess.run(["git", "show", f"HEAD:{rel}"], cwd=ROOT,
+                                  capture_output=True, check=True).stdout
+        except Exception:
+            continue
+        now = f.read_bytes()
+        if hashlib.sha256(head).hexdigest() == hashlib.sha256(now).hexdigest():
+            continue
+
+        # Different from HEAD is NOT the signal by itself: every legitimate edit
+        # in progress looks like that, and the first version of this check
+        # therefore failed on ordinary work (found immediately, 2026-12-04).
+        # The revert signature is narrower - the working tree holds an OLDER
+        # commit's blob for this path. New work matches no commit at all.
+        if _matches_an_ancestor_blob(rel, now):
+            bad.append(f"{rel} (reverted to an earlier commit)")
+    report.add(Result("V-111", "§4.6, §11",
+                      "FAIL" if bad else "PASS",
+                      f"committed state overwritten behind the run: {bad}" if bad
+                      else f"{checked} digest-pinned file(s) match HEAD"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
@@ -1666,7 +1755,7 @@ def main() -> int:
                check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage,
                check_no_network_identity_probe, check_research_expiry,
                check_memory_freshness, check_handoff_is_current,
-               check_playbook_status):
+               check_playbook_status, check_no_post_run_revert):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

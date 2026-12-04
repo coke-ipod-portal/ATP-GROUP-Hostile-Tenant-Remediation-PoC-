@@ -73,10 +73,11 @@
   "G-045": "PASSING",
   "G-046": "PASSING",
   "G-047": "PASSING",
-  "G-048": "PASSING"
+  "G-048": "PASSING",
+  "G-049": "PASSING"
  },
  "guards_summary": {
-  "PASSING": 47,
+  "PASSING": 48,
   "PLANNED": 2
  },
  "implementation": {
@@ -98,11 +99,11 @@
  "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them. Digests and counts here are checked against the repository by V-109; a stale record fails the build rather than reading as audited.",
  "runtime": {
   "block_rules_sha256": "350256bb300e56180659656ed52c1ccea1fc847c10f1d3b139a5c589cd85f457",
-  "check_count": 50,
+  "check_count": 51,
   "check_split": {
    "fail": 0,
    "not_run": 3,
-   "pass": 47
+   "pass": 48
   },
   "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
   "merger_sha256": "ca030255f4ef721466b7e9ba9c67a14c2e094ae5d9fe3006540ad9da348f8d7c",
@@ -112,13 +113,13 @@
   "po_c_lines": 3043,
   "po_c_sha256": "1ce819f6a31bc82b43909a8b74f0c737ca1473d99ceaac6b411ae022e7e31df8",
   "research_sha256": "ea7de54bad95205c0d723aac66f5db99f624675d04443ab533a7751de2dd8f3e",
-  "runbook_sha256": "1c5a0731ab9d1a6003d981731a531f33b9dbd9ea163ede8ac99c50bfd806489d",
+  "runbook_sha256": "600ad102db76e75d08dd565a8cb4a8cba8dd52095b217ed9536396a4b33d2786",
   "s1_coverage_sha256": "a99a650b9e499e5ef2cee8634c834857335d803b8cb74611dd92aec19eb16ac4",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
   "test_suite": "Ran 280 tests",
   "test_suite_exit": 0,
   "validator_exit": 0,
-  "validator_sha256": "fca462f016da060354ba8b60d0198068d6ce432e7461e45bdbc88a1f67c3fe6a"
+  "validator_sha256": "50d436d433ae2ea0ee7cc8a6818f0a3ac401e661f176bcdefa33c5aaa209ee00"
  },
  "schema": "1"
 }

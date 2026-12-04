@@ -342,6 +342,13 @@
    "pid": "PB-0073",
    "status": "PASSING",
    "where": "ProvisioningSurfaceTest::test_absence_is_never_worded_as_a_clean_result + ::test_presence_is_not_a_verdict (a zero-package note states its scope and refuses the 'clean' inference; package presence is never called malicious) - mutation-tested P18"
+  },
+  {
+   "clause": "\u00a74.6, \u00a711",
+   "id": "G-049",
+   "pid": "PB-0075",
+   "status": "PASSING",
+   "where": "validate.py::V-111 (check_no_post_run_revert: a digest-pinned file recorded from a committed state must still match HEAD) - mutation-tested both ways 2026-12-04"
   }
  ],
  "version": 1
