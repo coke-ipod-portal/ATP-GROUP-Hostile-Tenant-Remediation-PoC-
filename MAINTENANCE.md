@@ -12,12 +12,12 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 ## STATE-INDEX
 - cursor: S1 / Lap 3 (unchanged - 2026-12-04 was a STABILIZATION turn, §6.9).
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: S1 **13 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (51 checks, 280 tests) · S5 reviewed + runbook written, unrun ·
-  S2/S3/S10/S4/S6 not started · **S1 rows: 19 total, 3 lack a test, 1 has no
-  detector at all** (S1-17).
-- last 3 completed: S1-16 provisioning packages + MDM diagnostic channel, 18/18
-  · S1-11 push service start surface, 20/20 · S1-10 MDM Bridge policy surface, 14/14
+- surface status: S1 **14 detectors, 0 executed** (never on Windows) · S7 complete
+  (L1) · S8 strong (51 checks, 289 tests) · S5 reviewed + runbook written, unrun ·
+  S2/S3/S10/S4/S6 not started · **S1 rows: 19 total, 2 lack a test (S1-04, S1-07),
+  and EVERY row now has a detector** - first time since the project began.
+- last 3 completed: S1-17 rogue-device artifacts, 15/15 · S1-16 provisioning
+  packages + MDM diagnostic channel, 18/18 · S1-11 push service start surface, 20/20
 - open P1/P2: 1/3 · drift 2 (normal work)
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
@@ -26,14 +26,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. **S1-17 rogue-device artifacts** — the ONLY row left with no detector, and it
-   needs research before code. S1-16 is done: `Get-ProvisioningSurface` reads the
-   four documented `.ppkg` folders and the diagnostic channel as metadata, and
-   deliberately does NOT read the undocumented `PackageLocations` tree (R-0026,
-   L1). S1-04 and S1-07 still lack tests. NOTE S1-17: its artifact list is named in the contract
-   with file extensions only and carries no Microsoft source, so under §7.4 it is
-   L1 and cannot be implemented as written. It needs a sourced pattern table
-   first (the S1-15 route), not a filename glob.
+1. **S1-04 and S1-07 tests** — the ONLY remaining S1 gaps, and both are
+   tests-only. S1-17 is done: `Get-RogueDeviceArtifactSurface` matches first-party
+   tool DEFAULT FILENAMES rather than the contract's file extensions, because
+   .pem/.key/.json/.pfx are shared with ordinary admin files (R-0027/R-0028); it
+   never opens the files (they ARE credential stores) and its negative result is
+   scoped to the roots actually searched, because both tools write relative to
+   their working directory. Every S1 row now has a detector.
+2. **S1 exit criterion is still open** (§8 S1 EXIT: zero rows without a test).
 3. **Resolve Q-4 (contract vs Microsoft on the NGC container path)** — the human
    owns this one. Until then S1-15 reports the discrepancy rather than guessing.
 4. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked; it raises no
@@ -48,9 +48,10 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - Rule now enforced by machine: nothing may mutate live state while inspecting it.
   V-090 replays in a temp copy; V-096 fails if the test suite dirties agent/ or
   validation/.
-- Real detectors now exist: S1 has 13 (NGC/WHfB, PRT/WAM, MDM certs, IME, MMP-C,
-  WorkplaceJoin, dsregcmd parser, enrollment types, fixture reader, MDM Bridge
-  policy surface, push service start surface, provisioning/MDM-diagnostic surface). Stubbed: S2–S6 and S10 print
+- Real detectors now exist: S1 has 14, covering all 19 rows (NGC/WHfB, PRT/WAM,
+  MDM certs, IME, MMP-C, WorkplaceJoin, dsregcmd parser, enrollment types, fixture
+  reader, MDM Bridge policy surface, push service start surface,
+  provisioning/MDM-diagnostic surface, rogue-device artifact surface). Stubbed: S2–S6 and S10 print
   `NOT IMPLEMENTED`. S7's rollback and resume print `NOT IMPLEMENTED` after
   verifying the chain.
 - Unverified: **all of it.** `pwsh` is absent, so not one line of this file has been
@@ -120,9 +121,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 27 (2026-12-04T00s120, ADOPT): **drift 2** — advisory_debt 2
 - turn 28 (2026-12-04T00s130, ADOPT): **drift 2** — advisory_debt 2
 - turn 29 (2026-12-04T00s140, ADOPT): **drift 2** — advisory_debt 2
+- turn 30 (2026-12-04T00s150, ADOPT): **drift 2** — advisory_debt 2
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **26 claims, 25 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **28 claims, 27 VALID, 1 EXPIRED**. R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and

@@ -1277,6 +1277,107 @@ class MdmPushTaskTest(_PsFunctionAssertions):
         self.assertIn("EnrollmentFixturePath", guard,
                       "the push read must be skipped on a fixture replay and say so")
 
+class RogueDeviceArtifactTest(_PsFunctionAssertions):
+    """S1-17: rogue-device / device-code tooling artifacts.
+
+    R-0027/R-0028 give filename defaults but NOT a location: both tools write
+    relative to their working directory, so the search space is unbounded. The
+    guards below pin the three things that follow: signature not extension, no
+    content ever read, and a negative result scoped in words.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.fn = self._fn()
+
+    def _fn(self):
+        i = self.src.index("function Get-RogueDeviceArtifactSurface")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_signatures_are_the_first_party_tool_defaults(self):
+        # Each one is a tool's documented default filename, not a guess.
+        for name in ('.roadtools_auth', 'roadtx.prt', 'database.db'):
+            self.assertIn(f"Name = '{name}'", self.src,
+                          f"signature {name} missing - the whole discrimination rests on these")
+        # Bound each to its tool so attribution cannot drift.
+        self.assertRegex(self.src, r"Name = '\.roadtools_auth';\s+Tool = 'roadtx'")
+        self.assertRegex(self.src, r"Name = 'database\.db';\s+Tool = 'GraphSpy'")
+        # Attribution must be copied from the matched signature. Replacing it
+        # with a constant keeps every file and loses the only field that says
+        # WHICH tool left it (P12).
+        self.assertIn("Tool       = $sig.Tool", self.fn)
+        self.assertIn("ArtifactKind = $sig.Kind", self.fn)
+
+    def test_extension_alone_is_not_a_signature(self):
+        # The contract's .json/.pfx list is NOT implemented: those extensions are
+        # ordinary admin files. .pem/.key survive only as the roadtx defaults.
+        code = self.code_only(self.src)
+        self.assertNotIn("'*.json'", code, "json is not a tool signature")
+        self.assertNotIn("'*.pfx'", code, "pfx is not a tool signature")
+
+    def test_unsourced_device_names_are_not_shipped(self):
+        # GraphSpy-Device is sourced; the others in the contract's L1 register
+        # are not, and an operator will trust a name list. Assert the exclusion.
+        self.assertIn("$script:RogueDeviceNameDefaults = @('GraphSpy-Device')", self.src)
+        for unsourced in ('iAuthFlow-Device', 'MH-[0-9A-F]', 'DESKTOP-'):
+            self.assertNotIn(unsourced, self.code_only(self.src),
+                             f"unsourced device name shipped as a constant: {unsourced}")
+        self.assertIn("§7.4 forbids shipping an L1 claim", self.src)
+
+    def test_content_is_never_read(self):
+        # These files are live credential stores. Metadata only.
+        code = self.code_only(self.fn)
+        for forbidden in ("Get-Content", "ReadAllBytes", "ReadAllText", "Import-Csv",
+                          "ConvertFrom-Json", "OpenRead", "sqlite", "Select-String"):
+            self.assertNotIn(forbidden, code,
+                             f"reads credential material instead of hashing it: {forbidden}")
+        self.assertIn("ContentRead = $false", self.fn)
+        self.assertIn("Get-FileHash", self.fn)
+
+    def test_a_clean_result_is_scoped_to_the_roots_actually_searched(self):
+        # The load-bearing sentence. Unbounded search space + confident negative
+        # is the failure mode this row exists to avoid.
+        self.assertIn("NOT IN THE ROOTS SEARCHED, which is not the same as no artifacts", self.fn)
+        self.assertIn("the location is unbounded", self.fn)
+        # IsPartialRead must stay true: a named-root scan is never complete.
+        self.assertIn("$result.IsPartialRead = $true", self.fn)
+        self.assertIn("LocationIsUnbounded   = $true", self.fn)
+        self.assertNotRegex(self.fn, r"\$result\.IsPartialRead = \$false")
+
+    def test_scan_is_bounded_and_skips_unsafe_roots(self):
+        # Depth-bounded so this is an inventory, not a filesystem crawl, and a
+        # wildcard-bearing root must not widen -Filter into a pattern.
+        # The value, not the token: -Depth 20 also "contains -Depth".
+        self.assertRegex(self.fn, r"-Depth 2(?![0-9])")
+        self.assertNotRegex(self.fn, r"-Depth (?:[3-9]|[1-9][0-9])",
+                            "the scan is an inventory, not a filesystem crawl")
+        self.assertIn("$result.RootsSkipped += $root", self.fn)
+        self.assertIn("$badChars = @('[', ']', '{', '}')", self.fn)
+
+    def test_graphspy_state_directory_is_checked_even_without_the_database_file(self):
+        # The directory is specific where the file inside it is not, so it is
+        # checked directly. P13 deleted the whole branch and nothing failed.
+        self.assertIn("$gspy = Join-Path $root $script:GraphSpyStateSuffix", self.fn)
+        self.assertIn("if (Test-Path -LiteralPath $gspy) {", self.fn)
+        gspy = self.fn[self.fn.index("if (Test-Path -LiteralPath $gspy) {"):]
+        # Slice to the closing brace LINE, not the first newline: the body is on
+        # the following lines and a one-line slice asserts nothing (found by
+        # running the guard against the real source).
+        gspy = gspy[:gspy.index("'GraphSpy'") + len("'GraphSpy'")]
+        self.assertIn("'GraphSpy'", gspy, "the branch must attribute to GraphSpy")
+        self.assertIn("presence of the directory is itself the finding", self.fn)
+
+    def test_remediation_order_is_cloud_after_local_hash(self):
+        # Deleting the file does not invalidate the token it held.
+        self.assertIn("deleting the local file does not invalidate the token it held", self.fn)
+        self.assertIn("revoke sessions and reset credentials", self.fn)
+
+    def test_detector_is_read_only(self):
+        code = self.code_only(self.fn)
+        for forbidden in ("Remove-Item", "Move-Item", "Copy-Item", "Set-Content", "Out-File"):
+            self.assertNotIn(forbidden, code, f"mutates evidence: {forbidden}")
+
+
 class ProvisioningSurfaceTest(_PsFunctionAssertions):
     """S1-16: provisioning packages and the MDM diagnostic channel.
 

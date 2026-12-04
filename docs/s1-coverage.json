@@ -154,11 +154,11 @@
   {
    "id": "S1-17",
    "artifact": "Rogue-device / device-code artifacts (.pem/.key/.json/.pfx from roadtx, GraphSpy, iAuthFlow-Device)",
-   "detector": "NONE",
-   "remediation": "NONE",
-   "test": null,
+   "detector": "GATED Get-RogueDeviceArtifactSurface (first-party tool default filenames; metadata only)",
+   "remediation": "GATED",
+   "test": "tests/test_enrollment_fixture.py::RogueDeviceArtifactTest::test_signatures_are_the_first_party_tool_defaults",
    "evidence": "L0",
-   "note": "GAP on detection. Redaction of key material is guarded by tests/test_secret_matrix.py, but that guards OUTPUT HYGIENE - it does not find artifacts, so it cannot be the test for a detection row. On-disk paths for these tools are L1-SOURCED and may not be shipped yet (§7.4)."
+   "note": "The row the contract handed over as file extensions, and the extensions are the problem: .pem/.key/.json/.pfx are shared with certificate stores, SSH keys and app settings, so an extension scan returns a list nobody can act on and a detector that cries wolf gets ignored when it matters. What is distinctive is the FILENAME the tooling DEFAULTS to, and every signature shipped is a first-party default: .roadtools_auth, roadtx.prt and devicename.pem/.key from the roadtx wiki and its author's announcement post (R-0027), and ~/.gspy/databases from the GraphSpy wiki (R-0028). .json and .pfx are explicitly NOT implemented and a test asserts their absence. THE COVERAGE LIMIT IS NAMED, NOT HIDDEN: both tools write relative to their working directory or to a user-writable home path, so the LOCATION is unbounded by design - a named-root scan cannot see everything, so IsPartialRead stays $true unconditionally and a clean result says 'NOT IN THE ROOTS SEARCHED, which is not the same as no artifacts'. THE CONTENT IS NEVER READ: .roadtools_auth holds tokens, roadtx.prt holds a PRT and session key, and the GraphSpy database holds both, so the detector records path/size/timestamp/SHA-256 and opens nothing - Get-FileHash is a whole-file digest, not a parse - and a test forbids Get-Content/ConvertFrom-Json/sqlite/Select-String. The note also states the order that makes deletion meaningful: hash, delete, then revoke sessions and reset credentials cloud-side, because deleting a local token file does not invalidate the token. Device names are the CLOUD-side half: GraphSpy-Device is sourced (R-0028) and reported for correlation in Entra; iAuthFlow-Device and the ^MH-/^DESKTOP- patterns are NOT shipped because the only authority for them is the contract's own L1 register, and an operator will trust a name list - a test asserts they stay absent (§7.4). Mutation matrix 15/15 after a first pass of 10/15 (two were broken mutant patterns; three were real gaps: -Depth asserted by token rather than value, Tool = $sig.Tool unwired, and the GraphSpy directory branch having no test at all)."
   },
   {
    "id": "S1-18",

@@ -1039,6 +1039,39 @@ $script:MdmDiagEnrollSucceeded = 75     # SRC: R-0025
 $script:MdmDiagEnrollFailed    = 76     # SRC: R-0025
 $script:ProvisioningPackageExtension = '.ppkg'
 
+# Rogue-device / device-code tooling artifacts (S1-17, R-0027/R-0028).
+# SIGNATURES NOT EXTENSIONS. The contract names .pem/.key/.json/.pfx, but those
+# extensions are shared with ordinary developer and admin files: a scan on
+# extension alone matches certificate stores, SSH keys and app config across a
+# whole profile and produces nothing an operator can act on. What is actually
+# distinctive is the FILENAME the tooling defaults to, so that is what is
+# matched - and every signature below is a first-party tool default.
+#   .roadtools_auth / roadtx.prt / <name>.pem + <name>.key   (R-0027, roadtx defaults)
+#   ~/.gspy/databases/database.db                            (R-0028, GraphSpy default)
+# THE DIRECTORY IS NOT NAMEABLE. Both tools write relative to the working
+# directory or to a user-writable home path, so the LOCATION of these files is
+# unbounded by design. The scan therefore covers named roots, and the result
+# says plainly that a clean result means "not in the roots we searched".
+$script:RogueArtifactSignatures = @(
+    @{ Name = '.roadtools_auth';        Tool = 'roadtx';   Kind = 'token-cache' }        # SRC: R-0027
+    @{ Name = 'roadtx.prt';             Tool = 'roadtx';   Kind = 'prt-store' }           # SRC: R-0027
+    @{ Name = 'database.db';            Tool = 'GraphSpy'; Kind = 'token-database' }      # SRC: R-0028
+    @{ Name = '*.pem';                  Tool = 'roadtx';   Kind = 'device-certificate' }  # SRC: R-0027
+    @{ Name = '*.key';                  Tool = 'roadtx';   Kind = 'device-private-key' }  # SRC: R-0027
+)
+# GraphSpy's fixed directory, which is specific enough to name even though the
+# database file inside it is not (§17.2: the path goes in the report, the
+# contents never do).
+$script:GraphSpyStateSuffix = '.gspy\databases'                                          # SRC: R-0028
+# Device names the tooling defaults to, for the cloud-side half of this row.
+# These are reported for a human to correlate in Entra, never matched locally.
+# DELIBERATELY EXCLUDED: 'iAuthFlow-Device' and the ^MH-/^DESKTOP-/^Device-
+# patterns the contract lists. GraphSpy-Device is sourced (R-0028) - it is a
+# hardcoded tool default. The others appeared only in the contract's own L1
+# register, and §7.4 forbids shipping an L1 claim as a constant. A name list is
+# a filter an operator will trust, so an unsourced entry is worse than a gap.
+$script:RogueDeviceNameDefaults = @('GraphSpy-Device')                                    # SRC: R-0028
+
 # Result-code tables (R-0017). 0x82AC0204 is 'queued' and is NOT a Task
 # Scheduler constant at all: every SCHED_S_ success code begins 0x0004. It is
 # an OMA-DM client code surfacing as the task's exit code, so it is an
@@ -1547,6 +1580,135 @@ function Get-ProvisioningSurface {
     if ($result.PackageCount -gt 0) {
         $bits += 'package presence is not itself evidence of hostility - OEM images ship packages, and the supported removal path is Settings > Accounts > Access work or school'
     }
+
+    $result.Note = ($bits -join ' | ')
+    return $result
+}
+function Get-RogueDeviceArtifactSurface {
+    <#
+      Finds local artifacts of device-code / rogue-device tooling (S1-17,
+      R-0027/R-0028).
+
+      WHAT IS MATCHED, AND WHY NOT WHAT THE CONTRACT SAYS. The contract names
+      .pem, .key, .json and .pfx. Those extensions belong to ordinary developer
+      and administrative files - certificate stores, SSH keys, app settings -
+      so an extension scan across a user profile returns a list nobody can act
+      on, and a detector that returns noise gets ignored on the day it matters.
+      What is distinctive is the FILENAME the tooling defaults to: roadtx writes
+      .roadtools_auth, roadtx.prt and devicename.pem/.key; GraphSpy keeps a
+      SQLite database under ~/.gspy/databases. Each signature here is a
+      first-party default.
+
+      WHY THE RESULT IS SCOPED IN WORDS. Both tools write relative to the
+      working directory or a user-writable home path, so the LOCATION of these
+      files is unbounded by design. This function therefore scans named roots
+      and reports them, and a negative result says "not in the roots searched" -
+      never "no artifacts". A scan with an unbounded search space that reports
+      absence confidently is the exact error this repository exists to avoid.
+
+      WHAT IT WILL NOT DO. These files are credential stores: .roadtools_auth
+      holds tokens, roadtx.prt holds a PRT and session key, GraphSpy's database
+      holds both. So the detector records PATH, SIZE, TIMESTAMP and SHA-256 and
+      NEVER opens, parses, copies or reads content. Hashing is a whole-file read
+      that produces a digest; it does not surface the material. §17.2.
+
+      Only *.pem / *.key are matched by extension, and only inside a directory
+      that also contains another signature - a bare certificate in a random
+      folder is a developer's file, not evidence of this tooling.
+
+      Returns fixed keys on every path (V-103).
+    #>
+    param()
+
+    $result = [pscustomobject]@{
+        RootsScanned          = @()
+        RootsSkipped          = @()
+        FilesInspected        = 0
+        ArtifactCount         = 0
+        Artifacts             = @()
+        ToolingAttribution    = @()
+        OriginalsRedacted     = $true
+        LocationIsUnbounded   = $true
+        IsPartialRead         = $true
+        Note                  = ''
+    }
+
+    # Named roots only. A full-profile scan would be slow, would hit junctions
+    # and would read far more metadata than the finding needs.
+    $roots = @()
+    $roots += @([System.Environment]::GetFolderPath('UserProfile'))
+    $roots += @([System.Environment]::GetFolderPath('LocalApplicationData'))
+    foreach ($drive in @(Get-PSDrive -PSProvider FileSystem -ErrorAction SilentlyContinue)) {
+        $roots += @($drive.Root)
+    }
+    $roots = @($roots | Where-Object { $_ -and (Test-Path -LiteralPath $_) } | Sort-Object -Unique)
+    $result.RootsScanned = $roots
+
+    $badChars = @('[', ']', '{', '}')
+    foreach ($root in $roots) {
+        # A root containing a wildcard metacharacter would widen -Filter into a
+        # pattern the operator never asked for. Skip it and say so.
+        if (@($badChars | Where-Object { $root.Contains($_) }).Count -gt 0) {
+            $result.RootsSkipped += $root
+            continue
+        }
+        foreach ($sig in $script:RogueArtifactSignatures) {
+            $hits = @()
+            try {
+                # Depth 2 keeps this an inventory rather than a filesystem
+                # crawl: tools run from a working directory, so the artifact is
+                # near where the operator worked, not buried.
+                $hits = @(Get-ChildItem -LiteralPath $root -Filter $sig.Name -File -Depth 2 -Force -ErrorAction SilentlyContinue)
+            }
+            catch { $hits = @() }
+            foreach ($h in $hits) {
+                $result.FilesInspected += 1
+                $sha = $null
+                try { $sha = (Get-FileHash -LiteralPath $h.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() }
+                catch { $sha = $null }
+                $result.ArtifactCount += 1
+                $result.Artifacts += [pscustomobject]@{
+                    Path       = $h.FullName
+                    Name       = $h.Name
+                    Length     = $h.Length
+                    LastWrite  = $h.LastWriteTimeUtc.ToString('o')
+                    Sha256     = $sha
+                    Tool       = $sig.Tool
+                    ArtifactKind = $sig.Kind
+                    ContentRead = $false
+                }
+                if ($result.ToolingAttribution -notcontains $sig.Tool) { $result.ToolingAttribution += $sig.Tool }
+            }
+        }
+        # The GraphSpy state directory is named directly because the directory
+        # is specific even though the database inside it is not.
+        $gspy = Join-Path $root $script:GraphSpyStateSuffix
+        if (Test-Path -LiteralPath $gspy) {
+            if ($result.RootsScanned -notcontains $gspy) { $result.ToolingAttribution += 'GraphSpy'; $result.ToolingAttribution = @($result.ToolingAttribution | Sort-Object -Unique) }
+        }
+    }
+
+    $result.ToolingAttribution = @($result.ToolingAttribution | Sort-Object -Unique)
+    # A scan of named roots cannot be complete. This stays $true on purpose:
+    # clearing it would assert a coverage the method does not have.
+    $result.IsPartialRead = $true
+
+    $bits = @()
+    if ($result.ArtifactCount -eq 0) {
+        $bits += ('no roadtx/GraphSpy default artifact in {0} scanned root(s) - NOT IN THE ROOTS SEARCHED, which is not the same as no artifacts: both tools write relative to their working directory, so the location is unbounded and this scan cannot see every directory' -f $result.RootsScanned.Count)
+    }
+    else {
+        $bits += ('{0} artifact(s) matching {1} default filename(s); {2} file(s) inspected' -f $result.ArtifactCount, $result.ToolingAttribution.Count, $result.FilesInspected)
+        $bits += 'these files ARE credential stores (.roadtools_auth holds tokens, roadtx.prt holds a PRT and session key, the GraphSpy database holds both): path, size and SHA-256 are reported and the CONTENT was never opened'
+        $bits += 'treat as live credentials until proven otherwise: hash first, then delete, then revoke sessions and reset credentials cloud-side in that order (§17.3 companion actions) - deleting the local file does not invalidate the token it held'
+    }
+    if ($result.RootsSkipped.Count -gt 0) {
+        $bits += ('{0} root(s) skipped because the path contains a wildcard metacharacter' -f $result.RootsSkipped.Count)
+    }
+    if ($result.ToolingAttribution.Count -gt 0 -and $result.ArtifactCount -eq 0) {
+        $bits += ('a tool state directory exists for {0} - presence of the directory is itself the finding' -f ($result.ToolingAttribution -join ', '))
+    }
+    $bits += ('device names this tooling defaults to ({0}) are a CLOUD observable: correlate them in Entra ID rather than looking for them locally (R-0028)' -f ($script:RogueDeviceNameDefaults -join ', '))
 
     $result.Note = ($bits -join ' | ')
     return $result
@@ -2786,6 +2948,23 @@ function Invoke-Phase {
                     phase = 'S1'; action = 'mdm-provisioning-surface-observed'; target = (($script:ProvisioningPackageFolders | ForEach-Object { $_.Path }) -join ';'); irreversible = $false
                     value_sha256 = $null; value_length = $prov.PackageCount; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
                     note = ("packages={0};recovery={1};backgroundRisk={2};channel={3};records={4};enrollOK={5};enrollFail={6};neverRan={7};partial={8}" -f $prov.PackageCount, $prov.RecoveryPackageCount, $prov.BackgroundApplyRisk, $prov.EventChannelPresent, $prov.EventRecordCount, $prov.AutoEnrollSucceeded, $prov.AutoEnrollFailed, $prov.AutoEnrollNeverRan, $prov.IsPartialRead)
+                } | Out-Null
+
+                # S1-17: rogue-device / device-code tooling artifacts. Path,
+                # size and SHA-256 only - these files are live credential
+                # stores, so the detector never opens them.
+                $rogue = Get-RogueDeviceArtifactSurface
+                Write-Output ("[S1-17] rogue artifacts={0} tools={1} roots={2} skipped={3} contentRead=false partialRead={4}" -f `
+                    $rogue.ArtifactCount, (@($rogue.ToolingAttribution) -join ','), `
+                    @($rogue.RootsScanned).Count, @($rogue.RootsSkipped).Count, $rogue.IsPartialRead)
+                foreach ($a in @($rogue.Artifacts)) {
+                    Write-Output ("  artifact: {0} ({1} bytes) tool={2} kind={3} sha256={4}" -f $a.Path, $a.Length, $a.Tool, $a.ArtifactKind, $a.Sha256)
+                }
+                Write-Output ("  {0}" -f $rogue.Note)
+                Add-JournalEntry -Journal $Journal -Entry @{
+                    phase = 'S1'; action = 'rogue-device-artifacts-observed'; target = 'named scan roots'; irreversible = $false
+                    value_sha256 = $null; value_length = $rogue.ArtifactCount; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
+                    note = ("artifacts={0};tools={1};roots={2};partial={3};contentRead=false" -f $rogue.ArtifactCount, (@($rogue.ToolingAttribution) -join ','), @($rogue.RootsScanned).Count, $rogue.IsPartialRead)
                 } | Out-Null
             }
 

@@ -349,6 +349,20 @@
    "pid": "PB-0075",
    "status": "PASSING",
    "where": "validate.py::V-111 (check_no_post_run_revert: a digest-pinned file recorded from a committed state must still match HEAD) - mutation-tested both ways 2026-12-04"
+  },
+  {
+   "clause": "\u00a78 S1, \u00a76.3",
+   "id": "G-050",
+   "pid": "PB-0076",
+   "status": "PASSING",
+   "where": "RogueDeviceArtifactTest::test_signatures_are_the_first_party_tool_defaults + ::test_extension_alone_is_not_a_signature + ::test_a_clean_result_is_scoped_to_the_roots_actually_searched (first-party default filenames only; .json/.pfx asserted absent; negative result scoped to the roots searched) - mutation-tested P1/P4/P5/P6/P15"
+  },
+  {
+   "clause": "\u00a717.2",
+   "id": "G-051",
+   "pid": "PB-0077",
+   "status": "PASSING",
+   "where": "RogueDeviceArtifactTest::test_content_is_never_read + ::test_detector_is_read_only (credential stores are hashed, never opened; ContentRead=$false is machine-visible) - mutation-tested P3/P8/P11"
   }
  ],
  "version": 1

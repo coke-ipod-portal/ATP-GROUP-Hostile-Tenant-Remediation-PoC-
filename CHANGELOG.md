@@ -9,6 +9,25 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-17 rogue-device / device-code artifacts — the last S1 row without a
+  detector.** `Get-RogueDeviceArtifactSurface` matches **first-party tool default
+  filenames**, not the contract's file extensions: `.roadtools_auth`, `roadtx.prt`
+  and `devicename.pem/.key` (R-0027), plus GraphSpy's `~/.gspy/databases` state
+  directory (R-0028). `.pem/.key/.json/.pfx` are shared with certificate stores,
+  SSH keys and app settings, so an extension scan returns a list nobody can act
+  on — and a detector that cries wolf is ignored when it matters; `.json`/`.pfx`
+  are **not** implemented and a test asserts their absence. The coverage limit is
+  **named, not hidden**: both tools write relative to their working directory, so
+  the location is unbounded by design, `IsPartialRead` stays `$true`
+  unconditionally, and a clean result reads *"NOT IN THE ROOTS SEARCHED, which is
+  not the same as no artifacts"*. **Content is never read** — these files *are*
+  credential stores, so the detector records path/size/mtime/SHA-256 only, sets
+  `ContentRead = $false`, and a test forbids `Get-Content`/`ConvertFrom-Json`/
+  `sqlite`/`Select-String`. Unsourced device names (`iAuthFlow-Device`, `^MH-`,
+  `^DESKTOP-`) are deliberately **not shipped** (§7.4). `RogueDeviceArtifactTest`
+  (9 tests), mutation-tested **15/15**.
+  **Every one of the 19 S1 rows now has a detector.**
+
 - **S1-16 provisioning packages and the MDM diagnostic channel.**
   `Get-ProvisioningSurface` inventories the **four documented** `.ppkg` engine
   folders and reads the `DeviceManagement-Enterprise-Diagnostic-Provider/Admin`
