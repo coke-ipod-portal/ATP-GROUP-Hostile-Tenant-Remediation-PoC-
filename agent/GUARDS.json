@@ -202,6 +202,13 @@
    "pid": "PB-0040",
    "status": "PASSING",
    "where": "tools/validate.py::V-101 (Read-BlockRules refuses emittable rule with no collateral budget; condition asserted, not identifier)"
+  },
+  {
+   "clause": "\u00a79.2, \u00a711.4",
+   "id": "G-029",
+   "pid": "PB-0041",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-102 (runbook names every emittable/withdrawn rule, carries the reversal step, the NOT RUN acknowledgement and the -Effective check; mutation-tested 7/7)"
   }
  ],
  "version": 1

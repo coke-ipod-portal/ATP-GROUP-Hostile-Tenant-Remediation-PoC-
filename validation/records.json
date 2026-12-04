@@ -80,21 +80,22 @@
   "check_split": {
    "fail": 0,
    "not_run": 3,
-   "pass": 38
+   "pass": 39
   },
   "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
   "merger_sha256": "cbf976244ba6d7e404c84ea1444ff2ebd16ee36d35585ae8b38af50ef26d2cfc",
-  "oracle_tier": "UNIT (Ran 148 tests in 0.228s + 41 python structural checks incl. tree-sitter PS parse); PS RUNTIME on Windows NOT RUN",
+  "oracle_tier": "UNIT (Ran 148 tests in 0.233s + 42 python structural checks incl. tree-sitter PS parse); PS RUNTIME on Windows NOT RUN",
   "po_c_bytes": 60179,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
   "po_c_lines": 1263,
   "po_c_sha256": "e49415845bd7cbcd8a4517aacaffd97dacb3dceb1edf90bcc4e86ebab5c41537",
   "research_sha256": "0d488b683452e5e6967b7e495ff421b40db10a88abc692a8ccd6185a982cbbe8",
+  "runbook_sha256": "ea5a1b22a665e938b89c08f9f9e07624e805d67f207c7a4085d0801c34ad7788",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-  "test_suite": "Ran 148 tests in 0.228s",
+  "test_suite": "Ran 148 tests in 0.233s",
   "test_suite_exit": 0,
   "validator_exit": 0,
-  "validator_sha256": "c1eca27e86b1699d8b2206fc53fdd6e74f008f015e905dd0abe138f709827ceb"
+  "validator_sha256": "6aad569879f0ca3e36334d268f85f6062a19f22ef70921d73fe1b5540c307ed4"
  },
  "schema": "1"
 }

@@ -989,12 +989,78 @@ def check_s5_emission(report):
         report.add(Result("V-101", "S5, §2.4", "PASS",
                           "implemented phases have bodies; no outbound-capable call present"))
 
+def check_runbook(report):
+    """V-102: docs/RUNBOOK-LAB.md must describe the rule set that actually ships.
+
+    A runbook for a never-executed phase is the ONLY path to L4 that does not
+    depend on the agent, so it has to be correct in a way prose usually is not.
+    Two failure modes matter and both are silent:
+
+    1. The runbook names rules that were withdrawn or renamed, so a human
+       executes a checklist for a state the tool can never produce.
+    2. The runbook omits the T10 reversal. "Blocked" and "the network was down"
+       are indistinguishable without removing your own rule and watching the
+       name come back - the single highest-value line in the whole document.
+
+    This is a HEURISTIC check over prose, and the label matters: it proves the
+    document mentions the right identifiers, never that the procedure is
+    correct. Correctness needs a human in a lab.
+    """
+    rb = ROOT / "docs" / "RUNBOOK-LAB.md"
+    if not rb.exists():
+        report.add(Result("V-102", "§9.2, §11.4", "FAIL", "docs/RUNBOOK-LAB.md absent"))
+        return
+    text = rb.read_text(encoding="utf-8")
+    rules_path = ROOT / "data" / "block-rules.json"
+    if not rules_path.exists():
+        report.add(Result("V-102", "§9.2, §11.4", "NOT RUN", "rule set absent"))
+        return
+    doc = json.loads(rules_path.read_text(encoding="utf-8"))
+    rules = doc.get("rules") or []
+    emittable = [r["id"] for r in rules if r.get("emittable")]
+    withdrawn = [r["id"] for r in rules if r.get("status") == "WITHDRAWN"]
+
+    bad = []
+    # Every emittable rule must be named, because the human will see it applied.
+    for rid in emittable:
+        if rid not in text:
+            bad.append(f"{rid} emittable but not named in the runbook")
+    # Every withdrawn rule must be named AND marked withdrawn here too, or the
+    # runbook teaches an operator to expect a rule the tool refuses.
+    for rid in withdrawn:
+        if rid not in text:
+            bad.append(f"{rid} withdrawn but not named in the runbook")
+    # The reversal evidence step is not optional: without removing your own rule
+    # and watching the name come back, "blocked" and "the network was down" are
+    # the same observation.
+    #
+    # This asserts the COMMAND, not a section heading. An earlier version also
+    # required the literal token "T10", which was vacuous - renaming the heading
+    # left the actual reversal commands in place and the check flagged nothing
+    # worth flagging (mutation B, 2026-12-04). Renaming a heading is not a defect.
+    if "Remove-DnsClientNrptRule" not in text:
+        bad.append("no rollback-rehearsal step; 'blocked' is unprovable without reversal")
+    # The tool cannot verify its own collateral - the runbook must say so, loudly.
+    if "NOT RUN" not in text:
+        bad.append("runbook does not acknowledge the NOT RUN collateral lines")
+    # Effective policy is the only authoritative view; a local rule can be overridden.
+    if "Get-DnsClientNrptPolicy -Effective" not in text:
+        bad.append("runbook never checks effective policy; a GPO can override the local rule")
+
+    if bad:
+        report.add(Result("V-102", "§9.2, §11.4", "FAIL", "; ".join(bad[:3])))
+    else:
+        report.add(Result("V-102", "§9.2, §11.4", "PASS",
+                          f"{len(emittable)} emittable rule(s) named, reversal step present "
+                          "(HEURISTIC prose check - correctness needs a human in a lab)"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite,
-               check_journal_schema_agreement, check_block_rules, check_s5_emission):
+               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

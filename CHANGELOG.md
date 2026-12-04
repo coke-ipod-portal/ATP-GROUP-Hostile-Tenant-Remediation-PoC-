@@ -22,6 +22,27 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   source assertions for read-back, journal-order, and the network ban.
 
 ### Added
+- **`docs/RUNBOOK-LAB.md`** — §11.4 as a human-executable procedure: T0
+  authorization hash, T1 baseline capture, T2 network isolation, T3 `-WhatIf`
+  with a mutation check, T4 audit, T5 apply with independent verification,
+  T6 reboot re-verify, T7 containment proof, T8 the ten-line functional
+  regression checklist, T9 evidence bundle, T10 **rollback rehearsal**, T11
+  residual state. This is the only path from L0 to L4 that does not depend on
+  the agent, and it raises no evidence level until a human runs it.
+- `V-102`: the runbook must name every emittable and every withdrawn rule, carry
+  the reversal command, acknowledge the `NOT RUN` collateral lines, and check
+  `Get-DnsClientNrptPolicy -Effective`. Labelled `HEURISTIC` in its own output —
+  it proves identifiers are mentioned, never that the procedure is correct.
+
+### Fixed
+- **A mutation harness that lied about the check it was testing.**
+  `.replace(old, new, 1)` on a token occurring six times removed one and
+  reported five escapes; five of six "failures" were the harness, not the check
+  (PB-0042). Separately, one real escape licensed *deleting* a vacuous `T10`
+  token test rather than adding a stricter grep — renaming a section heading is
+  not a defect (PB-0043). V-102 mutation-tested 7/7 after both corrections.
+
+### Added
 - `V-101` assertions for the S5 mutating path: exactly one `$PSCmdlet.ShouldProcess`
   gate may exist in the file, `S5` must stay `Mutating = $true`, every optional
   field `Get-NrptPlan` reads must be property-guarded, and `Read-BlockRules` must
