@@ -209,6 +209,13 @@
    "pid": "PB-0041",
    "status": "PASSING",
    "where": "tools/validate.py::V-102 (runbook names every emittable/withdrawn rule, carries the reversal step, the NOT RUN acknowledgement and the -Effective check; mutation-tested 7/7)"
+  },
+  {
+   "clause": "\u00a78 S1, S5",
+   "id": "G-030",
+   "pid": "PB-0044",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-103 (return-shape parity across all paths + source-ordered producer/consumer field check; mutation-tested 5/5 incl. the original bug reverted 3 ways) + tests/test_enrollment_fixture.py::ReturnShapeTest"
   }
  ],
  "version": 1

@@ -110,5 +110,54 @@ class DetectorSourceTest(unittest.TestCase):
                 self.assertIn("# SRC:", line, f"unsourced constant: {line.strip()}")
 
 
+class ReturnShapeTest(unittest.TestCase):
+    """The detector's objects must carry the fields its own caller reads.
+
+    Static review 2026-12-04: Read-EnrollmentFixture returned Ok/Reason/Records
+    while the S1 branch read $src.RootPresent and $src.Note. Under
+    Set-StrictMode -Version Latest that is a TERMINATING error, so every use of
+    -EnrollmentFixturePath threw right after a successful parse. The tests did
+    not catch it because they inspect the fixture FILE, which carried both
+    fields correctly. The file was right; the object was wrong.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+
+    def _returns(self, fn_name):
+        body = self.src[self.src.index("function " + fn_name):]
+        body = body[:body.index("\nfunction ", 10)]
+        # Reuse the validator's brace-aware extractor. A `[^}]*` regex truncates
+        # on a multi-line literal and on any string containing '}', which
+        # reported a missing field that was present (2026-12-04).
+        import sys
+        sys.path.insert(0, str(ROOT / "tools"))
+        from validate import _ps_object_literals
+        return [set(re.findall(r"(?:^|;|\n)\s*([A-Za-z_][A-Za-z0-9_]*)\s*=[^=]", lit))
+                for lit in _ps_object_literals(body)]
+
+    def test_fixture_reader_returns_the_shape_the_caller_reads(self):
+        shapes = self._returns("Read-EnrollmentFixture")
+        self.assertTrue(shapes, "Read-EnrollmentFixture must return pscustomobjects")
+        for key in ("Ok", "Reason", "RootPresent", "Note", "Records"):
+            for i, s in enumerate(shapes):
+                self.assertIn(key, s, f"Read-EnrollmentFixture return #{i} omits {key}")
+
+    def test_inventory_returns_the_shape_the_caller_reads(self):
+        for key in ("RootPresent", "Root", "Records", "Note"):
+            for i, s in enumerate(self._returns("Get-EnrollmentInventory")):
+                self.assertIn(key, s, f"Get-EnrollmentInventory return #{i} omits {key}")
+
+    def test_s1_does_not_report_not_run_then_ok_for_one_phase(self):
+        # A missing registry root must END the branch. Falling through printed
+        # NOT RUN and then OK for the same phase, because the unconditional OK
+        # does not know the inventory failed.
+        branch = self.src[self.src.index("'S1' {"):self.src.index("'S5' {")]
+        i = branch.index("-not $src.RootPresent")
+        window = branch[i:i + 1400]
+        self.assertIn("\n                    return", window,
+                      "the absent-root path must return, or S1 reports NOT RUN and OK together")
+
+
 if __name__ == "__main__":
     unittest.main()

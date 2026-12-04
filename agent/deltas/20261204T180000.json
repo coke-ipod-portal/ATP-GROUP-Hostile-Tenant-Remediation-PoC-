@@ -1,0 +1,96 @@
+{
+  "turn": "2026-12-04T18",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0044",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T18"
+        ],
+        "supersedes": null,
+        "src": [],
+        "scope": [
+          "S1",
+          "S5"
+        ],
+        "trigger": "A function returns a pscustomobject that a caller dereferences field by field.",
+        "wrong_assumption": "If the shape is defined once and the tests check the data file, the object shape is verified.",
+        "root_cause": "Read-EnrollmentFixture returned Ok/Reason/Records; the S1 branch read $src.RootPresent and $src.Note. Under Set-StrictMode -Version Latest a missing property is a TERMINATING error, so every use of -EnrollmentFixturePath threw at the status line right after a successful parse. Nothing caught it because the tests inspect the fixture FILE, and the file carried RootPresent/Note correctly. Shape is asserted where data is STORED, not where it is CONSUMED - so the file was right and the object was wrong, and the whole suite was green.",
+        "correction": "Give every return path of a function the same object shape, and check producer shape against consumer field access with a source-ordered walk (one variable can legitimately be bound to two producers in sequence).",
+        "guard": "tools/validate.py::V-103 + tests::ReturnShapeTest",
+        "oracle": "python3 tools/validate.py | grep V-103",
+        "sig": "4e8a1c9f6b2d7053a1c4e8f9b0d2c6375e9a1f4b"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0045",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T18"
+        ],
+        "supersedes": null,
+        "src": [],
+        "scope": [
+          "S1"
+        ],
+        "trigger": "A phase reports a failure status and then continues to its success path.",
+        "wrong_assumption": "Printing NOT RUN for a failed probe is enough; the rest of the branch will sort itself out.",
+        "root_cause": "When Get-EnrollmentInventory reported a missing registry root, S1 printed NOT RUN and then fell through to an unconditional OK that had no knowledge of the failure. One phase produced two contradictory verdicts, and the operator gets to choose which to believe. The same shape exists wherever a failure writes a status but does not return.",
+        "correction": "A failure that writes a status must also end the branch: status and control flow are two statements and only one of them is enforced by the compiler. Assert the return sits inside the same conditional.",
+        "guard": "tests/test_enrollment_fixture.py::ReturnShapeTest::test_s1_does_not_report_not_run_then_ok_for_one_phase",
+        "oracle": "python3 -m unittest tests.test_enrollment_fixture",
+        "sig": "6d2b9f4a1c8e3075b3d6a0c2e4f816975a3c8b1d"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0046",
+        "kind": "FAILURE_MODE",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T18"
+        ],
+        "supersedes": null,
+        "src": [],
+        "scope": [
+          "S8"
+        ],
+        "trigger": "You write a check and it passes on the first run.",
+        "wrong_assumption": "A green check that was written to catch a known bug has been validated by being green.",
+        "root_cause": "V-103 needed four corrections before it could catch the bug it was written for, and each intermediate version looked reasonable. (1) The key regex required 8+ spaces of indent, so every single-line literal contributed an empty key set and only 1 of 6 candidate functions was examined. (2) `[^}]*` truncated on a string containing '}', manufacturing a false failure. (3) It compared against the MAJORITY shape, so when the corrupted returns were 3 of 4 the differing path was a superset, nothing looked missing, and the original bug passed. (4) Shape parity alone can never catch a uniformly wrong shape - all paths agreeing on the wrong fields is still agreement.",
+        "correction": "A check written to catch a specific known bug must be run against that bug, reverted, before it is believed. Then revert it a second way: uniformly, and asymmetrically. If the check cannot see the bug it was built for, it is decoration.",
+        "guard": "mutation matrix for V-103 (5/5 incl. three independent reversions of the original bug)",
+        "oracle": "revert the fix in a copy and re-run validate.py; V-103 must FAIL",
+        "sig": "1f7c3a9e5b2d8064c9e1a7b3d5f208461b9c7e2a"
+      }
+    }
+  ]
+}

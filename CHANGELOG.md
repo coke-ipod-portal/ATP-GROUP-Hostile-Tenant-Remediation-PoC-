@@ -22,6 +22,33 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   source assertions for read-back, journal-order, and the network ban.
 
 ### Added
+- `V-103`: every return path of a function must yield the same `[pscustomobject]`
+  shape, and every `$var.Field` a caller reads must be produced by the function
+  that last assigned `$var` (source-ordered walk). Mutation-tested 5/5, including
+  the original bug reverted three independent ways.
+- `tests/test_enrollment_fixture.py::ReturnShapeTest` (3 tests): object shape
+  matches consumer access; S1 cannot report `NOT RUN` and then `OK`.
+
+### Fixed
+- **S1's fixture replay path threw on every use.** `Read-EnrollmentFixture`
+  returned `Ok`/`Reason`/`Records` while the S1 branch read `$src.RootPresent`
+  and `$src.Note`. Under `Set-StrictMode -Version Latest` a missing property is a
+  terminating error, so `-EnrollmentFixturePath` failed at the status line
+  immediately after a successful parse. No test saw it: the tests inspect the
+  fixture *file*, which carries both fields correctly (PB-0044). All four return
+  paths now carry the same shape.
+- **S1 reported two verdicts for one phase.** With the enrollment root absent it
+  printed `NOT RUN` and then fell through to an unconditional `OK`, because the
+  success path did not know the inventory had failed (PB-0045). The failure
+  branch now returns.
+- **`V-103` needed four corrections before it could catch the bug it was written
+  for** (PB-0046): an indent-sensitive key regex examined 1 of 6 candidate
+  functions; `[^}]*` truncated on a string containing `}`; a majority-shape
+  comparison missed the case where the corrupted returns were the majority; and
+  shape parity alone cannot see a uniformly wrong shape. Each intermediate
+  version looked reasonable and passed on the exact mutation it existed to catch.
+
+### Added
 - **`docs/RUNBOOK-LAB.md`** — §11.4 as a human-executable procedure: T0
   authorization hash, T1 baseline capture, T2 network isolation, T3 `-WhatIf`
   with a mutation check, T4 audit, T5 apply with independent verification,

@@ -365,13 +365,13 @@ function Read-EnrollmentFixture {
     param([Parameter(Mandatory)][string]$Path)
 
     if (-not (Test-Path -LiteralPath $Path)) {
-        return [pscustomobject]@{ Ok = $false; Reason = ("fixture not found: {0}" -f $Path); Records = @() }
+        return [pscustomobject]@{ Ok = $false; Reason = ("fixture not found: {0}" -f $Path); RootPresent = $false; Note = $('fixture unusable'); Records = @() }
     }
     try {
         $doc = Get-Content -LiteralPath $Path -Raw -ErrorAction Stop | ConvertFrom-Json -ErrorAction Stop
     }
     catch {
-        return [pscustomobject]@{ Ok = $false; Reason = ("fixture is not valid JSON: {0}" -f $_.Exception.Message); Records = @() }
+        return [pscustomobject]@{ Ok = $false; Reason = ("fixture is not valid JSON: {0}" -f $_.Exception.Message); RootPresent = $false; Note = $('fixture unusable'); Records = @() }
     }
 
     $records = @()
@@ -379,10 +379,24 @@ function Read-EnrollmentFixture {
         $records = @($doc.Records)
     }
     else {
-        return [pscustomobject]@{ Ok = $false; Reason = 'fixture has no Records array'; Records = @() }
+        return [pscustomobject]@{ Ok = $false; Reason = 'fixture has no Records array'; RootPresent = $false; Note = $('fixture unusable'); Records = @() }
     }
 
-    return [pscustomobject]@{ Ok = $true; Reason = 'fixture parsed'; Records = $records }
+    # Shape parity with Get-EnrollmentInventory is load-bearing, not cosmetic.
+    # The S1 branch reads $src.RootPresent and $src.Note unconditionally; under
+    # Set-StrictMode -Version Latest a property that does not exist is a
+    # TERMINATING error. This function used to return only Ok/Reason/Records, so
+    # any live use of -EnrollmentFixturePath threw at the status line immediately
+    # after a successful parse. The fixture FILE carries RootPresent/Note; this
+    # object did not, which is exactly why nothing caught it - the tests inspect
+    # the file, and the file was right.
+    return [pscustomobject]@{
+        Ok          = $true
+        Reason      = 'fixture parsed'
+        RootPresent = $true
+        Note        = ("FIXTURE REPLAY: {0} record(s) from {1} - not a measurement of this host" -f @($records).Count, $Path)
+        Records     = $records
+    }
 }
 
 # ---------------------------------------------------------------- constants ---
@@ -1007,7 +1021,19 @@ function Invoke-Phase {
             }
             else {
                 $src = Get-EnrollmentInventory
-                if (-not $src.RootPresent) { Write-Status -Status 'NOT RUN' -PhaseId 'S1' -Message $src.Note }
+                if (-not $src.RootPresent) {
+                    # Return here. Falling through would print 'NOT RUN' and then
+                    # 'OK' for the same phase, because the unconditional OK below
+                    # does not know the inventory failed. A phase that says both
+                    # is a phase whose verdict nobody can trust.
+                    Write-Status -Status 'NOT RUN' -PhaseId 'S1' -Message $src.Note
+                    Add-JournalEntry -Journal $Journal -Entry @{
+                        phase = 'S1'; action = 'inventory-unavailable'; target = $src.Root; irreversible = $false
+                        value_sha256 = $null; value_length = $null; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
+                        note = $src.Note
+                    } | Out-Null
+                    return
+                }
             }
 
             $records = @($src.Records)

@@ -1055,12 +1055,158 @@ def check_runbook(report):
                           "(HEURISTIC prose check - correctness needs a human in a lab)"))
 
 
+def _ps_object_literals(body: str):
+    """Yield the text inside each `@{\u2026}` following `[pscustomobject]`.
+
+    A regex over `[^}]*` is wrong here and was wrong once already: a string
+    literal such as `'raw value '{0}' is not an integer'` contains a `}` that
+    closes the character class early, truncating the captured keys and
+    manufacturing a missing-field failure that does not exist (2026-12-04).
+    Braces inside single- or double-quoted strings are skipped, and nesting is
+    counted, so the capture ends at the brace that actually closes the literal.
+    """
+    # `return` anchor is load-bearing: the phase registry is a bare list of
+    # [pscustomobject] literals with different keys, and including them made
+    # every function that precedes the registry look polymorphic (2026-12-04).
+    for m in re.finditer(r"return\s+\[pscustomobject\]@\{", body):
+        i = m.end()
+        depth, start = 1, i
+        quote = None
+        while i < len(body) and depth > 0:
+            ch = body[i]
+            if quote:
+                if ch == quote:
+                    # doubled quote is an escaped quote inside a PS string
+                    if i + 1 < len(body) and body[i + 1] == quote:
+                        i += 1
+                    else:
+                        quote = None
+            elif ch in "'\"":
+                quote = ch
+            elif ch == "{":
+                depth += 1
+            elif ch == "}":
+                depth -= 1
+            i += 1
+        yield body[start:i - 1]
+
+
+def check_ps_object_shape_parity(report):
+    """V-103: a function returning a shape must return it from EVERY path.
+
+    Found by static review 2026-12-04: Read-EnrollmentFixture returned
+    Ok/Reason/Records, while its caller read $src.RootPresent and $src.Note.
+    Under Set-StrictMode -Version Latest a missing property is a TERMINATING
+    error, so every use of -EnrollmentFixturePath threw at the status line
+    immediately after a successful parse.
+
+    Nothing caught it because the tests inspected the fixture FILE, which
+    carried RootPresent and Note correctly. The file was right and the object
+    was wrong. That is the general trap: shape is asserted where the data is
+    stored, not where it is consumed.
+
+    Method: for each function, collect the property names returned by every
+    `return [pscustomobject]@{...}` in its body, then require the set to be
+    identical across all return paths. A function with two different return
+    shapes is either intentionally polymorphic (name it so) or broken.
+    """
+    poc = ROOT / "Invoke-AdversarialTenantIR.ps1"
+    if not poc.exists():
+        report.add(Result("V-103", "§8 S1, S5", "NOT RUN", "PoC absent"))
+        return
+    text = poc.read_text(encoding="utf-8")
+    bad = []
+    checked = 0
+    for m in re.finditer(r"\nfunction ([A-Za-z][A-Za-z0-9-]*)", text):
+        name = m.group(1)
+        # body runs to the next top-level function
+        start = m.end()
+        nxt = re.search(r"\nfunction [A-Za-z]", text[start:])
+        body = text[start:start + nxt.start()] if nxt else text[start:]
+        shapes = []
+        for lit in _ps_object_literals(body):
+            keys = tuple(sorted(set(
+                re.findall(r"(?:^|;|\n)\s*([A-Za-z_][A-Za-z0-9_]*)\s*=[^=]", lit)
+            )))
+            if keys:
+                shapes.append(keys)
+        if len(shapes) < 2:
+            continue
+        checked += 1
+        if len(set(shapes)) > 1:
+            # Compare against the UNION, not the majority. The first version took
+            # Counter(shapes).most_common() and asked which fields the minority
+            # paths lacked - so when the corrupted returns were the MAJORITY (3 of
+            # 4, the exact shape of the real bug) the differing path was a
+            # superset, `missing` was empty, and nothing was reported. The check
+            # passed on the very mutation it existed to catch (2026-12-04).
+            union = set()
+            for s in shapes:
+                union |= set(s)
+            for s in shapes:
+                missing = sorted(union - set(s))
+                if missing:
+                    bad.append(f"{name}() returns {len(set(shapes))} different shapes; "
+                               f"a path omits {missing} which another path provides")
+                    break
+
+    # Shape parity alone can never catch a UNIFORMLY wrong shape: if every return
+    # path omits a field the caller reads, all paths agree. That was the actual
+    # S1 bug - all four returns lacked RootPresent/Note while the caller
+    # dereferenced both. So compare producer shape against consumer access, in
+    # SOURCE ORDER: walk the file, remember the function that last assigned each
+    # variable, and attribute every `$var.Field` to that producer.
+    #
+    # Source order matters because one variable is legitimately bound to two
+    # different producers in sequence ($src = Read-EnrollmentFixture ... later
+    # $src = Get-EnrollmentInventory). A set-based check attributes a field to
+    # both and reports two defects that do not exist (tried 2026-12-04).
+    producer_of = {}   # fn name -> set of keys it can return
+    for fm in re.finditer(r"\nfunction ([A-Za-z][A-Za-z0-9-]*)", text):
+        fname = fm.group(1)
+        fstart = fm.end()
+        nxt = re.search(r"\nfunction [A-Za-z]", text[fstart:])
+        fbody = text[fstart:fstart + nxt.start()] if nxt else text[fstart:]
+        keys = set()
+        for lit in _ps_object_literals(fbody):
+            keys |= set(re.findall(r"(?:^|;|\n)\s*([A-Za-z_][A-Za-z0-9_]*)\s*=[^=]", lit))
+        if keys:
+            producer_of[fname] = keys
+
+    fns = "|".join(re.escape(k) for k in sorted(producer_of, key=len, reverse=True)) or "\u0000"
+    token = re.compile(
+        r"\$(?P<var>\w+)\s*=\s*(?:@\()?\s*(?P<fn>" + fns + r")\b"
+        r"|\$(?P<acc>\w+)\.(?P<field>[A-Za-z_][A-Za-z0-9_]*)"
+    )
+    current = {}
+    consumed = 0
+    for m in token.finditer(text):
+        if m.group("fn"):
+            current[m.group("var")] = m.group("fn")
+            continue
+        var, field = m.group("acc"), m.group("field")
+        fn = current.get(var)
+        if not fn or field not in producer_of[fn] and fn in producer_of:
+            if fn and field not in producer_of[fn]:
+                consumed += 1
+                bad.append(f"{fn}() never returns '{field}' but the caller reads "
+                            f"${var}.{field} - StrictMode terminates there")
+
+    if bad:
+        report.add(Result("V-103", "§8 S1, S5", "FAIL", "; ".join(bad[:2])))
+    else:
+        report.add(Result("V-103", "§8 S1, S5", "PASS",
+                          f"{checked} multi-return function(s) shape-consistent; "
+                          f"caller field access resolves against producer shape "
+                          "(HEURISTIC: first-level keys of [pscustomobject] return literals)"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite,
-               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook):
+               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass
