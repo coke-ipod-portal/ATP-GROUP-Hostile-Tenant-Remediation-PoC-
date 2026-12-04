@@ -300,6 +300,20 @@
    "pid": "PB-0066",
    "status": "PASSING",
    "where": "MdmPushTaskTest::test_registration_family_is_not_folded_into_enrollment + ::test_unknown_high_bit_code_is_not_called_an_action_exit_code (MREGISTER distinct from MENROLL; high-bit split ordered before the action verdict) - mutation-tested N1-N6"
+  },
+  {
+   "clause": "§8 S1, §6.3",
+   "id": "G-043",
+   "pid": "PB-0067",
+   "status": "PASSING",
+   "where": "MdmPolicySurfaceTest (9 tests: partial-by-default, UNKNOWN-not-absent, Config/Result never summed, partition named via one shared helper, no write verb, property values never emitted) - mutation-tested P1-P4/P7-P9/P11"
+  },
+  {
+   "clause": "§8 S1, §6.3",
+   "id": "G-044",
+   "pid": "PB-0068",
+   "status": "PASSING",
+   "where": "MdmPolicySurfaceTest::test_partition_is_named_in_the_operator_text + ::test_namespace_and_node_paths_are_the_documented_ones + shared Test-IsSystemContext order assertion - mutation-tested P5/P6/P12/P14/P13"
   }
  ],
  "version": 1

@@ -11,10 +11,10 @@ than to argue it away.
 ## Totals
 
 - Rows: **19**
-- No detector: **4** — the artifact is named in the contract
+- No detector: **3** — the artifact is named in the contract
   and nothing in the PoC looks for it.
 - Detector is a constant only (path string held, never queried): **2**
-- No test: **6**
+- No test: **5**
 - Evidence above L0: **0** — no S1 row has executed on Windows, and
   `validation/records.json::lab_attestation` is null.
 
@@ -35,7 +35,7 @@ be the defect.
 | S1-07 | Declared Configuration engine (service dcsvc, DCv1/DCv2 cache, RefreshInterval policy, MmpcEnrollmentFlag) | constant only | NONE | **none** | L0 |
 | S1-08 | Intune Management Extension (C:\ProgramData\Microsoft\IntuneManagementExtension, service, scheduled task) | logic | NONE | `test_log_contents_are_never_read` | L0 |
 | S1-09 | MDM certificates (SCEP, PKCS, device, identity, MSOrga, 'Microsoft Intune MDM Device CA') | logic | GATED (not implemented: certificate deletion requires re-enrollment) | `test_both_channel_issuers_are_known` | L0 |
-| S1-10 | root\cimv2\mdm\dmmap | **NONE** | NONE | **none** | L0 |
+| S1-10 | root\cimv2\mdm\dmmap | logic | GATED (not implemented: writing a Config node is a management write that the next sync reverts and that hides the real misconfiguration) | `test_zero_instances_is_reported_as_partial_not_as_no_policy` | L0 |
 | S1-11 | dmwappushservice (absence silently breaks sync; presence indicates channel) | **NONE** | NONE | **none** | L0 |
 | S1-12 | WorkplaceJoin bindings + IdentityStore (multi-account work/school) | logic | NONE | `test_count_is_not_turned_into_a_verdict` | L0 |
 | S1-13 | dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet) | logic | NONE | `test_parser_flags_system_context_as_untrusted` | L0 |
@@ -48,8 +48,6 @@ be the defect.
 
 ## Gaps, in the order they cost the most
 
-- **S1-10** — root\cimv2\mdm\dmmap
-  GAP.
 - **S1-11** — dmwappushservice
   GAP.
 - **S1-16** — .ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs

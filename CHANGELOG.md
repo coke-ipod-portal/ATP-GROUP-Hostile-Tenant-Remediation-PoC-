@@ -9,6 +9,18 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-10 MDM Bridge policy surface.** `Get-MdmPolicySurface` inventories
+  `root\cimv2\mdm\dmmap`, separating `./Vendor/MSFT/Policy/Config` (what the
+  server **requested**) from `./Vendor/MSFT/Policy/Result` (what was **applied**)
+  into two counts that are never summed, and recording property *names* only — a
+  value can carry a tenant id, URL, thumbprint or path (§17.2). The design argues
+  against its own output: an unreachable namespace is `UNKNOWN`, zero instances
+  is a **partial** read, and both say *not an unmanaged device* in words.
+  `IsPartialRead` defaults to `$true` and is cleared only by a read that actually
+  produced instances. `MdmPolicySurfaceTest` (9 tests), mutation-tested **14/14**.
+- **`Test-IsSystemContext`** — one shared derivation of the "which partition am I"
+  question, now used by both S1-15 and S1-10. Two copies would drift and the
+  detectors would disagree about which partition they sampled.
 - **S1-19 MDM/MENROLL/MREGISTER error-code table.** `Get-MdmTaskResultClass` now
   recognises **four** facilities, not two: `0x8018xxxx` MENROLL (*enrollment*),
   `0x8019xxxx` MREGISTER (*registration*), `0x82ACxxxx` OMA-DM and `0x0004xxxx`
@@ -44,6 +56,19 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   mutation-tested **16/16**.
 
 ### Fixed
+- **A guard that asserts a token EXISTS has not tested the behaviour.**
+  Four mutants survived the first matrix for S1-10 and every one was the same
+  defect: `$isResult = $true` (a *request* counted as an *applied record*), the
+  partition interpolation replaced by a constant while the word "partition"
+  stayed in the note, the two node-path constants swapped with both strings still
+  present, and `return $true` prefixed before the identity read so the SID checks
+  remained but were unreachable. Fifth appearance of this family here (PB-0068).
+- **Seven hand-escaped regexes over PowerShell text, none of which matched.**
+  Raw-string `\\$` is an escaped backslash plus an end anchor. Caught only
+  because each test's *first* assertion happened to be positive — a silent
+  zero-match is invisible under `assertNotIn`/`assertFalse`, which is most guard
+  text in this repo. Literal `assertIn` or `re.escape()` from now on (PB-0065,
+  repeated within one session).
 - **A defect shipped last turn: `0x80190190` was reported as a program exit code.**
   Facility `0x19` is the *registration* family, and the classifier had no branch
   for it, so the contract's own cited code fell through to `ACTION-NONZERO`. The

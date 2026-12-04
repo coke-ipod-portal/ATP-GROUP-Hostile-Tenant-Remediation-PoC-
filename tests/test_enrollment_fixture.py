@@ -883,8 +883,33 @@ class NgcKeyStateTest(_PsFunctionAssertions):
         # M13 survivor: asserting only that $isSystem is assigned let
         # `$isSystem = $false` pass. The expression itself must be checked.
         fn = self.code_only(self._fn())
-        self.assertRegex(fn, r"\$isSystem\s*=\s*\(\$identity -like '\*SYSTEM\*'\)",
-                         "the SYSTEM context must be DERIVED from the identity, not defaulted to false")
+        # The derivation moved into a SHARED helper when S1-10 started asking the
+        # same question. The assertion follows the behaviour rather than the old
+        # inline text: S1-15 must call the one helper, and the helper itself must
+        # derive from the identity. Two independent copies of this check would
+        # let the two detectors disagree about which partition they read.
+        self.assertRegex(fn, r"\$isSystem\s*=\s*\[bool\]\(\s*Test-IsSystemContext\s*\)",
+                         "the SYSTEM context must be DERIVED, not defaulted to false")
+        helper = self.src[self.src.index("function Test-IsSystemContext"):]
+        helper = self.code_only(helper[:helper.index("\nfunction ", 10)])
+        self.assertRegex(helper, r"S-1-5-18",
+                         "the helper must test the well-known SYSTEM SID, not only a localised name")
+        self.assertRegex(helper, r"WindowsIdentity",
+                         "the helper must read the real identity")
+        # Token presence is not reachability: prefixing `return $true` before the
+        # identity read leaves SID and WindowsIdentity both present and makes the
+        # helper a constant (P14). Assert the ORDER, and that the constant is
+        # reached only after the identity was read.
+        first_return_true = helper.find("return $true")
+        ident = helper.find("WindowsIdentity")
+        self.assertGreater(first_return_true, ident,
+                           "no unconditional return may precede the identity read")
+        # The helper legitimately has TWO true-returns: the SID value branch and
+        # the localised-name fallback. Both must sit after the identity read,
+        # which is what the order assertion above proves; a count assertion was
+        # testing the wrong invariant (caught running the suite, 2026-12-04).
+        self.assertGreaterEqual(helper.count("return $true"), 2,
+                                "both the SID and name branches must be able to answer true")
         self.assertRegex(fn, r"\$result\.StateReadIsUserScoped\s*=\s*\$false",
                          "a SYSTEM-context read must DOWNGRADE the flag, not keep it true")
         self.assertIn("treat those values as UNKNOWN", fn)
@@ -1251,6 +1276,134 @@ class MdmPushTaskTest(_PsFunctionAssertions):
         guard = branch[branch.index("Get-MdmPushTaskState") - 400:branch.index("Get-MdmPushTaskState")]
         self.assertIn("EnrollmentFixturePath", guard,
                       "the push read must be skipped on a fixture replay and say so")
+
+class MdmPolicySurfaceTest(_PsFunctionAssertions):
+    """S1-10: the MDM Bridge view of applied policy, and its two blind spots.
+
+    R-0020/R-0021 make this a detector that must argue against its own output:
+    the provider silently omits partitions, only bridged CSPs appear at all, and
+    Config records the request rather than the outcome. Every guard below pins
+    one of those three so a future "simplification" cannot turn a partial read
+    into a clean bill of health.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.fn = self._fn()
+
+    def _fn(self):
+        i = self.src.index("function Get-MdmPolicySurface")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_namespace_and_node_paths_are_the_documented_ones(self):
+        # A wrong namespace fails closed to "unknown", which is safe; a wrong
+        # ParentID path silently mis-sorts Config and Result, which is not.
+        self.assertIn("root\\cimv2\\mdm\\dmmap", self.src)
+        # Bind each path to its OWN constant. Swapping them keeps both strings
+        # present and inverts the Config/Result split - P12 survived until the
+        # assignment, not just the literal, was asserted (2026-12-04).
+        self.assertRegex(self.src, r"\$script:MdmPolicyConfigPath\s*=\s*'\./Vendor/MSFT/Policy/Config'")
+        self.assertRegex(self.src, r"\$script:MdmPolicyResultPath\s*=\s*'\./Vendor/MSFT/Policy/Result'")
+
+    def test_zero_instances_is_reported_as_partial_not_as_no_policy(self):
+        # The whole detector exists to prevent this inference. A device enrolled
+        # in a hostile tenant whose bridge read returns nothing is UNKNOWN.
+        fn = self.code_only(self.fn)
+        self.assertIn("$result.IsPartialRead = [bool]", fn,
+                      "partiality must be COMPUTED from the counts, not asserted")
+        self.assertRegex(fn, r"NOT as an unmanaged device",
+                         "the zero-instance note must refuse the 'unmanaged' reading in words")
+        # Only the no-classes path needs to SET it; the no-namespace path returns
+        # early and the field is already $true from the initialiser. Asserting a
+        # count of 2 was me testing an imagined implementation, not the code.
+        self.assertIn("$result.IsPartialRead = $true", fn,
+                      "the no-classes path must still mark the read partial")
+        self.assertIn("IsPartialRead       = $true", self.src,
+                      "partial must be the DEFAULT, so an early return cannot report a complete read")
+
+    def test_unreachable_namespace_is_unknown_never_clean(self):
+        fn = self.code_only(self.fn)
+        self.assertIn("UNKNOWN, not absent", self.fn,
+                      "an unreachable bridge must be stated as UNKNOWN, not as absence")
+        self.assertIn("$result.NamespacePresent = $false", fn,
+                      "the failure path must record the namespace as not present")
+        # A fail-closed catch that only sets $null leaves the caller unable to
+        # tell 'no bridge' from 'not read yet' (PB-0056 in a new costume).
+        self.assertIn("$result.EnumerationError = $_.Exception.Message", fn,
+                      "the enumeration error must be captured, or the reason is lost")
+
+    def test_config_and_result_are_counted_separately(self):
+        # They are different CSP nodes: Config is the request, Result the applied
+        # record. Summing them would report one policy as two, or treat a request
+        # as proof of effect.
+        fn = self.code_only(self.fn)
+        for field in ("ConfigInstanceCount", "ResultInstanceCount"):
+            self.assert_probe(self.fn, field, r"^\$config$|^\$resultSet$|\+=|Get-CimInstance",
+                              f"{field} must be accumulated from a read, not hardcoded")
+        self.assertNotIn("$config + $resultSet", fn.replace("($config + $resultSet) -eq 0", ""),
+                         "the two counts must not be summed into one verdict")
+        # The discriminator must test the REAL class-name shape. `$isResult = $true`
+        # keeps every other assertion true while classifying a Config class as an
+        # applied Result - a request reported as evidence of effect (P5).
+        self.assertIn("$isResult = $name -like 'MDM_Policy_Result01_*'", fn,
+                      "the split must test the Result class-name shape, not a constant")
+        self.assertIn("$script:MdmPolicyResultPath", fn,
+                      "ParentID is the second discriminator")
+
+    def test_partition_is_named_in_the_operator_text(self):
+        # Same family as the S1-15 bug: a per-user read under SYSTEM describes
+        # SYSTEM. Here the PROVIDER does it, silently, so the note must say which
+        # partition produced the numbers.
+        # re.escape on the literal PowerShell text (PB-0065): hand-written
+        # backslash escaping in a raw string produced a pattern that matched
+        # nothing, three times in a row on 2026-12-04.
+        self.assertIn("$result.ContextIsSystem = [bool](Test-IsSystemContext)",
+                      self.code_only(self.fn),
+                      "the partition must come from the shared identity helper")
+        # Both notes must interpolate the partition. A generic word "context"
+        # satisfies a substring check on "partition" while telling the operator
+        # nothing - the P6 survivor (2026-12-04).
+        self.assertIn("$ctx = $(if ($result.ContextIsSystem) { 'SYSTEM partition' } else { 'user partition' })",
+                      self.code_only(self.fn),
+                      "the partition label must be derived from the measured context")
+        # Both note branches end with `-f $ctx, ...`, so the partition is
+        # interpolated rather than merely present somewhere in the function.
+        self.assertGreaterEqual(self.fn.count("-f $ctx"), 2,
+                                "both the partial and complete notes must name the partition")
+
+    def test_no_write_or_invoke_verb(self):
+        code = self.code_strings_stripped(self.fn)
+        for forbidden in ("Set-CimInstance", "New-CimInstance", "Remove-CimInstance",
+                          "Invoke-CimMethod", "Remove-CimClass", "Set-ItemProperty",
+                          "New-Item", "Remove-Item"):
+            self.assertNotIn(forbidden, code, f"a policy READ must not call {forbidden}")
+
+    def test_no_property_value_is_emitted(self):
+        # 17.2: a policy value can carry a tenant id, a URL, a thumbprint or a
+        # path. Property NAMES are recorded; values never are.
+        fn = self.code_only(self.fn)
+        self.assertIn("$propNames += $p.Name", fn,
+                      "property names are what get collected")
+        for line in fn.splitlines():
+            if "Properties" in line:
+                self.assertNotIn(".Value", line,
+                                 f"property VALUES must never enter the output object: {line.strip()[:80]}")
+
+    def test_detector_is_wired_into_the_live_s1_path_and_guarded(self):
+        branch = self.src[self.src.index("'S1' {"):self.src.index("'S5' {")]
+        self.assertIn("Get-MdmPolicySurface", branch, "S1-10 has no detector if it is never called")
+        # The guard sits above the whole live-read block, which now contains
+        # S1-05's task walk as well; 500 chars was too short to reach it.
+        head = branch[:branch.index("Get-MdmPolicySurface")]
+        self.assertIn("if (-not $script:EnrollmentFixturePath) {", head,
+                      "a fixture replay cannot carry a live WMI read, so the call must be guarded")
+
+    def test_system_context_helper_is_shared_not_duplicated(self):
+        # Two copies of 'is this SYSTEM' would let S1-10 and S1-15 disagree.
+        self.assertEqual(self.src.count("function Test-IsSystemContext"), 1,
+                         "exactly one definition of the SYSTEM-context test")
+        self.assertNotIn("-like '*SYSTEM*'", self.src.split("function Test-IsSystemContext")[0],
+                         "no second inline SYSTEM check may exist outside the helper")
 
 class CoverageMatrixTest(unittest.TestCase):
     """The S1 coverage matrix must stay truthful as the surface changes.

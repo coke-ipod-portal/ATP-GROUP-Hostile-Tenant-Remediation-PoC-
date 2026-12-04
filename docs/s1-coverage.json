@@ -91,11 +91,11 @@
   {
    "id": "S1-10",
    "artifact": "root\\cimv2\\mdm\\dmmap",
-   "detector": "NONE",
-   "remediation": "NONE",
-   "test": null,
+   "detector": "Get-MdmPolicySurface (+ shared Test-IsSystemContext)",
+   "remediation": "GATED (not implemented: writing a Config node is a management write that the next sync reverts and that hides the real misconfiguration)",
+   "test": "tests/test_enrollment_fixture.py::MdmPolicySurfaceTest::test_zero_instances_is_reported_as_partial_not_as_no_policy",
    "evidence": "L0",
-   "note": "GAP."
+   "note": "Read-only inventory of the MDM Bridge WMI Provider (R-0020/R-0021): enumerates MDM_Policy_* classes, separates './Vendor/MSFT/Policy/Config' (what the server REQUESTED) from './Vendor/MSFT/Policy/Result' (what was APPLIED) into two counts that are never summed, and records property NAMES only - never a value, which can carry a tenant id, URL, thumbprint or path (§17.2). THE DESIGN IS AN ARGUMENT AGAINST ITS OWN OUTPUT: (a) only CSPs shipping a DMWmiBridgeProv class appear, (b) classes carry InPartition('local-system'|'local-user') and the provider omits the other partition WITHOUT ERROR, and (c) Config is a request, not compliance. So an unreachable namespace is UNKNOWN and zero instances is a PARTIAL read, both stated as 'not an unmanaged device'. The partition label comes from the single shared Test-IsSystemContext helper, because S1-15 asks the same question and two copies would let the detectors disagree about which partition they read. No Set-/New-/Remove-CimInstance, no Invoke-CimMethod. Mutation matrix 14/14. STILL L0: never run."
   },
   {
    "id": "S1-11",

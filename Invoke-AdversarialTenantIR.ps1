@@ -555,8 +555,9 @@ function Get-NgcKeyState {
     # THE TRAP (R-0014): under SYSTEM the User State block describes the SYSTEM
     # context, so a per-user claim read that way is meaningless. Say so instead
     # of returning a value that looks authoritative.
-    $identity = [System.Security.Principal.WindowsIdentity]::GetCurrent().Name
-    $isSystem = ($identity -like '*SYSTEM*') -or ($identity -like '*S-1-5-18')
+    # Shared helper (see Test-IsSystemContext): two independent copies of this
+    # check would let S1-15 and S1-10 disagree about which partition they read.
+    $isSystem = [bool](Test-IsSystemContext)
     if ($isSystem -and $result.StateReadIsUserScoped) {
         $result.StateReadIsUserScoped = $false
         $result.Note = ('Hello state was requested in a SYSTEM context, where NgcSet and AzureAdPrt describe the '
@@ -1039,6 +1040,144 @@ $script:TaskSchedResultTable = @{   # SRC: R-0017
     0x00041325 = 'QUEUED'               # SRC: R-0017  # the SCHEDULER's queued, not 0x82AC0204
 }
 
+# MDM Bridge WMI Provider (R-0020). Every class in this namespace maps to one CSP
+# node, so the namespace is a view of what the management server REQUESTED
+# ('./Vendor/MSFT/Policy/Config') next to a read-only record of what was applied
+# ('./Vendor/MSFT/Policy/Result'). They are different nodes and are counted
+# separately: a desired value sitting in Config is not evidence it took effect.
+$script:MdmBridgeNamespace   = 'root\cimv2\mdm\dmmap'                    # SRC: R-0020
+$script:MdmPolicyConfigPath  = './Vendor/MSFT/Policy/Config'             # SRC: R-0020
+$script:MdmPolicyResultPath  = './Vendor/MSFT/Policy/Result'             # SRC: R-0020
+$script:MdmPolicyClassPrefix = 'MDM_Policy_'                             # SRC: R-0020
+
+function Get-MdmPolicySurface {
+    <#
+      Read-only inventory of applied MDM policy via the MDM Bridge WMI Provider
+      (S1-10, R-0020/R-0021).
+
+      WHAT THIS CANNOT PROVE, stated first because it is the whole point: a
+      zero here is NOT "no policy is applied". Three independent reasons, each
+      documented: only CSPs that ship a DMWmiBridgeProv class appear at all;
+      device-partition classes are invisible from a user context and user
+      classes invisible from SYSTEM, with no error; and Config records the
+      server's request, not the OS's compliance. So the counts are reported with
+      the partition and instance-count attached, and a partial read is labelled
+      a partial read rather than a complete one.
+
+      The S1-15/S1-14 partition trap in a second costume: last time a per-user
+      read under SYSTEM described the SYSTEM context. Here the same mistake is
+      made by the PROVIDER rather than by the caller - it silently returns fewer
+      rows - so this function must state which partition it ran in, or the
+      operator cannot tell a quiet tenant from a blind read.
+
+      Deliberately does NOT: Set-CimInstance, New-CimInstance, Remove-CimInstance,
+      Invoke-CimMethod, or write any Config node. Reading policy is the mandate;
+      writing it back is what the next sync undoes and what hides the real
+      misconfiguration (R-0014, same reasoning as PassportForWork).
+
+      Values are reported as a COUNT and per-class property NAMES only. A policy
+      VALUE can be a tenant identifier, a server URL, a certificate thumbprint or
+      a file path, so no value is emitted (17.2).
+
+      Returns fixed keys on every path (V-103).
+    #>
+    param()
+
+    $result = [pscustomobject]@{
+        NamespacePresent    = $null
+        ContextIsSystem     = $false
+        PartitionReadable   = $null
+        ClassCount          = $null
+        ConfigInstanceCount = $null
+        ResultInstanceCount = $null
+        ConfigClasses       = @()
+        ResultClasses       = @()
+        EnumerationError    = $null
+        IsPartialRead       = $true
+        Note                = ''
+    }
+
+    $result.ContextIsSystem = [bool](Test-IsSystemContext)
+
+    try {
+        $classes = @(Get-CimClass -Namespace $script:MdmBridgeNamespace -ErrorAction Stop)
+    }
+    catch {
+        # No namespace, no provider, or no rights. This is UNKNOWN, never clean:
+        # a machine without the bridge is not a machine without MDM policy.
+        $result.NamespacePresent = $false
+        $result.PartitionReadable = $false
+        $result.EnumerationError = $_.Exception.Message
+        $result.Note = ("MDM Bridge namespace {0} could not be enumerated ({1}). Applied policy is UNKNOWN, not absent - the bridge is absent or this context lacks rights, and neither state implies an unmanaged device" -f $script:MdmBridgeNamespace, $_.Exception.Message)
+        return $result
+    }
+
+    $result.NamespacePresent = $true
+    $result.PartitionReadable = $true
+    $policyClasses = @($classes | Where-Object { [string]$_.CimClassName -like ($script:MdmPolicyClassPrefix + '*') })
+    $result.ClassCount = $policyClasses.Count
+
+    if ($result.ClassCount -eq 0) {
+        $result.IsPartialRead = $true
+        $result.Note = 'MDM Bridge namespace is present but exposes no MDM_Policy_* class in this context - reported as a PARTIAL read, not as "no policy"'
+        return $result
+    }
+
+    $config = 0
+    $resultSet = 0
+    foreach ($c in $policyClasses) {
+        $name = [string]$c.CimClassName
+        $rows = @()
+        try { $rows = @(Get-CimInstance -Namespace $script:MdmBridgeNamespace -ClassName $name -ErrorAction Stop) }
+        catch { $rows = @() }
+        if ($rows.Count -eq 0) { continue }
+
+        $isResult = $name -like 'MDM_Policy_Result01_*'
+        $propNames = @()
+        foreach ($r in $rows) {
+            foreach ($p in $r.CimInstanceProperties) {
+                # ParentID/InstanceID are keys, not findings. Every remaining
+                # property NAME is recorded; no VALUE is (17.2).
+                if ($p.Name -ne 'ParentID' -and $p.Name -ne 'InstanceID' -and $p.Name -notlike 'CimClass*' -and $p.Name -notlike 'Cim*') {
+                    if ($propNames -notcontains $p.Name) { $propNames += $p.Name }
+                }
+            }
+        }
+        # ParentID distinguishes the request from the applied record when both
+        # live in the same class family, so branch on it before counting.
+        $parents = @($rows | ForEach-Object { [string]$_.ParentID } | Sort-Object -Unique)
+        $entry = [pscustomobject]@{
+            Class      = $name
+            Instances  = $rows.Count
+            ParentIDs  = $parents
+            Properties = $propNames
+        }
+        if ($isResult -or ($parents -contains $script:MdmPolicyResultPath)) {
+            $resultSet += $rows.Count
+            $result.ResultClasses += $entry
+        }
+        else {
+            $config += $rows.Count
+            $result.ConfigClasses += $entry
+        }
+    }
+
+    $result.ConfigInstanceCount = $config
+    $result.ResultInstanceCount = $resultSet
+    # A read that found classes but zero instances on a device that IS enrolled is
+    # the signature of a partition mismatch, not of an unmanaged machine.
+    $result.IsPartialRead = [bool](($config + $resultSet) -eq 0)
+
+    $ctx = $(if ($result.ContextIsSystem) { 'SYSTEM partition' } else { 'user partition' })
+    if ($result.IsPartialRead) {
+        $result.Note = ("MDM Bridge reachable in the {0} and {1} MDM_Policy_* class(es) enumerated, but ZERO instances were read. Policy is UNKNOWN from here: the provider omits classes outside this partition without error, so this reads as a partition/context limitation, NOT as an unmanaged device" -f $ctx, $result.ClassCount)
+    }
+    else {
+        $result.Note = ("MDM Bridge read in the {0}: {1} requested (Config) and {2} applied (Result) instance(s) across {3} class(es). Config records what the server ASKED FOR, Result records what was applied - they are different nodes, and the other partition is not visible from here" -f $ctx, $result.ConfigInstanceCount, $result.ResultInstanceCount, $result.ClassCount)
+    }
+
+    return $result
+}
 function Get-MdmTaskResultClass {
     <#
       Classifies ONE scheduled-task result code against sourced tables (R-0017).
@@ -1557,6 +1696,28 @@ function Write-Status {
     # Status vocabulary is deliberately blunt: OK is only for verified-absent or
     # verified-present. Everything unmeasured is NOT RUN or NOT IMPLEMENTED.
     Write-Output ("[{0}] {1} :: {2}" -f $Status, $PhaseId, $Message)
+}
+
+function Test-IsSystemContext {
+    <#
+      True when the current process runs as LocalSystem, which the MDM Bridge
+      Provider requires for DEVICE-partition classes (R-0020).
+
+      Two detectors now depend on this answer (S1-15's per-user downgrade and
+      S1-10's partition label), and a second copy of the identity check would
+      drift from this one. The name check plus the well-known SID is deliberate:
+      a localised SYSTEM account name still matches S-1-5-18.
+
+      Returns a [bool] on every path.
+    #>
+    try {
+        $id = [System.Security.Principal.WindowsIdentity]::GetCurrent()
+        if ($null -eq $id) { return $false }
+        if ([string]$id.Name -like '*S-1-5-18') { return $true }
+        if ($null -ne $id.User -and [string]$id.User.Value -eq 'S-1-5-18') { return $true }
+        return [bool]([string]$id.Name -like '*SYSTEM*')
+    }
+    catch { return $false }
 }
 
 function Test-IsElevated {
@@ -2168,6 +2329,22 @@ function Invoke-Phase {
                 }
                 Write-Output ("  queueTasks={0} absentCause={1}" -f $push.QueueTaskCount, $push.TasksAbsentCause)
                 Write-Output ("  {0}" -f $push.Note)
+                # S1-10: applied policy via the MDM Bridge. Read-only, and the
+                # note always names the partition it read from.
+                $dmmap = Get-MdmPolicySurface
+                Write-Output ("[DMMAP] namespace={0} systemContext={1} classes={2} config={3} result={4} partial={5}" -f `
+                    $dmmap.NamespacePresent, $dmmap.ContextIsSystem, $dmmap.ClassCount,
+                    $dmmap.ConfigInstanceCount, $dmmap.ResultInstanceCount, $dmmap.IsPartialRead)
+                foreach ($c in @($dmmap.ConfigClasses) + @($dmmap.ResultClasses)) {
+                    Write-Output ("  policyClass {0} instances={1} props={2}" -f $c.Class, $c.Instances, (@($c.Properties).Count))
+                }
+                Write-Output ("  {0}" -f $dmmap.Note)
+                Add-JournalEntry -Journal $Journal -Entry @{
+                    phase = 'S1'; action = 'mdm-bridge-policy-observed'; target = $script:MdmBridgeNamespace; irreversible = $false
+                    value_sha256 = $null; value_length = $dmmap.ConfigInstanceCount; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
+                    note = ("classes={0};config={1};result={2};partial={3};system={4}" -f $dmmap.ClassCount, $dmmap.ConfigInstanceCount, $dmmap.ResultInstanceCount, $dmmap.IsPartialRead, $dmmap.ContextIsSystem)
+                } | Out-Null
+
                 Add-JournalEntry -Journal $Journal -Entry @{
                     phase = 'S1'; action = 'mdm-push-channel-observed'; target = $script:EnterpriseMgmtTaskRoot; irreversible = $false
                     value_sha256 = $null; value_length = $push.PushTaskCount; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
