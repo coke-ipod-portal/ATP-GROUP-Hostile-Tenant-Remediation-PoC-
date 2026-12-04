@@ -1,0 +1,161 @@
+{
+  "schema": 1,
+  "note": "S3 coverage. Same discipline as docs/s2-coverage.json: detector NONE and PARTIAL rows are stated, not hidden.",
+  "rows": [
+    {
+      "id": "S3-01",
+      "artifact": "WPBT ACPI table ('WPBT' signature) and C:\\Windows\\System32\\wpbbin.exe",
+      "detector": "Get-WpbtState enumerates ACPI tables via EnumSystemFirmwareTables('ACPI'), counts every table carrying the WPBT signature (GetSystemFirmwareTable returns only the FIRST, so it is used for bytes and never for the count), records the table Length field and a SHA-256 over exactly the header-declared bytes, and separately reports wpbbin.exe presence/size/SHA-256 and the DisableWpbtExecution value READ-ONLY",
+      "remediation": "NONE BY CONSTRUCTION (user-mode code cannot write an ACPI table; the only local blocker is undocumented and is never set)",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::WpbtForensicsTest::test_size_probe_is_not_read_as_absence",
+      "note": "S3-01, turn 43, first S3 artifact. THREE FACTS NEVER COLLAPSED: a published table, a binary on disk, a configured blocker - and two of the three have negatives that prove nothing. (a) The size probe: EnumSystemFirmwareTables(NULL,0) returns the REQUIRED SIZE, so rc==0 is a failure and resolves to UNKNOWN, never to NOT-SEEN. (b) GetSystemFirmwareTable returns only the first table per signature, so counting with it undercounts; the count comes from the enumeration. (c) TABLE-NOT-SEEN is not absence: the Windows loader finds WPBT by scanning LOW MEMORY for the signature plus a valid length and checksum, a wider view than the enumerable ACPI list (R-0041, R-0042). (d) wpbbin.exe ABSENT PROVES NOTHING - Session Manager rewrites the file every boot it launches and sources report it can delete itself, so the render says so explicitly and a test forbids the phrase 'no WPBT' in that branch. (e) DisableWpbtExecution is undocumented in EVERY source that documents it, so it is read, rendered with the caveat, and NEVER set; setting it cannot clean the current boot because the binary has already run. Firmware (vendor option/update) or DFCI is the real lever, and DFCI is the controlling tenant's setting. Mutation 10/10 on FIRST PASS - assertions were written against live branches from the outset, unlike turns 38-42."
+    },
+    {
+      "id": "S3-02",
+      "artifact": "CVE-2026-97631 (EDK II NetworkPkg/UefiPxeBcDxe pre-boot RCE) exposure window",
+      "detector": "Get-PxeExposureState reads firmware identity from Win32_BIOS (Manufacturer/SMBIOSBIOSVersion/ReleaseDate) and the UEFI boot order from `bcdedit /enum {fwbootmgr}`, classifies each boot entry by a vendor-text hint list, and derives an EXPOSURE verdict (NETWORK-FIRST / NETWORK-NOT-FIRST / NO-NETWORK-ENTRY / UNKNOWN) from the POSITION of the first network entry relative to the first other entry. PatchState is pinned to UNKNOWN by construction",
+      "remediation": "NONE (OEM firmware update, PXE disable and provisioning-VLAN isolation are companion actions)",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::PxeExposureTest::test_patch_state_is_always_unknown_and_never_derived",
+      "note": "S3-02, turn 44. THE VULNERABILITY IS REACHABLE ONLY WHILE PXE-BOOTING, so the local question is not 'is the firmware patched' but 'is the window open on this endpoint' (R-0043). Patch state is UNKNOWN BY CONSTRUCTION and a test forbids any other assignment: the advisory scopes the flaw to 'EDK II master as of 2026-09-14', an UPSTREAM statement, and no complete public vendor-affected list exists, so no build date can be matched to the fix from inside Windows. Life-cycle dates are stored separately per §4.3 - advisory 2026-10-22 still reads 'Not patched currently', upstream fix merged 2026-10-15, shipped in edk2-stable202611 on 2026-11-23, OEM delivery separate again (HPE HPESBHF05190 BIOS dated 11-13 Nov 2026). Three anti-false-negative rules: an unreadable boot order is UNKNOWN not 'no network boot'; a missing displayorder is a coverage gap not an empty list; and a hint miss is a NON-DETECTION because entry descriptions are vendor free text - the render says to confirm in firmware setup. Position, not presence, is the risk amplifier, and a network entry seen alone cannot claim 'first' because no competing entry was observed. Mutation 11/11 on FIRST PASS."
+    },
+    {
+      "id": "S3-03",
+      "artifact": "UEFI variables SecureFlashCertData and SecureFlashSetupMode in namespace {382AF2BB-FFFF-ABCD-AAEE-CCE099338877} (CVE-2025-4275, Insyde H2O)",
+      "detector": "Get-SecureFlashExposureState reads BOTH variable names with GetFirmwareEnvironmentVariableExW (the attribute-aware call) under elevation with SeSystemEnvironmentPrivilege, records the raw attribute bitmask and value byte length for each, classifies the certificate variable as NON-VOLATILE-SHADOW / VOLATILE-TRANSIENT / NOT-OBSERVED / UNREADABLE, gates on firmware vendor from Win32_BIOS.Manufacturer against Insyde hints, and emits FORGED-SHADOW-PRESENT / VOLATILE-TRANSIENT / NOT-OBSERVED / NOT-APPLICABLE / UNKNOWN. Values are never retained - only length and attributes",
+      "remediation": "NONE BY CONSTRUCTION (the fix is an OEM firmware update; deleting the shadow would destroy evidence and would not remove the vulnerable code path)",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::SecureFlashShadowTest::test_non_volatile_bit_maps_to_shadow_and_the_else_to_transient",
+      "note": "S3-03, turn 45. THE PRECONDITION IS AN ATTRIBUTE, NOT A PRESENCE. The firmware creates these variables VOLATILE during a legitimate update, so a NON-VOLATILE SecureFlashCertData is the forged shadow the exploit needs (R-0045) - and only GetFirmwareEnvironmentVariableExW exposes the bitmask (R-0046); the attribute-blind Get call cannot tell the two apart at all. FOUR WAYS THIS STAYS HONEST: (a) PatchState is UNKNOWN by construction - the fixed firmware registers a VariablePolicy that BLOCKS OS-level creation of both names, so a missing variable is indistinguishable from a never-attacked vulnerable build; the verdict is NOT-OBSERVED, never 'patched'. (b) The vulnerability is one OEM's implementation: CERT/CC records AMI, ASUS, Google and Microsoft NOT AFFECTED, so a non-Insyde vendor yields NOT-APPLICABLE - a statement about the vendor, not about this device's patch level. (c) Unreadable firmware or an unavailable SMBIOS yields UNKNOWN, never 'not affected'; a Win32 error is never folded into absence. (d) READ-ONLY, absolutely: no Set and no Delete binding exists in the file, and the render says explicitly that deleting a shadow destroys the evidence. CVE-2025-47827 remains UNRESOLVED and is not cited."
+    },
+    {
+      "id": "S3-04",
+      "artifact": "Firmware CVE advisory life-cycle: five separately-dated phases per CVE (advisory publication, upstream merge, stable release, vendor delivery, exploitation status) plus a per-device firmware state",
+      "detector": "Get-FirmwareCveLifecycleState renders $script:CveLifecycle - a data table with six fields per CVE and NO boolean - reporting each phase separately, flagging any blank phase as a gap in the tool's own data, detecting when a fix was merged BEFORE its advisory was published, and pinning FirmwareState to UNKNOWN for every row without deriving it from any date",
+      "remediation": "NONE BY CONSTRUCTION (this is a report; the fix is an OEM firmware update, and no date in the table states what firmware is installed)",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::FirmwareCveLifecycleTest::test_no_row_carries_a_patched_boolean",
+      "note": "S3-04, turn 46; closes S3 Lap 3. THE FOUR PHASES ARE GENUINELY OUT OF ORDER, which is why one word cannot carry them. CVE-2026-97631's fix was MERGED 2026-10-15, a week BEFORE the advisory was PUBLISHED 2026-10-22, and that advisory still read 'Not patched currently' while the fix was already in the tree (R-0047); the stable release edk2-stable202611 is dated 2026-11-23, and vendor delivery split three ways (HPE 2026-11-23; RHEL 10 from 2026-11-09, RHEL 9 from 2026-11-19, RHEL 8 from 2026-12-01). FOUR REFUSALS HOLD IT HONEST: (a) the schema has NO 'Patched' field at all, so the collapsing mistake is not expressible and a test bans such a key appearing; (b) FirmwareState is UNKNOWN for every row and is never assigned from any other column - the fix travels TianoCore -> silicon vendor -> BIOS supplier -> OEM -> device, and a distro edk2 package does NOT replace physical firmware, so no upstream or vendor date can speak for the device in hand; (c) exploitation status is a separate field from CVSS severity, because a 9.5 score is not evidence that anyone is exploiting it - CVE-2026-97631 is absent from CISA KEV as of catalog 2026.11.30, and the value is READ from data rather than asserted in code; (d) a blank phase is recorded as a DATA GAP, never rendered as 'not applicable'. Dates ship as constants because the artifact makes no network call (§2.4); a test asserts no HTTP client exists in the function. Nothing here downgrades an S3-02 or S3-03 exposure verdict."
+    },
+    {
+      "id": "S3-05",
+      "artifact": "dbx (forbidden signature database) CONTENT: EFI_SIGNATURE_LIST entry counts and signature types, distinguishing a certification placeholder from delivered revocations. CVE-2025-3052 mitigation surface.",
+      "detector": "Read-EfiSignatureListSummary walks the EFI_SIGNATURE_LIST structure (28-byte header, SignatureListSize covers the whole list, entries = (size - 28 - headerSize) / SignatureSize) as a PURE function over bytes; Get-DbxRevocationState reads dbx via GetFirmwareEnvironmentVariableExW under elevation, hashes exactly the returned bytes, and classifies RevocationState as HAS-REVOCATIONS / PLACEHOLDER-ONLY / EMPTY / MALFORMED / UNREADABLE while pinning Currency to UNKNOWN",
+      "remediation": "NONE BY CONSTRUCTION (dbx is a firmware root of trust; rewriting it from Windows is a bricking path, not a remediation - the fix is an OEM firmware/dbx update)",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::EfiSignatureListParserTest::test_placeholder_branch_actually_guards_on_the_parse_result",
+      "note": "S3-05, turn 47. THE CONTRACT ASKS TO 'check dbx currency'; PRESENCE IS THE USELESS ANSWER. Microsoft states the certification requirements make a dbx mandatory, so 'any dummy value, such as the SHA-256 hash of 0, may be used as a safe placeholder' (R-0049). A placeholder-only dbx therefore PASSES a presence audit, revokes NOTHING, and is precisely the state in which the June 2025 CVE-2025-3052 mitigation is absent - a device can look compliant and be as exposed as one with no dbx. So the detector counts and classifies entries instead (R-0050), which needs no X.509 parsing and no key-store write. FOUR STATES KEPT APART: EMPTY (legitimate never-revoked), PLACEHOLDER-ONLY (satisfies certification, revokes nothing - the finding), HAS-REVOCATIONS (revocations were delivered at some point, which is NOT 'current' and does not prove the 3052 revocation is among them), MALFORMED (a blob this code cannot walk is one a human must inspect, evidence of neither state), UNREADABLE (a failed read proves nothing and is never folded into EMPTY). CURRENCY IS UNKNOWN IN EVERY OUTCOME, including the healthy-looking one, with a test forbidding any other value - answering it needs Microsoft's published list, which this tool ships no copy of and makes no network call to fetch; the list URL is printed so a human can act. The parser is a pure function over bytes so its arithmetic is proven on Linux with synthetic EFI_SIGNATURE_LIST fixtures, including the little-endian GUID encoding trap."
+    },
+    {
+      "id": "S3-06",
+      "artifact": "ASUS DriverHub version gate (CVE-2025-3462 / CVE-2025-3463)",
+      "detector": "Compare-DriverHubVersion is a PURE segment-wise version comparator (numeric per segment, positional zero-padding, UNPARSEABLE for absent/unreadable input - never padded to 0.0.0.0) against the NVD-sourced baseline 1.0.6.0; Get-DriverHubExposureState locates DriverHub by candidate install paths AND the Uninstall keys, reads FileVersion/ProductVersion and DisplayVersion, and reduces to the WORST comparison by an explicit precedence rank (LESS > UNPARSEABLE > EQUAL > GREATER) so one stale or unreadable copy is never masked by a good one. States: FIXED / VULNERABLE / VERSION-UNKNOWN / NOT-LOCATED / UNREADABLE, where NOT-LOCATED is a coverage statement and VERSION-UNKNOWN means present-but-unreadable. No CVSS value is stored (the in-circulation scores disagree and none is NVD's); the disputed vendor scope claim is not reproduced and no chassis filter exists; the RPC port is recorded as a constant and never probed",
+      "remediation": "NONE performed by the PoC: update DriverHub, and disable its BIOS auto-install so a WPBT reinstall cannot undo the update. Not a removal - DriverHub is delivered from firmware via WPBT, so an uninstall returns on the next boot",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::DriverHubVersionOrderingTest::test_patch_ten_is_newer_than_patch_six",
+      "note": "R-0051 (NVD, source ASUS: affected before 1.0.6.0; no NVD CVSS) and R-0052 (origin-validation flaw in a user-mode process, WPBT is delivery only)"
+    },
+    {
+      "id": "S3-07",
+      "artifact": "Boot-chain revocation state for CVE-2022-21894 ('Baton Drop') / BlackLotus: the Secure-Boot dbx revocation of the Windows Production PCA 2011 signing chain",
+      "detector": "Read-SecureBootUpdateFlags is a PURE interpreter of HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\AvailableUpdates - it MASKS (never compares equal, never sums the bits into a score), reports each of 0x5944 / 0x0080 / 0x0200 independently, and yields $null - not $false - for a value it never observed, because absent is not zero. Get-BootManagerRevocationState answers the only decidable question - has this device completed the revocation that closes the rollback path - as five states that are never collapsed: REVOKED (dbx contains 'Microsoft Windows Production PCA 2011'), REVOCATION-DECLINED (marker absent and 0x80 never set; the DEFAULT on fully patched machines), REVOCATION-PENDING (0x80 set, marker absent), UNKNOWN (dbx unreadable) and UNREADABLE (probe failed after Secure Boot was confirmed on). dbx CONTENT outranks the registry flag in both directions, because OEM and firmware dbx delivery bypasses 0x80 entirely and leaves it clear.",
+      "remediation": "NONE performed by the PoC, deliberately. The mitigation is applied by an administrator, cannot be reverted while Secure Boot is on, survives a disk reformat, and breaks PXE boot and some recovery media - so the prerequisite is a backed-up BitLocker recovery key and a built recovery drive, not a command this script should type. The script reports the state and the enabling step; it never runs Set-SecureBootUEFI, Start-ScheduledTask or Set-ItemProperty.",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::SecureBootUpdateFlagsTest::test_absent_is_distinguishable_per_flag_not_just_in_aggregate",
+      "note": "S3-07, turn 50. Scope was narrowed by R-0053/R-0054 to a revocation audit, not a bootkit scanner: a user-mode tool cannot prove a bootkit absent, and PID 4 modules, the ESP and the bootmgr are all beyond it. FOUR THINGS THIS ROW DOES NOT DO. (a) It does not claim BlackLotus detection - xSECURELOCKDWNLAUNCHER, locked ESP files and event 1037 are corroboration, not verdicts. (b) It does not treat certificate expiry as evidence: PCA 2011 expired 2026-10-19, but firmware validates at signing time, so an expired signer does not stop a vulnerable bootmgr from loading unless it is blocklisted - expiry is printed as context and is never an input to the state. (c) It does not treat the AvailableUpdates bits as proof of revocation: the bit means the operator ASKED, the dbx marker means firmware DELIVERED, and only the second closes the rollback path. (d) It does not call a non-REVOKED device OK: DECLINED, PENDING, UNKNOWN and UNREADABLE all render NOT RUN / not-clean, because a check that reports a partly-patched default as clean is worse than no check."
+    },
+    {
+      "id": "S3-08",
+      "artifact": "App Control for Business (WDAC) coverage of WPBT-delivered user-mode code - the contract's 'WDAC-based WPBT blocking policy' countermeasure",
+      "detector": "Resolve-WdacPolicyPosture is a PURE reducer over an App Control policy's rule options: option 0 Enabled:UMCI (absent = only kernel-mode binaries are validated) and option 3 Enabled:Audit Mode (present = log-only). It reports four postures - ENFORCED-UMCI, ENFORCED-KERNEL-ONLY, AUDIT-MODE, UNKNOWN - and audit outranks UMCI, because a policy can enable both and still block nothing. Get-WdacWpbtCoverageState separates the three observables Microsoft documents: the policy binary on disk (CodeIntegrity\\SiPolicy.p7b or CIPolicies\\Active\\*.cip), the 3099 'policy loaded' events, and the 3076/3077 audit-vs-blocked counts - and maps the posture to a coverage state without collapsing any of them. Only ENFORCED-UMCI renders OK.",
+      "remediation": "NONE performed by the PoC: emitting a candidate policy is the artifact, deploying it is not. No ConvertFrom-CIPolicy, no CiTool, no PS_UpdateAndCompareCIPolicy, no file copy - asserted by test. A wrongly deployed WDAC policy can prevent boot, so deployment belongs to a human with recovery media in hand.",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::WdacPolicyPostureTest::test_audit_mode_outranks_umci",
+      "note": "S3-08, turn 51, and it CLOSES the last S3 countermeasure - but not the way the queue item was written. The gap was framed as 'ship a WDAC policy that blocks WPBT'. The honest finding, from Microsoft's own rule-option table (R-0055), is that the interesting question is not whether a policy exists but whether it has UMCI and is ENFORCED IN A DEFAULT-CONFIGURED STATE THE ANSWER IS NO TWICE OVER: option 0 is absent by default (kernel-mode only) and option 3 is present by default (audit). So a device can show a deployed, loaded, healthy-looking App Control policy and still run whatever firmware pushes through wpbbin.exe. THREE THINGS THIS ROW DOES NOT DO. (a) It does not claim the device is unprotected: an enforced UMCI policy IS reported as OK, and that is a real mitigation. (b) It does not read rule options out of the binary policy - they are not text in a .p7b/.cip without CiTool, so coverage stays UNKNOWN rather than defaulting to the reassuring answer, and that limitation is printed. (c) It does not settle whether DisableWpbtExecution or WDAC is the stronger lever: the sources disagree (R-0057), the registry value is undocumented (L1, read-only here), and neither answer is asserted."
+    },
+    {
+      "id": "S3-09",
+      "artifact": "WinRE / recovery-partition artifacts - the recovery environment the whole remediation depends on",
+      "detector": "Get-WinReArtifactState keeps three facts apart: REGISTRATION (reagentc /info, English labels only - an unparsed localized output is UNKNOWN, never Disabled), PARTITION IDENTITY (GPT type de94bba4-06d1-4d40-a16a-bfd50179d6ac with attributes 0x8000000000000001; an unreadable type is UNKNOWN, not INVALID), and IMAGE PRESENCE - where absence INVERTS: on a registered device Winre.wim is MOVED onto the partition, so a missing C:\\Windows\\System32\\Recovery\\Winre.wim is the HEALTHY state and its presence means the enable never completed. Five coverage states: HEALTHY-ON-PARTITION, STAGED-NOT-ON-PARTITION, DISABLED-WITH-IMAGE, DISABLED-NO-IMAGE, UNKNOWN. Read-ReAgentXmlState parses ReAgent.xml and reports every field as a HISTORICAL claim, because the file records the last used location and survives a disable.",
+      "remediation": "NONE performed by the PoC, and deliberately so: `reagentc /disable` is the most tempting cleanup step here and it is the one that destroys the owner's only rollback path. No reagentc mutating verb, no diskpart, no partition or GPT edit, no image extraction - each asserted absent by test. Repair of a DISABLED-NO-IMAGE finding is a human step with matching install media.",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::WinReCoverageReductionTest::test_absent_staged_image_on_an_enabled_device_is_healthy",
+      "note": "S3-09, turn 52, and it CLOSES the last open S3 artifact. THE FINDING IS AN INVERSION: the obvious check - 'is Winre.wim in C:\\Windows\\System32\\Recovery?' - answers backwards, because a successful enable MOVES the image to the partition, so its absence is what a healthy device looks like and its presence means the move stalled. A detector written on the naive reading would report every healthy device as missing its recovery image and every stalled one as fine. THREE THINGS THIS ROW DOES NOT DO. (a) It does not claim the recovery image is intact: a HEALTHY-ON-PARTITION verdict means the image is not on the system volume, not that the partition's copy is undamaged. (b) It does not read partition attributes - Win32_DiskPartition exposes the type but not the GPT attribute bit, so the attribute constant is documented and NOT asserted as verified. (c) It does not call a disabled WinRE a finding: DISABLED-WITH-IMAGE is a legitimate state (some fleets disable it deliberately), and only DISABLED-NO-IMAGE means the rollback path is gone."
+    }
+  ],
+  "exit_status": {
+    "as_of_turn": 53,
+    "verdict": "S3 EXIT MET - all five sub-clauses of the §8 S3 clause are satisfied by the PoC and verified mechanically (10/10 mutations to those checks are caught). Recorded at turn 53 after the turn-52 audit found the clause had never been tested clause by clause.",
+    "artifacts": [
+      {
+        "artifact": "WPBT table + wpbbin.exe (OEM persistence)",
+        "state": "DETECTED (S3-01, read-only)"
+      },
+      {
+        "artifact": "CVE-2026-97631 PXE exposure window",
+        "state": "DETECTED (S3-02, read-only)"
+      },
+      {
+        "artifact": "CVE-2025-4275 Insyde SecureFlash shadow variables",
+        "state": "DETECTED (S3-03, read-only)"
+      },
+      {
+        "artifact": "Firmware CVE advisory life-cycle table (CVE-2025-3052 included)",
+        "state": "DETECTED (S3-04, report-only)"
+      },
+      {
+        "artifact": "dbx signature-list content",
+        "state": "DETECTED (S3-05, read-only)"
+      },
+      {
+        "artifact": "ASUS DriverHub version gate (CVE-2025-3462 / CVE-2025-3463)",
+        "state": "DETECTED (S3-06, read-only)"
+      },
+      {
+        "artifact": "Boot-chain revocation state (CVE-2022-21894 / BlackLotus)",
+        "state": "DETECTED (S3-07, read-only)"
+      },
+      {
+        "artifact": "WDAC-based WPBT blocking policy",
+        "state": "DETECTED (S3-08, read-only audit) - the policy itself is a human-deployed artifact; the detector reports UMCI/enforcement posture and never deploys"
+      },
+      {
+        "artifact": "WinRE / recovery-partition artifacts",
+        "state": "DETECTED (S3-09, read-only) - three facts kept apart, and image absence is the HEALTHY state on a registered device"
+      }
+    ],
+    "artifacts_complete": true,
+    "exit_met": true,
+    "exit_blockers": [],
+    "audited_by": "tools/s3_exit.py (sub-clauses derived from the contract, decided mechanically)",
+    "subclauses": [
+      {
+        "id": "X-1",
+        "verdict": "PASS",
+        "detail": "all 6 citable S3 CVEs appear in the matrix (excluded: ['CVE-2025-47827'] - UNRESOLVED, §15 forbids citing)"
+      },
+      {
+        "id": "X-2",
+        "verdict": "PASS",
+        "detail": "5/5 contract CVEs bind to a coverage row whose check reaches a VALID research entry; none is a bare vendor assertion (CVE-2025-3052 answered by dbx content, not by id - R-0049)"
+      },
+      {
+        "id": "X-3",
+        "verdict": "PASS",
+        "detail": "14 detector function(s) across 9 rows; each reaches a VALID research entry through its body, a sourced constant, or its caller"
+      },
+      {
+        "id": "X-4",
+        "verdict": "PASS",
+        "detail": "2 SMBIOS-reading detector(s) each set SmbiosAvailable=$false in a catch that records ProbeErrors"
+      },
+      {
+        "id": "X-5",
+        "verdict": "PASS",
+        "detail": "6 phases stored separately (advisory_published, upstream_merged, stable_released, vendor_delivered, exploitation, firmware_state); 3 dated row(s); no boolean PATCHED field anywhere in the PoC"
+      }
+    ],
+    "exit_met_means": "every sub-clause of the §8 S3 EXIT clause is decided PASS by a machine check that has been mutation-tested; NOT a count of coverage rows"
+  }
+}

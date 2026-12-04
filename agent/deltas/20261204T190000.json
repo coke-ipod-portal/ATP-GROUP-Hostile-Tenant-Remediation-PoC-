@@ -1,0 +1,66 @@
+{
+  "turn": "2026-12-04T19",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0047",
+        "kind": "STRATEGY",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T19"
+        ],
+        "supersedes": null,
+        "src": [],
+        "scope": [
+          "S1",
+          "S8"
+        ],
+        "trigger": "A contract EXIT criterion asks for a coverage matrix, and the honest answer is that most rows are gaps.",
+        "wrong_assumption": "The matrix is a status document; write it once the coverage is there, or describe the gaps in prose.",
+        "root_cause": "A matrix written after the work is a report; a matrix written before it is an instrument. The prose version of this gap ('S1 detection is partial') is unfalsifiable - it cannot be checked, it does not shrink visibly, and a row can quietly disappear. As data, 18 rows and 14 without a test are numbers a reader can audit and a later turn can drive down. The temptation with an EXIT artifact that is mostly red is to soften it; the value is entirely in it staying red until the rows are actually green.",
+        "correction": "Render EXIT artifacts from data and check the data, not the prose. Constrain the DATA (rows cannot be deleted; evidence cannot exceed what an attestation supports; a named test must resolve) and let the gap count stand as a fact about the surface rather than a defect in the check.",
+        "guard": "tools/validate.py::V-104 + tools/s1_coverage.py --check + tests::CoverageMatrixTest",
+        "oracle": "python3 tools/s1_coverage.py --check && python3 tools/validate.py | grep V-104",
+        "sig": "b3e7c1a95d284f60e2a9c5d1b7f30846a2d9e5c1"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0048",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T19"
+        ],
+        "supersedes": null,
+        "src": [],
+        "scope": [
+          "S8"
+        ],
+        "trigger": "You mutation-test a check that has several independent rules.",
+        "wrong_assumption": "5/5 caught means all five rules work.",
+        "root_cause": "Every mutation also made the generated markdown stale, so all five were caught by the FIRST rule (staleness) and the other four never executed. The check looked perfect and four fifths of it was untested - the same class as the vacuous slice in V-101 and the indent-blind regex in V-103, arriving a third time by a different route: a single dominant precondition can mask every rule behind it.",
+        "correction": "After mutating, remove or satisfy the precondition that the other rules depend on - here, regenerate the projection - so the rule under test is the only thing that can fail. Read the failure MESSAGE, not just the FAIL status: if five different mutations produce one message, four of them tested nothing.",
+        "guard": "mutation protocol: regenerate derived artifacts between mutation and validation, and assert the failure text names the intended rule",
+        "oracle": "each mutation must produce a distinct V-104 message",
+        "sig": "d5f9b3e71c4806a2f5e1d9c7b3a0e2846f1c9d3b"
+      }
+    }
+  ]
+}

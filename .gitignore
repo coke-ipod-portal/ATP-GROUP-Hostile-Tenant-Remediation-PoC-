@@ -1,0 +1,21 @@
+# Secrets, keys, recovery material, and artifacts the PoC must never commit.
+*.pfx
+*.p12
+*.pem
+*.key
+*.jwt
+*.wim
+*.ppkg
+*.snapshot
+*recovery-key*
+# Journals may carry sensitive metadata even after redaction; keep them local.
+journals/
+*.journal.json
+# Local reports and scratch output.
+*.tmp
+*.log
+reports/
+
+# Python bytecode from local test runs
+__pycache__/
+*.pyc

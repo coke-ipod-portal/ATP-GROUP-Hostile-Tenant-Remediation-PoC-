@@ -1,4 +1,175 @@
 # ATP-GROUP-Hostile-Tenant-Remediation-PoC-
 Defensive PowerShell 5.1 IR PoC for adversarial Entra/Intune/Autopilot tenant eviction — UEFI variable forensics, identity &amp; PRT clearing, network containment. Audit-mode default. Zero outbound calls. Research use only
 
-My name (Alex Eska) is a pseudonym -  my real name is not shared for for privacy purposes - everything else is real. 
+My name (Alex Eska) is a pseudonym -  my real name is not shared for for privacy purposes - everything else is real.
+
+---
+
+## Operations
+
+This repository is driven by a **standing contract**: a single prompt that is
+pasted verbatim into every Arena Agent Mode turn.
+
+- **Contract:** [`STANDING-CONTRACT-v3.md`](STANDING-CONTRACT-v3.md) — v3.0.0
+  (2026-12-04).
+- **Durable state (created on first run):** `MAINTENANCE.md`, `HANDOFF.md`,
+  `agent/*`, `validation/records.json`.
+- **Next turn's starting point:** `HANDOFF.md` — a 20-line briefing written for a
+  model that has never seen the conversation.
+
+Paste the contract, keep the GitHub connector on, and the agent locates itself,
+takes exactly one verified step, and leaves the repository resumable. Nothing else
+needs to be pasted.
+
+### Honest boundaries
+
+Local code cannot unenroll the device server-side, delete Entra/Intune records,
+revoke tokens, or unlock DFCI. Those are documented companion actions
+(`docs/COMPANION-ACTIONS.md`), summarized in §17.3 of the contract. The PoC claims
+*containment* and *local remnant removal* at the evidence level actually attained —
+never cloud remediation.
+
+Containment is defense in depth, not a sandbox: a determined local administrator
+can undo DNS and firewall policy. The contract requires the residual-risk register
+to say so.
+
+### What a negative Device Link result actually means
+
+The firmware API is a name-plus-GUID lookup. It cannot answer "which variables
+exist in this namespace", so **any** fixed list of names — Microsoft's four, the
+community's three, field tooling's five, or this tool's union of six — can only
+ever fail to *find* a variable, never prove one absent (R-0031, R-0038).
+
+The detector therefore also *attempts* full-namespace enumeration through the
+undocumented ntdll export `NtEnumerateSystemEnvironmentValuesEx`. This is worth
+being precise about, because the result changes what the report may claim:
+
+- `AVAILABLE` — the list was read. A variable in the Device Link namespace that
+  no published list names is reported as a HIGH finding, and association is
+  reported present even if all six known names are absent. Only here is "not in
+  the list" meaningful.
+- `UNAVAILABLE` — this build does not expose the export, or refused the call.
+  Coverage is **partial and stated as such**. The absence verdict remains
+  `NO-KNOWN-VARIABLE-PRESENT`, which is deliberately not the same as "clean".
+- `FAILED` — the call errored or returned an untrustworthy buffer. Also unknown,
+  with the reason carried into the report.
+
+Two consequences for anyone reading a report from this tool. First, on a build
+where enumeration is unavailable, a negative result is evidence about six names
+and nothing more; the honest alternative at that point is an offline EFI-shell
+review, which requires a reboot and physical access. Second, the enumeration
+path is **undocumented**: it is not covered by any Microsoft support contract and
+can change or disappear between builds. It is used because it reads, never
+writes, and because the alternative is asserting a negative this tool cannot
+know — but it is `L0` like everything else here until it is run on hardware.
+
+### Two UEFI flags that are routinely confused
+
+`FORCED_NETWORK_FLAG` and `AUTOPILOT_MARKER` are different variables, and the
+difference decides what a report may claim (R-0039).
+
+`FORCED_NETWORK_FLAG` is the firmware carrier for the TenantLockdown CSP's
+"require network during device setup". Byte 0 set to `1` makes OOBE demand a
+working network, and because the value lives in firmware rather than on disk it
+survives a re-image. On a hostile-tenant device this is a real obstacle: the owner
+cannot complete OOBE offline, and clearing it is part of the recovery sequence
+rather than an optional tidy-up. Dell documents it as readable and writable from
+its own BIOS tooling, and notes it is "part of the operating system and not part
+of the managed BIOS" — so it is not a firmware lock and requires no OEM unlock.
+
+`AUTOPILOT_MARKER` is a device-identity marker. Microsoft states it cannot be used
+to identify whether a device is enrolled in Autopilot, because firmware only
+creates it *after* registration. This tool therefore never uses it as an
+enrollment oracle.
+
+**What this means for a report:** if `FORCED_NETWORK_FLAG` is set, OOBE will
+require a network. That is a statement about the boot experience, not about
+enrollment, and it is not evidence that the device is or was Autopilot-registered.
+Any tool that reports otherwise has confused the two.
+
+### The Secure Boot key store is two namespaces, and dbx is usually empty
+
+`PK`, `KEK`, `db` and `dbx` are the firmware root of trust, and they do not all
+live in one place (R-0040). `PK` and `KEK` are in the EFI global variable GUID
+`{8be4df61-93ca-11d2-aa0d-00e098032b8c}`; `db` and `dbx` are in
+`{d719b2cb-3d3a-4596-a3bc-dad00e67656f}`. A probe that uses one GUID for all four
+returns not-found on a healthy device and reports a confident false absence.
+
+Two things this tool refuses to do:
+
+- **Call an absent `dbx` a finding.** The revocation list is "typically zero or
+  more" entries; a device that never received a revocation update has none. It is
+  rendered as a legitimate state, with an explicit warning not to "repair" it —
+  writing `dbx` is a firmware write.
+- **Judge whether the key store is current.** That needs the UEFI Forum
+  revocation list. This tool ships no copy of it and makes no network calls, so
+  the field is `UNKNOWN` and a populated `dbx` is never treated as a current one.
+
+What it does report is presence, length, and a SHA-256 over exactly the bytes the
+firmware returned, per variable. That is enough to prove a key store *changed*
+between two runs without putting a certificate into a report.
+
+### WPBT: the persistence a re-image does not remove
+
+The Windows Platform Binary Table is an ACPI table. Firmware publishes a signed
+PE image in physical memory; Windows writes it to `C:\Windows\System32\wpbbin.exe`
+and Session Manager launches it at every boot, *before* security software
+initialises. Because the payload lives in firmware, reinstalling Windows does not
+remove it (R-0041).
+
+Reading it honestly means resisting three tempting negatives:
+
+- `EnumSystemFirmwareTables` with a null buffer returns the **required size**, so
+  a zero is a failure, not an empty list.
+- `GetSystemFirmwareTable` returns only the **first** table per signature, so it
+  cannot count them.
+- The Windows loader finds WPBT by scanning **low memory**, a wider search than
+  the enumerable ACPI list — so "not in the list" is not "not present", and an
+  absent `wpbbin.exe` proves nothing at all, because the file is rewritten every
+  boot it runs and can delete itself.
+
+The only local switch, `DisableWpbtExecution`, is undocumented in every source
+that describes it. This tool reads and reports it and never sets it. The
+supported lever is firmware — a vendor option or update — or DFCI, which is the
+controlling tenant's setting rather than the owner's.
+
+### Pre-boot RCE: check the window, not the patch level
+
+CVE-2026-97631 lets an unauthenticated attacker overflow a fixed 504-byte ICMP
+field in EDK II's PXE driver and run code in the DXE phase — before Secure Boot or
+measured boot has verified anything. It is reachable **only while the machine is
+PXE-booting**.
+
+This tool therefore does not report "vulnerable" or "patched". It cannot: the
+advisory scopes the flaw to an upstream revision, and no complete public
+vendor-affected list exists, so a firmware build date is not a patch statement.
+That field is `UNKNOWN` by construction.
+
+What it does report is whether the exposure window opens on *this* endpoint —
+which is a local, checkable fact, and the difference between two machines with
+identical vulnerable firmware:
+
+- Does a firmware boot entry for network boot exist?
+- Does it come **before** the disk entry? A network entry that follows the disk
+  entry does not open the window on a normal boot.
+
+Two cautions in the output are deliberate. An unreadable boot order is `UNKNOWN`,
+not "no network boot". And a failure to recognise a network entry is a
+**non-detection**, because entry descriptions are vendor free text — confirm it in
+the firmware setup screen before recording network boot as disabled.
+
+Mitigation is an OEM firmware update, or disabling PXE / isolating the
+provisioning VLAN. All are companion actions; this tool changes no boot setting.
+
+### Validation reality
+
+The sandbox is Linux. Windows PowerShell, DISM, WMI, UEFI variable access, VM,
+hardware, and boot behavior are all `NOT RUN` until a human attests to a run.
+Linux sandbox results do not establish Windows PowerShell, DISM, firmware, UEFI
+variable, hardware, or boot behavior.
+
+### Legal
+
+Defensive research PoC for lawful-owner investigation and remediation. GPLv3 — see
+[`LICENSE`](LICENSE). Never execute remediation against a machine you do not own or
+are not authorized to remediate.

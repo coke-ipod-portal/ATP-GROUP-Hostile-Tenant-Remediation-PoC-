@@ -1,0 +1,97 @@
+{
+ "ops": [
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T15"
+    ],
+    "correction": "Assert the CONDITION, not the token: match the literal guard expression (`if ($withdrawn) {`, `if (-not $emittable) {`) or, better, drive the logic from a pure function that can be called with broken input. When a check must be textual, mutate the source six ways before believing it.",
+    "created": "2026-12-04",
+    "guard": "tools/validate.py::V-101 (asserts guard conditions, mutation-tested 8/8)",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "FAILURE_MODE",
+    "last_used": "2026-12-04",
+    "oracle": "/tmp/tsvenv/bin/python tools/validate.py | grep V-101",
+    "pid": "PB-0035",
+    "root_cause": "V-101 first checked that the string 'emittable' occurred inside Read-BlockRules. The mutation matrix then replaced `if ($withdrawn) {` with `if ($false) {` and everything still passed - the keyword survived, the refusal did not. A structural check that matches identifiers rather than conditions is satisfied by dead code, by comments, and by the exact edit that disables the guard. Same family as PB-0023 (a gate that cannot close) and PB-0030 (a citation that resolves but does not support): the check measures a proxy for the property.",
+    "rrr": 0,
+    "scope": [
+     "S5",
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "f94b1d5e5e58f4dfe4c2e36d5cef4e4873727998",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A validator check asserts that a guard exists by searching the source for a keyword.",
+    "wrong_assumption": "If the word 'emittable' appears in the function, the function enforces it."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T15"
+    ],
+    "correction": "Emit the collateral checklist as NOT RUN with the exact ALLOWED/BLOCKED lines a human must execute (contract \u00a711.4 T7). Enforce the network ban mechanically in the validator so no future phase can decide to 'just check'.",
+    "created": "2026-12-04",
+    "guard": "Invoke-AdversarialTenantIR.ps1::Write-CollateralChecklist + validate.py::V-101 network ban",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "CONSTRAINT",
+    "last_used": "2026-12-04",
+    "oracle": "/tmp/tsvenv/bin/python tools/validate.py | grep V-101",
+    "pid": "PB-0036",
+    "root_cause": "The artifact's central guarantee is zero outbound network calls - no Microsoft contact, no resolver, no telemetry. Running the collateral assertions (does Windows Update still resolve?) REQUIRES a DNS query, which breaks that guarantee in the one code path where a reader is least likely to question it. Two obligations collide: the contract wants collateral tests to exist, and \u00a72.4 forbids the network. Printing them as NOT RUN for human execution in the lab satisfies both; running them silently satisfies neither.",
+    "rrr": 0,
+    "scope": [
+     "S5"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "674d1b244be543965582e6939cd8c70f2ee2007e",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A containment rule carries a collateral test and you write the code to run it.",
+    "wrong_assumption": "The tool should verify its own containment worked, by querying the names."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T15"
+    ],
+    "correction": "Register the phase and create its branch in the same edit, then assert the pairing in the validator: every Implemented=$true phase must have a switch branch, and every branch must belong to an implemented phase.",
+    "created": "2026-12-04",
+    "guard": "tools/validate.py::V-101 registry/body pairing + tests/test_emit.py::test_phase_is_registered_as_implemented",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "TRAP",
+    "last_used": "2026-12-04",
+    "oracle": "/tmp/tsvenv/bin/python tools/validate.py | grep V-101",
+    "pid": "PB-0037",
+    "root_cause": "They are separate text edits in separate places. The first attempt at S5 wrote the body but the registry replacement silently matched nothing, leaving Implemented=$false - so the phase would never have run, and the body was unreachable. A test caught it only because it asserted the registry line explicitly. Unreachable code is indistinguishable from absent code in every other check: it parses, it is well written, and it does nothing.",
+    "rrr": 0,
+    "scope": [
+     "S8",
+     "S5"
+    ],
+    "seen": 1,
+    "severity": "MED",
+    "sig": "30a4c6b48be25235350c2e14e7370422cf7f9b7d",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "You add a phase execution body and mark the phase implemented.",
+    "wrong_assumption": "Editing the switch branch and the phase registry is one coherent change."
+   },
+   "op": "ADD"
+  }
+ ],
+ "turn": "2026-12-04T15"
+}

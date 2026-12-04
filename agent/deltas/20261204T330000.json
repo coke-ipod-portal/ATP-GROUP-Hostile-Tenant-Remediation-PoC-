@@ -1,0 +1,32 @@
+{
+ "turn": "2026-12-04T00s140b",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0074",
+    "sig": "13e6ef25465835a4e5d24696eabae12728e70f9f",
+    "kind": "TRAP",
+    "scope": [
+     "S8"
+    ],
+    "severity": "HIGH",
+    "status": "ACTIVE",
+    "trigger": "A mutation harness writes the file under test back from a snapshot it took earlier in the turn (base.ps1, a /tmp copy).",
+    "wrong_assumption": "The harness restores the file, so running it again is harmless.",
+    "root_cause": "It restores the file to the SNAPSHOT, not to the committed state. If the source was edited after the snapshot was taken - here the live-S1 wiring was added between the copy and a later re-run - then the harness's final write silently REVERTS that edit. Nothing fails: the tests still pass (they test the earlier function), the validator is still green (the digest in records.json matches the file as it then was), and git shows the regression as an uncommitted modification. The only reason it was caught was running `git status --short` after the verification loop and seeing a file dirty that had just been committed.",
+    "correction": "Take the snapshot IMMEDIATELY before each harness run and run the harness ONCE per turn. Never re-run a harness after further edits without re-snapshotting first. Verify with `git status --short` AFTER any harness run, not just before committing: an inexplicably dirty file is the signature. If already clobbered, restore with `git checkout -- <file>` and re-verify the digest, which will differ from the one in validation/records.json.",
+    "oracle": "bash: run a mutation harness whose base.ps1 predates a later edit, then `git status --short` shows the file modified and the records.json po_c_sha256 no longer matches; after `git checkout -- Invoke-AdversarialTenantIR.ps1` the digest matches again",
+    "guard": "pending:GUARD-0049 - needs a check that fails when the post-run digest differs from the committed one",
+    "src": [],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null
+   }
+  }
+ ]
+}

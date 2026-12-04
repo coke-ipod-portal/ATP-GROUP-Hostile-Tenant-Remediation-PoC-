@@ -1,0 +1,39 @@
+{
+ "turn": "2026-12-04T460000",
+ "ops": [
+  {
+   "op": "BUMP",
+   "pid": "PB-0099",
+   "field": "helpful"
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0100",
+    "sig": "56339cd1670adc32eb7a0e7575376c3a72673993",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0039"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A contract line names one artifact but parenthesises a second, e.g. 'Autopilot_Marker (FORCED_NETWORK_FLAG)'.",
+    "wrong_assumption": "The parenthesised name is a synonym for the named one, so a probe for either answers the same question.",
+    "root_cause": "They are two different variables with different provenance and different meaning. FORCED_NETWORK_FLAG is the TenantLockdown CSP's RequireNetworkInOOBE carrier: byte[0]=1 forces a network at OOBE, it survives a re-image because it lives in firmware, and Dell documents it in first-party OEM tooling. AUTOPILOT_MARKER is a device-identity marker that a Microsoft-hosted answer says cannot identify Autopilot enrollment at all, because firmware creates it only AFTER registration. A detector built on the conflation would report 'this device is Autopilot-enrolled' from a flag that only means 'OOBE wants a network' - a false positive on the single question the compliance claim rests on. The row sat at NONE for nine turns because the only sources disagreed; the disagreement was a symptom of the conflation, not a research gap.",
+    "correction": "When a contract line names two artifacts, split it and source each separately before building anything. Then ask what each one actually PROVES: a containment lever is not an enrollment oracle. Ship the sourced one, refuse the unsourced one explicitly with a test that its name never reaches an enrollment verdict, and record the split as a research correction - the contract was wrong, not merely unverified.",
+    "oracle": "bash: python3 /tmp/mut41.py -> 7/10 before, 10/10 after; the O-09 mutant showed the UNKNOWN disclaimer can EXIST in source and never render",
+    "guard": "tests/test_device_link.py::OobeNetworkGuardTest (10 tests) + test_autopilot_marker_is_never_used_as_an_enrollment_oracle"
+   }
+  }
+ ]
+}

@@ -1,0 +1,62 @@
+{
+ "turn": "2026-12-04T400000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0090",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0035"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A turn adds a reader, detector or analyser and its tests all pass. The next turn is asked what the operator now sees.",
+    "wrong_assumption": "If the function returns the right value and is called, the value is in the product.",
+    "root_cause": "Turn 34 built Read-DeviceLinkAssociationToken, called it, stored the result on $result.AssociationToken - and no consumer ever read the field. The report printed a bare verdict, the journal kept writing a hardcoded sig_status='NOT-PARSED', and a test ASSERTED that literal. Every test was green because every test checked what the reader RETURNED, and not one checked that anything RENDERED it. A forensic read that stops at an object field is not evidence; worse, the stale journal literal became a false statement about work that had actually happened.",
+    "correction": "A capability is not delivered until it reaches an OUTPUT - terminal, journal, report - and a test asserts that join. After building any analyser, grep for its result field's consumers before declaring the task done; a field with one writer and zero readers is the same defect as a function nothing calls (§4.6 false completion, in code rather than prose).",
+    "oracle": "bash: python3 /tmp/mut35.py -> 10/10; MT-08 ($at = $null) reproduces the turn-34 state and dies",
+    "guard": "tests/test_device_link.py::AssociationTokenSurfacingTest (8 tests)",
+    "sig": "b7c41e0a92d5f638a0e17c4b93ed5208fa6c1e34"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0091",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2",
+     "S7"
+    ],
+    "severity": "HIGH",
+    "trigger": "A redaction test enumerates the properties a renderer may touch, and passes.",
+    "wrong_assumption": "An allowlist of `$at.PropertyName` forms bounds what can reach the output.",
+    "root_cause": "The mutant replaced a NAMES join with `@($at.ClaimsDocumented | ForEach-Object { $at.$_ })` - dynamic property access that prints the tenant ID, device ID and TPM key ID - and the allowlist still passed, because it regexed bare `$at.Name` shapes and dynamic indexing is not that shape. Second sighting of PB-0089's root cause in one turn: the guard modelled the SYNTAX I expected, not the FLOW of data.",
+    "correction": "For a redaction guard, assert on the ABSENCE of the dangerous mechanism in any write path - property indexing ($at[...]), dynamic member access, ForEach-Object over a claims object - not on the presence of permitted names. Then prove it with a mutant that ADDS the mechanism, because that is the direction real regressions arrive from.",
+    "oracle": "bash: python3 /tmp/mut35.py -> MT-07 survived before, killed after",
+    "guard": "tests/test_device_link.py::AssociationTokenSurfacingTest::test_report_never_prints_payload_or_claim_values",
+    "sig": "2e97f40c1b8a6d53c0749e2f8b13a6d0c5e7b814"
+   }
+  }
+ ]
+}

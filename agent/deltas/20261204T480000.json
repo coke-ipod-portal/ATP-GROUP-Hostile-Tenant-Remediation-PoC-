@@ -1,0 +1,34 @@
+{
+ "turn": "2026-12-04T480000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0102",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0040"
+    ],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "An EXIT checklist lists a read of some artifact by name, and a detector elsewhere in the PoC appears to read that artifact.",
+    "wrong_assumption": "Because the artifact's name appears in the PoC and a related detector exists, the checklist clause is satisfied.",
+    "root_cause": "PK/KEK/db/dbx appeared three times in the PoC and all three were COMMENTS explaining that they are never written. The real neighbouring detector read a different source entirely - the servicing REGISTRY, which is the operating system's account of key rotation rather than the keys. A detector that answers an adjacent question is not evidence for the question asked, and comment mentions are the weakest possible form of presence: they survive every deletion of the code they describe.",
+    "correction": "Audit each EXIT clause against an executed read of the artifact it names, not against the artifact's name in the source. Grep the name, then classify every hit as code / comment / unrelated; a hit in a comment is a hit on nothing. If the neighbouring detector reads a shadow of the artifact (registry, cache, log), say so explicitly and keep the clause open.",
+    "oracle": "Turn 42: grep 'PK\\b|KEK|db|dbx' -> lines 45, 2404, 4193, all comments; grep for the UEFI key GUIDs -> zero hits; clause 4 of five was unmet after three turns of S2 detector work had all landed.",
+    "guard": "tests/test_device_link.py::SecureBootKeyStoreTest::test_key_store_spans_two_namespaces_not_one",
+    "sig": "16c575e4e45a7de5bb7fbb75a1ad5d0bc9890f29"
+   }
+  }
+ ]
+}

@@ -1,0 +1,35 @@
+{
+ "turn": "2026-12-04T490000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0103",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0041",
+     "R-0042"
+    ],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S3"
+    ],
+    "severity": "HIGH",
+    "trigger": "Reading an artifact that the OS obtains by a WIDER search than the API you are calling, where a second file exists as corroboration.",
+    "wrong_assumption": "If the documented enumerator does not list it, it is not there; and if the accompanying on-disk file is missing, nothing ran.",
+    "root_cause": "Two independent one-way views were being read as two-way. EnumSystemFirmwareTables reports what the ACPI namespace enumerates, while the Windows loader finds WPBT by scanning LOW MEMORY for the signature plus a valid length and checksum - so a table the loader accepts can be missing from the list. Separately, wpbbin.exe is rewritten every boot it executes and can delete itself, so its absence is compatible with a table that is publishing fine. Both negatives look identical to a clean device, which is exactly why they get reported as one.",
+    "correction": "For any artifact where the OS's retrieval path is broader than your probe, the probe's failure is NOT-SEEN or UNKNOWN, never ABSENT, and the render must say which. A corroborating file is evidence only in the positive direction: present means something happened, absent means nothing at all. Also check the API's own return contract before branching - EnumSystemFirmwareTables(NULL,0) returns the REQUIRED SIZE, so rc==0 is a failure, and GetSystemFirmwareTable returns only the FIRST table per signature, so it can never produce a count.",
+    "oracle": "Turn 43: /tmp/mut43.py W-01 (size probe read as no-table), W-03 (absent wpbbin rendered clean) and W-04 (NOT-SEEN branch disabled) each fail the WpbtForensicsTest suite; all 10 mutations killed on the first pass.",
+    "guard": "tests/test_device_link.py::WpbtForensicsTest (10 tests)",
+    "sig": "b6b67cf76aee1aac0fdfb98feae50798476405d1"
+   }
+  }
+ ]
+}

@@ -1,0 +1,187 @@
+{
+  "_schema": "S1 coverage matrix. One row per artifact named in contract §8 S1. Fields are asserted by tools/validate.py::V-104 against this repository; nothing here is copied by hand into the report.",
+  "_legend": {
+    "detector": "NONE | CONST <name of the PowerShell structure that holds it> | LOGIC <Go/No-Go note>. A CONST without LOGIC means the PoC holds a path string but never queries it.",
+    "remediation": "NONE means the PoC does not remove it. S1-A1 is audit-only by contract, so NONE is expected for now and is NOT a defect - what would be a defect is claiming otherwise.",
+    "test": "tests file::test name that would fail if this row's claim became false. Null = no test exercises this row.",
+    "evidence": "L0 = structure only, never executed on Windows. Nothing in S1 can exceed L0 without a §11.5 attestation, and records.json::lab_attestation is null."
+  },
+  "rows": [
+    {
+      "id": "S1-01",
+      "artifact": "HKLM\\SOFTWARE\\Microsoft\\Enrollments\\{GUID}",
+      "detector": "LOGIC Get-EnrollmentInventory enumerates GUID-named subkeys and records type/state/provider",
+      "remediation": "NONE",
+      "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_required_fields_present_on_every_record",
+      "evidence": "L0",
+      "note": "The only artifact with a real enumeration loop."
+    },
+    {
+      "id": "S1-02",
+      "artifact": "Enrollments\\{GUID}\\EnrollmentType value",
+      "detector": "LOGIC Get-EnrollmentTypeLabel; unknown values carried verbatim, value 14 special-cased as UNRESOLVED",
+      "remediation": "NONE",
+      "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_type_14_is_unverified_never_interpreted",
+      "evidence": "L0",
+      "note": "Label table is OBSERVED, not documented; confidence field carries that."
+    },
+    {
+      "id": "S1-03",
+      "artifact": "Enrollments sibling scopes (Status, Context, EnterpriseResourceManager\\Tracked, PolicyManager\\Providers, OMADM\\{Accounts,Sessions,Logger})",
+      "detector": "CONST $script:EnrollmentSiblingScopes + LOGIC presence-only Test-Path per GUID",
+      "remediation": "NONE",
+      "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_required_fields_present_on_every_record",
+      "evidence": "L0",
+      "note": "Presence is detected. Contents of these scopes are NOT read - an orphaned OMADM\\Accounts block is detected as present but not characterised."
+    },
+    {
+      "id": "S1-04",
+      "artifact": "\\Microsoft\\Windows\\EnterpriseMgmt\\{GUID} scheduled task",
+      "detector": "LOGIC task-presence probe, nullable when Get-ScheduledTask is absent",
+      "remediation": "NONE",
+      "test": "tests/test_enrollment_fixture.py::EnrollmentTaskProbeTest::test_the_sourced_constant_is_used_not_a_literal_copy",
+      "evidence": "L0",
+      "note": "Per-GUID scheduled-task probe. Now uses $script:EnterpriseMgmtTaskRoot (SRC R-0015) instead of a literal copy of the path, and enumerates with -ErrorAction Stop so the catch is reachable: a failed read stays $null (UNKNOWN) and no longer collapses to $false ('no task installed'). Three states - present / absent / unreadable - plus the cmdlet-missing branch. Counting guard: the task-path literal appears exactly once, in its own definition (R-0030). Class EnrollmentTaskProbeTest holds 4 tests (mutation 4/4)."
+    },
+    {
+      "id": "S1-05",
+      "artifact": "PushLaunch / PushRenewal tasks and result code 0x82AC0204 ('queued', not 'failed')",
+      "detector": "Get-MdmPushTaskState + Get-MdmTaskResultClass",
+      "remediation": "GATED (not implemented: starting PushLaunch or re-enabling dmwappushservice is a management write, not an audit read)",
+      "test": "tests/test_enrollment_fixture.py::MdmPushTaskTest::test_failure_requires_a_sourced_table_not_a_nonzero_test",
+      "evidence": "L0",
+      "note": "Inventories the EnterpriseMgmt push channel per enrollment folder (PushLaunch/PushRenewal), the EnterpriseMgmtNonCritical queue folder, and dmwappushservice (R-0015/R-0016). 0x82AC0204 is classified BY VALUE as QUEUED-NOT-FAILED and never by a zero/non-zero test: it is not a Task Scheduler constant at all (every SCHED_S_ code begins 0x0004; the scheduler's queued code is 0x00041325) but an OMA-DM client code surfacing as the task exit code, so it arrives SIGNED as -2102656508 and is masked with 0xFFFFFFFF before comparison (R-0017). Microsoft publishes no table for the 0x82ACxxxx family, so every other code there is reported OMADM-UNRECOGNISED for a human to look up and NEVER called failed; only the documented MENROLL 0x8018xxxx family sets FailurePerSourcedTable. An absent task is given a cause (SERVICE-DISABLED / SERVICE-MISSING / NO-ENROLLMENT-FOLDER) or left explicitly unexplained, and is stated in the output to be NOT evidence of a working channel. An unloadable ScheduledTasks module is UNKNOWN, not absent. Missing tasks + disabled dmwappushservice is a named cause because sync then fails with nothing logged. No task is started, registered or deleted, no service is started or stopped, no sync is triggered. Mutation matrix 17/17. STILL L0: never run on Windows."
+    },
+    {
+      "id": "S1-06",
+      "artifact": "MMP-C / MicrosoftManagementPlatformCloud second channel (LinkedEnrollment, EnrollStatus, LastError, MMPCLocked)",
+      "detector": "LOGIC Get-MmpcChannelState reads the LinkedEnrollment subkey values (EnrollStatus, LastError, MMPCLocked, LinkedEnrollmentId, DiscoveryEndpoint), classifies the linked discovery host, and checks the linked GUID is a real enrollment key",
+      "remediation": "NONE",
+      "test": "tests/test_enrollment_fixture.py::MmpcChannelTest::test_fixture_carries_a_dual_enrollment_case",
+      "evidence": "L0",
+      "note": "Detected, not remediated. Reads NAMES only: LastError semantics are unsourced (R-0008) so it is recorded verbatim and never interpreted. Whether these value names are correct on a real build is a Windows question and stays NOT RUN."
+    },
+    {
+      "id": "S1-07",
+      "artifact": "Declared Configuration engine (service dcsvc, DCv1/DCv2 cache, RefreshInterval policy, MmpcEnrollmentFlag)",
+      "detector": "CONST Get-MmpcChannelState reads the dcsvc refresh interval path only as prose; the DeclaredConfiguration/ManagementServiceConfiguration/RefreshInterval policy is NOT read",
+      "remediation": "NONE",
+      "test": "tests/test_enrollment_fixture.py::DeclaredConfigurationTest::test_intent_and_effect_are_separate_fields",
+      "evidence": "L0",
+      "note": "Declared Configuration half of MMP-C. DETECTABLE: the RefreshInterval URI ./Device/Vendor/MSFT/DeclaredConfiguration/ManagementServiceConfiguration/RefreshInterval and the 4-hour default (R-0029). NOT DETECTABLE: the on-device location of the EFFECTIVE interval and the DCv1/DCv2 cache paths - Microsoft documents neither, so DcRefreshAppliedValue stays $null and IsPartialRead stays $true. The detector reports configuration intent and refresh-task presence; the applied cadence is UNKNOWN here and only reachable via the MDM Bridge Policy surface (S1-10). Row stays PARTIAL by design. Class DeclaredConfigurationTest holds 4 tests (mutation 6/6).",
+      "unsourced": [
+        "effective refresh interval on disk",
+        "DCv1 cache path",
+        "DCv2 cache path"
+      ]
+    },
+    {
+      "id": "S1-08",
+      "artifact": "Intune Management Extension (C:\\ProgramData\\Microsoft\\IntuneManagementExtension, service, scheduled task)",
+      "detector": "LOGIC Get-ImeChannelState probes four independent witnesses - service name/status/start type, install dir + agent exe, log dir + log file inventory, HKLM config key - plus the \\Microsoft\\Intune health task; optionally records per-log size and SHA-256 without reading contents",
+      "remediation": "NONE",
+      "test": "tests/test_enrollment_fixture.py::ImeChannelTest::test_log_contents_are_never_read",
+      "evidence": "L0",
+      "note": "Detected, never stopped or removed. R-0011: the IME runs PowerShell/Win32/remediation payloads as SYSTEM, and Microsoft removes it when the device is no longer managed - so a RUNNING IME contradicts a claim that management ended, and the detector says so in its Note. Log CONTENT is never read (AgentExecutor.log carries script output); files are hashed and sized only. Absence is reported as 'not present now', never 'never managed'. Mutation-tested 11/11."
+    },
+    {
+      "id": "S1-09",
+      "artifact": "MDM certificates (SCEP, PKCS, device, identity, MSOrga, 'Microsoft Intune MDM Device CA')",
+      "detector": "Get-MdmCertificateInventory",
+      "remediation": "GATED (not implemented: certificate deletion requires re-enrollment)",
+      "test": "tests/test_enrollment_fixture.py::MdmCertificateTest::test_both_channel_issuers_are_known",
+      "evidence": "L0",
+      "note": "Detects BOTH management channels (classic 'Microsoft Intune MDM Device CA' and MMP-C 'Microsoft Intune Device Management Device CA', R-0012) - a single-issuer matcher is a false negative on the second channel. Records SHA-256 of thumbprint/subject, NotAfter, Expired and HasPrivateKey; never reads or exports key material, never emits a raw thumbprint. Cross-references DMPCertThumbPrint / SslClientCertReference so a cert present with a stale enrollment reference is visible. MS-Organization-Access counted as context and excluded, never a removal target (deleting it breaks Entra device auth). Store opened ReadOnly; unavailable store reports UNKNOWN, not empty. STILL L0: never executed on Windows."
+    },
+    {
+      "id": "S1-10",
+      "artifact": "root\\cimv2\\mdm\\dmmap",
+      "detector": "Get-MdmPolicySurface (+ shared Test-IsSystemContext)",
+      "remediation": "GATED (not implemented: writing a Config node is a management write that the next sync reverts and that hides the real misconfiguration)",
+      "test": "tests/test_enrollment_fixture.py::MdmPolicySurfaceTest::test_zero_instances_is_reported_as_partial_not_as_no_policy",
+      "evidence": "L0",
+      "note": "Read-only inventory of the MDM Bridge WMI Provider (R-0020/R-0021): enumerates MDM_Policy_* classes, separates './Vendor/MSFT/Policy/Config' (what the server REQUESTED) from './Vendor/MSFT/Policy/Result' (what was APPLIED) into two counts that are never summed, and records property NAMES only - never a value, which can carry a tenant id, URL, thumbprint or path (§17.2). THE DESIGN IS AN ARGUMENT AGAINST ITS OWN OUTPUT: (a) only CSPs shipping a DMWmiBridgeProv class appear, (b) classes carry InPartition('local-system'|'local-user') and the provider omits the other partition WITHOUT ERROR, and (c) Config is a request, not compliance. So an unreachable namespace is UNKNOWN and zero instances is a PARTIAL read, both stated as 'not an unmanaged device'. The partition label comes from the single shared Test-IsSystemContext helper, because S1-15 asks the same question and two copies would let the detectors disagree about which partition they read. No Set-/New-/Remove-CimInstance, no Invoke-CimMethod. Mutation matrix 14/14. STILL L0: never run."
+    },
+    {
+      "id": "S1-11",
+      "artifact": "dmwappushservice (absence silently breaks sync; presence indicates channel)",
+      "detector": "GATED Get-MdmPushServiceState (+ Get-MdmPushTaskState, which already measured PushServicePresent/Status/StartType/Disabled and its three-valued guard)",
+      "remediation": "GATED",
+      "test": "tests/test_enrollment_fixture.py::MdmPushServiceStateTest::test_push_task_detector_will_not_infer_trigger_start_from_silence",
+      "evidence": "L0",
+      "note": "Split out this lap because Get-Service is an INCOMPLETE measurement, not a weak one: it reports Status and StartType and cannot report DelayedAutoStart (=1 alongside Start=2) or a TriggerInfo subkey, which is the only place trigger start is observable (R-0022). The two are not cosmetic - a Stopped service with either is resting normally and a Stopped service with neither is a fault, and Status alone cannot tell them apart. The detector reads the real registry key, reports Start as the documented 0-4 code with UNRECOGNISED for anything else, keeps DelayedAutoStart conditional on Start=2 (reported on a Disabled service it is true of the value and false of the service), and counts trigger VALUE NAMES without ever parsing the blob, whose layout Microsoft does not document. SyncChannelVerdict is the conclusion: BLOCKED-DISABLED, PRESENT-MAY-REST, PRESENT-EXPECTED-RUNNING, BLOCKED-SERVICE-MISSING, or UNKNOWN. The ImagePath half refuses the standard false positive: an unquoted path is a CWE-428 candidate only when a space sits in the DIRECTORY portion, because a space after the executable name (svchost.exe -k netsvcs) still resolves the intended binary - and Microsoft's own Defender services shipped unquoted paths that MSRC assessed as not exploitable (R-0023), so the detector reports candidate counts and writability UNKNOWN and never the word vulnerable. This row ALSO FIXED A DEFECT IN S1-05: the push-task detector said a Stopped-not-Disabled service 'is trigger-started, so stopped at rest is normal' - an inference from silence, with no TriggerInfo read behind it. It now reads the registry and the claim requires PushCanRest = $true, with a third branch that says UNKNOWN when the trigger state cannot be measured. No detector records the ImagePath string itself (§17.2). Mutation matrix 20/20 (first pass 12/20; the survivors were presence-style assertions that named a token rather than the computing expression)."
+    },
+    {
+      "id": "S1-12",
+      "artifact": "WorkplaceJoin bindings + IdentityStore (multi-account work/school)",
+      "detector": "LOGIC Get-WorkplaceJoinInventory enumerates the machine WorkplaceJoin and CloudDomainJoin\\JoinInfo scopes and, optionally, the per-user JoinInfo/TenantInfo/AAD\\Storage scopes; hashes every subkey name; reports a tenant-hive mismatch when no tenant hash is shared between hives",
+      "remediation": "NONE",
+      "test": "tests/test_enrollment_fixture.py::WorkplaceJoinInventoryTest::test_count_is_not_turned_into_a_verdict",
+      "evidence": "L0",
+      "note": "Detected, never removed: R-0010 notes a blind delete forces re-registration and can strand authentication. Counts are evidence, not a verdict - Microsoft caps Entra accounts at 3 per user session, so 1 does not prove single-account. A machine-only run says it UNDERCOUNTS, because a user-context binding is invisible from SYSTEM. Mutation-tested 10/10."
+    },
+    {
+      "id": "S1-13",
+      "artifact": "dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet)",
+      "detector": "LOGIC ConvertFrom-DsregStatus parses operator-saved dsregcmd /status output: all 14 identity fields, join-state classification, tenant identifiers hashed (never raw), MDM URL recorded as tenant CONFIGURATION not proof of management, SYSTEM-context captures flagged untrusted",
+      "remediation": "NONE",
+      "test": "tests/test_enrollment_fixture.py::DsregStatusTest::test_parser_flags_system_context_as_untrusted",
+      "evidence": "L0",
+      "note": "Reads saved OUTPUT only; the command is never invoked. R-0009: DeviceAuthStatus 'requires network connectivity to Microsoft Entra ID under the system context', so running dsregcmd can dial the hostile tenant - V-105 fails the build on any invocation. Absent fields report as absent, never healthy. Not executed against real output: L0."
+    },
+    {
+      "id": "S1-14",
+      "artifact": "PRT / WAM token cache / AAD broker plugin state",
+      "detector": "Get-PrtWamState",
+      "remediation": "GATED (not implemented: cloud revocation is the real action, local deletion is not)",
+      "test": "tests/test_enrollment_fixture.py::PrtWamStateTest::test_absence_is_not_reported_as_no_prt",
+      "evidence": "L0",
+      "note": "Inventories the WAM/TokenBroker cache (<profile>\\AppData\\Local\\Microsoft\\TokenBroker\\Cache) and the CloudAP cache, plus TPM protection and the dsreg AzureAdPrt field (R-0013). TWO DELIBERATE NEGATIVES, both tested: a PRT present is NOT usable remote access (it is useless without the session key, which a working TPM never releases), and NO cache file does NOT mean no PRT (a signed-in user's live PRT is in LSASS). Never reads cache contents, never calls CryptUnprotectData or the ProofOfPossession COM interface, never invokes dsregcmd, makes no network call. Records counts and timestamps only. STILL L0: Get-PrtWamState has never run."
+    },
+    {
+      "id": "S1-15",
+      "artifact": "NGC / Windows Hello for Business keys (HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Ngc)",
+      "detector": "Get-NgcKeyState",
+      "remediation": "GATED (not implemented: certutil -DeleteHelloContainer is destructive and user-context-only)",
+      "test": "tests/test_enrollment_fixture.py::NgcKeyStateTest::test_absence_of_contract_path_is_not_no_hello_keys",
+      "evidence": "L0",
+      "note": "Inventories the PassportForWork POLICY surface (CSP and GPO), the per-user Hello state from an already-parsed dsregcmd result (NgcSet/KeySignTest/CanReset/AzureAdPrt), and service state split by EXPECTED resting state (R-0014). CONTRACT DISCREPANCY SURFACED, NOT SILENTLY FIXED: §8 S1 names Cryptography\\Ngc as the key location, but Microsoft states Hello has no physical container on disk or in the registry, so that path is probed and its absence reported as EXPECTED. A SYSTEM-context read DOWNGRADES the per-user state to UNKNOWN. NgcSet is never treated as a functional test (KeySignTest is). NgcCtnrSvc and WbioSrvc are trigger-started, so Stopped is not a fault. No key export, no container deletion, no policy write-back, no dsregcmd invocation. STILL L0: never run."
+    },
+    {
+      "id": "S1-16",
+      "artifact": ".ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs",
+      "detector": "GATED Get-ProvisioningSurface (documented package folders + MDM diagnostic channel metadata)",
+      "remediation": "GATED",
+      "test": "tests/test_enrollment_fixture.py::ProvisioningSurfaceTest::test_only_documented_folders_are_named",
+      "evidence": "L0",
+      "note": "Two halves, deliberately read together: a package sitting in a DOCUMENTED engine folder is not a leftover file, it is a re-application surface (C:\\Recovery\\Customizations is applied at every boot; the ProgramData folder is processed in the background past OOBE - R-0024), and the DeviceManagement-Enterprise-Diagnostic-Provider Admin channel is where the engine records whether enrollment ever ran. Where this row could have gone wrong, and did not: (1) the tempting registry tree HKLM\\SOFTWARE\\Microsoft\\Provisioning\\PackageLocations and its numbered slots are UNDOCUMENTED and rest on a single non-Microsoft source that says so itself (R-0026), so at L1 the detector does NOT read it - a test asserts the absence, because guessing at a persistence surface is worse than naming where you stopped; (2) only TWO event IDs carry a Microsoft-published meaning (75 succeeded, 76 failed - R-0025), so every other ID is counted as UNRECOGNISED rather than glossed from the widely-copied 404/813/814/900 tables that no Microsoft page retrieved this turn confirms; (3) Microsoft documents that no 75 and no 76 means autoenrollment never TRIGGERED, a third state, and the detector keeps it three-valued instead of folding it into 'failed'; (4) event MESSAGES are never read - they carry OMA-URI values and tenant identifiers (§17.2) - only channel metadata and IDs; (5) package PRESENCE is never a verdict, because OEM images ship packages and the supported removal path is the Settings provisioning UI, so the zero-package note says 'not a clean bill' in words. Mutation matrix 18/18 after a first pass of 14/18 in which every survivor asserted a token rather than its wiring (PB-0071 again)."
+    },
+    {
+      "id": "S1-17",
+      "artifact": "Rogue-device / device-code artifacts (.pem/.key/.json/.pfx from roadtx, GraphSpy, iAuthFlow-Device)",
+      "detector": "GATED Get-RogueDeviceArtifactSurface (first-party tool default filenames; metadata only)",
+      "remediation": "GATED",
+      "test": "tests/test_enrollment_fixture.py::RogueDeviceArtifactTest::test_signatures_are_the_first_party_tool_defaults",
+      "evidence": "L0",
+      "note": "The row the contract handed over as file extensions, and the extensions are the problem: .pem/.key/.json/.pfx are shared with certificate stores, SSH keys and app settings, so an extension scan returns a list nobody can act on and a detector that cries wolf gets ignored when it matters. What is distinctive is the FILENAME the tooling DEFAULTS to, and every signature shipped is a first-party default: .roadtools_auth, roadtx.prt and devicename.pem/.key from the roadtx wiki and its author's announcement post (R-0027), and ~/.gspy/databases from the GraphSpy wiki (R-0028). .json and .pfx are explicitly NOT implemented and a test asserts their absence. THE COVERAGE LIMIT IS NAMED, NOT HIDDEN: both tools write relative to their working directory or to a user-writable home path, so the LOCATION is unbounded by design - a named-root scan cannot see everything, so IsPartialRead stays $true unconditionally and a clean result says 'NOT IN THE ROOTS SEARCHED, which is not the same as no artifacts'. THE CONTENT IS NEVER READ: .roadtools_auth holds tokens, roadtx.prt holds a PRT and session key, and the GraphSpy database holds both, so the detector records path/size/timestamp/SHA-256 and opens nothing - Get-FileHash is a whole-file digest, not a parse - and a test forbids Get-Content/ConvertFrom-Json/sqlite/Select-String. The note also states the order that makes deletion meaningful: hash, delete, then revoke sessions and reset credentials cloud-side, because deleting a local token file does not invalidate the token. Device names are the CLOUD-side half: GraphSpy-Device is sourced (R-0028) and reported for correlation in Entra; iAuthFlow-Device and the ^MH-/^DESKTOP- patterns are NOT shipped because the only authority for them is the contract's own L1 register, and an operator will trust a name list - a test asserts they stay absent (§7.4). Mutation matrix 15/15 after a first pass of 10/15 (two were broken mutant patterns; three were real gaps: -Depth asserted by token rather than value, Tool = $sig.Tool unwired, and the GraphSpy directory branch having no test at all)."
+    },
+    {
+      "id": "S1-18",
+      "artifact": "Redaction of identity material in all S1 output (UPN as hash + length + domain only)",
+      "detector": "LOGIC Get-RedactedUpnFingerprint; no raw UPN reaches a journal or the console",
+      "remediation": "N/A - a property of the tool, not an artifact to remove",
+      "test": "tests/test_enrollment_fixture.py::FixtureShapeTest::test_no_plaintext_upn_anywhere",
+      "evidence": "L0",
+      "note": "The one S1 property with a real negative test. §8 S1 EXIT names redaction as required; it is the only EXIT clause currently met."
+    },
+    {
+      "id": "S1-19",
+      "artifact": "MDM/MENROLL/MREGISTER error codes recorded from enrollment and task results",
+      "detector": "Get-MdmTaskResultClass (four sourced facilities + UNRECOGNISED buckets)",
+      "remediation": "NONE (a code is evidence, not an object)",
+      "test": "tests/test_enrollment_fixture.py::MdmPushTaskTest::test_registration_family_is_not_folded_into_enrollment",
+      "evidence": "L0",
+      "note": "Classifies an error/result code by VALUE against Microsoft's published tables and gives every uncovered code an UNRECOGNISED verdict with the raw value recorded verbatim (R-0018, R-0019). FOUR facilities, not two: 0x8018xxxx MENROLL (enrollment), 0x8019xxxx MREGISTER (registration), 0x82ACxxxx OMA-DM, 0x0004xxxx Task Scheduler, plus the action's own exit code. 0x80190190 is facility 0x19 - the contract's §8 S1 lists it among the MDM channel codes without saying it is a DIFFERENT facility from MENROLL, and MREGISTER is documented only to 0x8019000E, so that value gets UNRECOGNISED rather than a name. TWO CONTRACT DEFECTS SURFACED, NOT SILENTLY FIXED (§5.1): the contract lists 0x8018000a and 2149056522 as separate codes with separate meanings, but they are the same integer; and it glosses 0x80180014 as 'Device Association Tag is not valid', while Microsoft defines it as MENROLL_E_DEVICENOTSUPPORTED ('platform or version is not supported'). Both are TESTED so the readings cannot come back. An unknown high-bit code is HRESULT-UNRECOGNISED, never an action exit code. STILL L0: never run."
+    }
+  ]
+}

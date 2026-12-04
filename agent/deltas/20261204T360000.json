@@ -1,0 +1,96 @@
+{
+ "turn": "2026-12-04T00s160",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0015",
+     "R-0030"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0078",
+    "scope": [
+     "S1",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "trigger": "A detection row whose artifact path is already held in a `# SRC:` constant, and a guard/test that already asserts the constant is USED somewhere in the file.",
+    "wrong_assumption": "The constant exists and one call site references it, so every call site does.",
+    "root_cause": "A sourced constant makes the definition traceable, not the uses. The per-GUID scheduled-task probe wrote the path out as a literal while `$script:EnterpriseMgmtTaskRoot # SRC: R-0015` sat 1,100 lines above, so the provenance chain the '# SRC:' convention promises was broken at the exact call site that mattered - and the existing test asserted 'a -TaskPath $script:EnterpriseMgmtTaskRoot call exists', which a grep for 'at least one correct use' satisfies while the bypass survives. The guard asserted the presence of a good use, never the absence of a bad one.",
+    "correction": "Guard by COUNT, not by existence: assert the literal path appears exactly once in the file, and that the sole occurrence is inside the constant's own definition line. A traceability test that can pass while any literal copy survives is testing that you remembered to write the constant, not that the code obeys it.",
+    "oracle": "bash: restore `-TaskPath '\\Microsoft\\Windows\\EnterpriseMgmt\\'` at the per-GUID probe and ::test_the_sourced_constant_is_used_not_a_literal_copy must fail (mutation P1)",
+    "guard": "tests/test_enrollment_fixture.py::EnrollmentTaskProbeTest::test_the_sourced_constant_is_used_not_a_literal_copy - mutation-tested P1",
+    "sig": "4974712c0ccbaf85b7f302aa584e2832163974e1"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0030"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0079",
+    "scope": [
+     "S1",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "trigger": "A probe reads a store (scheduled tasks, registry key, event channel, WMI class) inside a `try`, with `-ErrorAction SilentlyContinue` on the read, and the result feeds a boolean the report presents as present/absent.",
+    "wrong_assumption": "SilentlyContinue plus a catch means both paths are handled, so a failed read is covered.",
+    "root_cause": "`-ErrorAction SilentlyContinue` suppresses the error into an empty result set BEFORE the try can see it, so the catch is unreachable and the failure arrives downstream as an ordinary empty array. The boolean then records $false, and $false means 'I looked and it is not there' - a positive claim about a store that was never read. This is the same false-absence family as an empty `Get-WinEvent` channel: the code does not crash, the report is confident, and the only wrong thing is the fact.",
+    "correction": "Make the failure catchable (`-ErrorAction Stop`, or a try that wraps a call which actually throws), then keep the outcome THREE-valued: present / absent / UNKNOWN, with UNKNOWN surviving to the record and the printed note instead of collapsing into $false. Treat 'could not read' as a value in its own right, and add a test that forces the unreadable path and asserts it is distinguishable from absent.",
+    "oracle": "bash: put `-ErrorAction SilentlyContinue` back inside the try, or let the catch assign $false, and EnforcementTaskProbe must fail (mutations P2/P3/P4)",
+    "guard": "tests/test_enrollment_fixture.py::EnrollmentTaskProbeTest::test_enumeration_failure_is_unknown_not_absent + ::test_cmdlet_absent_is_also_null - mutation-tested P2/P3/P4",
+    "sig": "6bb8400e8ec902e5b530ab3d98dc4bc4244244cf"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0029"
+    ],
+    "helpful": 1,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0080",
+    "scope": [
+     "S1",
+     "S5"
+    ],
+    "severity": "MEDIUM",
+    "trigger": "A detection row's artifact is governed by a documented MANAGEMENT/CONFIGURATION URI and a documented default, and the row is therefore about to be marked detected-and-complete.",
+    "wrong_assumption": "Microsoft documents the control URI and the default value, so the effective setting can be read from the device.",
+    "root_cause": "A CSP node documents the INTENT a tenant can push, not where the resulting value lands on disk. Declared Configuration's RefreshInterval URI and its 4-hour default are both first-party (R-0029), yet the on-device location of the EFFECTIVE interval, and the DCv1/DCv2 cache paths, are undocumented - so a detector built from the URI would have to invent a registry path, and inventing a path is how a detector reports UNKNOWN as a value. My own prediction that the URI would be unsourceable was wrong, which is the second lesson: the failure mode was not 'cannot source it' but 'sourced the wrong half'.",
+    "correction": "Split the row into INTENT (documented, reportable) and EFFECT (usually undocumented, stays UNKNOWN). Populate the intent field from the sourced constant, leave the applied field explicitly $null, mark the read partial, and say in the note which half is missing and where the effect is actually observable (here: the MDM Bridge Policy surface, S1-10). A row can be honest and incomplete; the failure is letting a documented default stand in for a measured value.",
+    "oracle": "bash: set `$result.DcRefreshAppliedValue = $script:DcRefreshDefaultHours` and DeclaredConfigurationTest::test_intent_and_effect_are_separate_fields must fail (mutation P5)",
+    "guard": "tests/test_enrollment_fixture.py::DeclaredConfigurationTest (4 tests) - mutation-tested P5/P6/P7/P8/P10",
+    "sig": "713b3db79fcf879d0e501ab3373223ae289367bf"
+   }
+  }
+ ]
+}

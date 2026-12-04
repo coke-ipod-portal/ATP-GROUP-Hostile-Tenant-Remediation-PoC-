@@ -1,0 +1,35 @@
+{
+ "ops": [
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T06"
+    ],
+    "correction": "After a refusal, either fix the batch or move it out of the deltas directory. Treat the directory as append-only-valid: every file present must apply cleanly from empty. A refusal that leaves an invalid file behind is an unfinished operation.",
+    "created": "2026-12-04",
+    "guard": "tests/test_playbook.py::RealRepoTest (replay of every delta, then no-op replay)",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "FAILURE_MODE",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest tests.test_playbook.RealRepoTest.test_deltas_replay_in_order_is_deterministic",
+    "pid": "PB-0015",
+    "root_cause": "The deltas directory is an executable input, not an archive. Every replay iterates all files in it, so a permanently-invalid file converts an atomic, harmless refusal into a build that fails forever. This actually happened: a batch with the wrong schema was refused ('ADD requires an entry with pid and sig'), the refusal was correct, and V-095 still went RED on the next run because the replay test walked the retained bad file.",
+    "rrr": 0,
+    "scope": [
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "c62be13145c74659e856a695a24b106ef96fc0fe",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A delta batch is rejected by the merger, and the rejected file is left in the deltas directory.",
+    "wrong_assumption": "A refusal that writes nothing leaves no trace, so nothing needs cleaning up."
+   },
+   "op": "ADD"
+  }
+ ],
+ "turn": "2026-12-04T06"
+}

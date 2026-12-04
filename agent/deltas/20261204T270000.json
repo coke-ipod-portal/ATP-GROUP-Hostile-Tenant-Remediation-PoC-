@@ -1,0 +1,35 @@
+{
+  "ops": [
+    {
+      "entry": {
+        "correction": "Treat every concrete path, GUID and constant in the contract as a CLAIM to verify with the same two-source rule as any other, before it becomes code. When a primary source contradicts the contract, \u00a75.1 forbids silently resolving it: probe the contract's expectation anyway, report its absence as EXPECTED with the source cited in the operator-facing text, and open an OPEN-QUESTION for the human to settle. A detector that implements a wrong contract faithfully is still wrong.",
+        "created": "2026-12-04",
+        "guard": "tests/test_enrollment_fixture.py::NgcKeyStateTest::test_absence_of_contract_path_is_not_no_hello_keys + MAINTENANCE.md Q-4",
+        "harmful": 1,
+        "helpful": 0,
+        "kind": "TRAP",
+        "last_used": "2026-12-04",
+        "oracle": "bash: rewrite the caveat into the false claim ('can safely be read as') and the test must fail (M2)",
+        "pid": "PB-0062",
+        "root_cause": "STANDING-CONTRACT \u00a78 S1 names HKLM\\SOFTWARE\\Microsoft\\Cryptography\\Ngc\\* as the NGC/WHfB key location. Microsoft states the opposite in plain words: 'There are no physical containers on disk, in the registry, or elsewhere.' Implementing the path literally would probe a non-container, find nothing on every healthy device, and report 'no Hello keys' - a FALSE NEGATIVE that looks like a clean result. The real surface is the PassportForWork POLICY plus per-user dsregcmd state. The contract is a specification written by a human, not an evidence record, and nothing in the toolchain checks its factual claims against sources.",
+        "rrr": 1,
+        "scope": [
+          "S1",
+          "S8"
+        ],
+        "seen": 1,
+        "severity": "HIGH",
+        "sig": "906ec0f44d28bc4e28be8e60b8ea8e5b55e09651",
+        "src": [
+          "R-0014"
+        ],
+        "status": "ACTIVE",
+        "supersedes": null,
+        "trigger": "The contract names a concrete registry path or file for an artifact, and you are about to implement it literally.",
+        "wrong_assumption": "A path written into the contract has been verified against a primary source."
+      },
+      "op": "ADD"
+    }
+  ],
+  "turn": "2026-12-04T00s115"
+}

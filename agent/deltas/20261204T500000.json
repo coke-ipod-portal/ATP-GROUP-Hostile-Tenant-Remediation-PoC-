@@ -1,0 +1,35 @@
+{
+ "turn": "2026-12-04T500000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0104",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0043",
+     "R-0044"
+    ],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S3"
+    ],
+    "severity": "HIGH",
+    "trigger": "A CVE check that must say something useful about a device whose firmware build cannot be matched to the fix from inside the OS.",
+    "wrong_assumption": "The useful output is a vulnerable/patched verdict, so derive it from what IS locally readable - a firmware version string or a release date.",
+    "root_cause": "Two different questions were being answered by one field. 'Is this firmware patched' needs a vendor-affected list that the advisory explicitly does not provide (its scope is an upstream revision), so any local proxy - build date, version string, OEM name - produces a confident answer to a question the tool cannot see. Meanwhile the question that IS answerable locally was ignored: the vulnerability is reachable only during a PXE boot, so whether the endpoint enters that window at all is a boot-order fact, and two machines with identical vulnerable firmware differ completely on it.",
+    "correction": "Split the verdict from the fact you cannot read. Ask the reachable-to-this-endpoint question (here: is a network-boot entry present, and does it precede the disk entry) and pin the unanswerable field to UNKNOWN with a test forbidding any other assignment. Rank exposure by POSITION, not presence: an entry that exists but follows the disk entry does not open the window on a normal boot. And when the classification depends on vendor free text, a miss is a NON-DETECTION to be confirmed in firmware setup, never 'the feature is off'.",
+    "oracle": "Turn 44: /tmp/mut44.py P-01 (patch state guessed from the release date), P-04 (ordering ignores position) and P-06 (hint miss rendered as 'network boot is off') each fail PxeExposureTest; 11/11 killed on the first pass.",
+    "guard": "tests/test_device_link.py::PxeExposureTest (11 tests)",
+    "sig": "cb40958f3329e4506b119965096dbc48a7407e87"
+   }
+  }
+ ]
+}

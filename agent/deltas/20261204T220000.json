@@ -1,0 +1,38 @@
+{
+  "turn": "2026-12-04T22",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0053",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T22"
+        ],
+        "supersedes": null,
+        "src": [
+          "R-0010"
+        ],
+        "scope": [
+          "S1",
+          "S8"
+        ],
+        "trigger": "A test asserts that an identifier is hashed before storage, and the function has two places that store identifiers.",
+        "wrong_assumption": "If Get-StringSha256 appears bound to the accumulator, both accumulators are hashing.",
+        "root_cause": "The assertion was `assertRegex(fn, r'Get-StringSha256\\s+-Text\\s+\\$n')` - a search over the WHOLE function. The machine loop and the user loop both read `$n`; de-hashing the machine loop left the user loop's call to satisfy the regex, so a raw thumbprint could be stored with every test green (mutation A). Fourth appearance of the same class in this repo: a global search standing in for a per-site check (PB-0049, PB-0052, PB-0035).",
+        "correction": "When a behaviour must hold at N sites, iterate the sites and assert per site. Bind the regex to the accumulator name itself (`$machineTenantHashes\\s*\\+=\\s*\\(...`) so each site is checked by the existence of its own correct expression. Verify by mutating EACH site independently - a single-site mutation under a global search proves nothing.",
+        "guard": "tests/test_enrollment_fixture.py::WorkplaceJoinInventoryTest::test_identifiers_are_hashed_not_emitted",
+        "oracle": "python3 -m unittest tests.test_enrollment_fixture",
+        "sig": "b8e3f10a6d94c275e0b4a9f1c73d6582a0e7b4d9"
+      }
+    }
+  ]
+}

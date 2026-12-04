@@ -1,0 +1,156 @@
+{
+  "version": 1,
+  "note": "S5 containment rule set. emittable=true means a research entry supports the exact hostname and the rule is structurally complete. WITHDRAWN means the rule was wrong or inexpressible and is kept as negative memory rather than deleted (PB-0032). BR-001 and BR-004 are emittable; BR-002 and BR-003 are withdrawn with reasons.",
+  "layers": {
+    "nrpt": {
+      "rank": 1,
+      "why": "namespace block; does not resolve names to IPs so it cannot capture a shared edge address"
+    },
+    "firewall": {
+      "rank": 2,
+      "why": "specific endpoints and stable ranges only; FQDN rules resolve to IPs and can capture shared addresses"
+    },
+    "hosts": {
+      "rank": 3,
+      "why": "low privilege last resort, trivially bypassed"
+    },
+    "transport": {
+      "rank": 4,
+      "why": "stable transport-layer denies only"
+    }
+  },
+  "rules": [
+    {
+      "id": "BR-001",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "login.microsoftonline.com",
+      "purpose": "Stop Entra ID token acquisition and PRT refresh from the hostile tenant.",
+      "breaks_if_wrong": "Blocks interactive and silent sign-in to EVERY Microsoft tenant on this device, including benign, personal, and the owner's own corporate account. Breaks Teams, Office licence checks, Outlook, and any MSAL app. Microsoft lists this as a REQUIRED endpoint, so this is the highest-collateral rule in the set by design - it is the one that actually stops PRT refresh.",
+      "scope_claim": "Blocks ALL tenants, not just the hostile one. That is intentional and must be stated to the operator: a per-tenant block is not expressible in NRPT.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-001' (single command, idempotent).",
+      "collateral": [
+        {
+          "id": "COL-001a",
+          "expect": "allowed",
+          "what": "Windows Update endpoints still resolve after the block"
+        },
+        {
+          "id": "COL-001b",
+          "expect": "allowed",
+          "what": "Defender definition delivery still resolves"
+        },
+        {
+          "id": "COL-001c",
+          "expect": "blocked",
+          "what": "login.microsoftonline.com no longer resolves to a routable address"
+        }
+      ],
+      "source": [
+        "R-0005"
+      ],
+      "evidence": "L2",
+      "provenance_note": "Supported by R-0005: endpoint set ID 56 names this exact host as Allow/Required.",
+      "emittable": true
+    },
+    {
+      "id": "BR-002",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": null,
+      "purpose": "[WITHDRAWN] was: stop MDM enrollment and check-in by blocking one hostname.",
+      "breaks_if_wrong": "A device enrolled in a LEGITIMATE tenant loses management: policy stops applying, compliance state goes stale, and remote support cannot reach it. On this device that is the intent; on any other device it is an outage.",
+      "scope_claim": "Namespace-wide. Cannot distinguish hostile from benign tenant - the hostname carries no tenant identifier.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-002'.",
+      "collateral": [
+        {
+          "id": "COL-002a",
+          "expect": "allowed",
+          "what": "Windows Update still resolves"
+        },
+        {
+          "id": "COL-002b",
+          "expect": "blocked",
+          "what": "enrollment.manage.microsoft.com is unreachable"
+        }
+      ],
+      "source": [
+        "R-0006"
+      ],
+      "evidence": "UNVERIFIED",
+      "provenance_note": "no supporting research entry yet: R-0001..R-0004 cover enrollment typing and a policy flag, not endpoint hostnames. Blocking on an unsourced hostname is a rumour (PB-0030).",
+      "emittable": false,
+      "status": "WITHDRAWN",
+      "withdrawn_reason": "WRONG AS WRITTEN. R-0006 shows the documented MDM enrollment/check-in endpoints are the wildcards *.manage.microsoft.com and *.dm.microsoft.com. enrollment.manage.microsoft.com is one host inside *.manage.microsoft.com and does not appear as its own row. Blocking it would leave *.dm.microsoft.com - the documented enrollment, check-in and reporting channel - wide open, producing a rule that measures as applied and contains nothing. Replaced by BR-004 (wildcard) which is the real block, and it needs its own collateral analysis because a wildcard this broad takes out the whole Intune control plane."
+    },
+    {
+      "id": "BR-003",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": null,
+      "purpose": "[WITHDRAWN] was: deny the device-code phishing flow.",
+      "breaks_if_wrong": "Blocks legitimate device-code sign-in for any app that uses it, including some admin tooling and TV/console sign-in flows.",
+      "scope_claim": "Path-specific intent, but NRPT is host-based: blocking the host blocks all of microsoft.com. This rule therefore CANNOT be expressed at the intended granularity and must be flagged as over-broad before emission.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-003'.",
+      "collateral": [
+        {
+          "id": "COL-003a",
+          "expect": "allowed",
+          "what": "microsoft.com update catalogue still resolves"
+        }
+      ],
+      "source": [
+        "R-0007"
+      ],
+      "evidence": "UNVERIFIED",
+      "known_defect": "granularity",
+      "provenance_note": "no supporting research entry yet: R-0001..R-0004 cover enrollment typing and a policy flag, not endpoint hostnames. Blocking on an unsourced hostname is a rumour (PB-0030).",
+      "emittable": false,
+      "status": "WITHDRAWN",
+      "withdrawn_reason": "INEXPRESSIBLE, NOT MERELY UNSOURCED. R-0007: microsoft.com/devicelogin is the verification_uri VALUE - a path on the host microsoft.com. NRPT blocks names, not paths. Blocking the host would destroy the entire Microsoft web estate (support pages, update catalogue, documentation) and would STILL not stop an attacker obtaining a code pair, because the device authorization request goes to login.microsoftonline.com/{tenant}/oauth2/v2.0/devicecode. The correct control is a Conditional Access policy blocking the Device Code Flow authentication flow - tenant-side, companion action, documented in docs/COMPANION-ACTIONS.md. No local DNS rule can express this intent, so the rule is withdrawn rather than shipped over-broad."
+    },
+    {
+      "id": "BR-004",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "*.dm.microsoft.com",
+      "purpose": "Stop the documented MDM device-management channel (enrollment, check-in, reporting) per endpoint set ID 163.",
+      "breaks_if_wrong": "On a LEGITIMATE tenant this severs management entirely: no policy, no compliance reporting, no remote action. It also breaks Windows Autopilot and any co-management path that uses the same channel. On the target device that is the intent; on any other device it is a silent management outage that surfaces only when someone needs to push a fix.",
+      "scope_claim": "Wildcard, not a single host. *.dm.microsoft.com is what Microsoft documents, and R-0006 shows the narrower single-host block leaves the channel open. A wildcard necessarily captures every host under the domain including ones not enumerated in the endpoint list, which is why the collateral assertions below are mandatory rather than optional.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-004'.",
+      "collateral": [
+        {
+          "id": "COL-004a",
+          "expect": "allowed",
+          "what": "Windows Update endpoints still resolve after the block"
+        },
+        {
+          "id": "COL-004b",
+          "expect": "allowed",
+          "what": "Defender definition delivery still resolves"
+        },
+        {
+          "id": "COL-004c",
+          "expect": "allowed",
+          "what": "Certificate revocation (CRL/AIA over port 80) still resolves - Microsoft states SSL inspection and revocation failures break chain validation"
+        },
+        {
+          "id": "COL-004d",
+          "expect": "blocked",
+          "what": "*.dm.microsoft.com no longer resolves to a routable address"
+        },
+        {
+          "id": "COL-004e",
+          "expect": "blocked",
+          "what": "a hypothetical unenumerated host under dm.microsoft.com is also blocked (wildcard behaves as a wildcard)"
+        }
+      ],
+      "source": [
+        "R-0006"
+      ],
+      "evidence": "L2",
+      "emittable": true,
+      "provenance_note": "Supported by R-0006: endpoint set ID 163 names these wildcards as Allow/Required."
+    }
+  ]
+}

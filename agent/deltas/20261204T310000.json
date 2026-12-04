@@ -1,0 +1,93 @@
+{
+ "turn": "2026-12-04T00s130",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0022"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0069",
+    "scope": [
+     "S1",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "trigger": "Writing a read-only detector that reasons about whether a Windows component is healthy from a single cmdlet's output (Get-Service, Get-Process, Get-Item, any 'get' verb).",
+    "wrong_assumption": "Get-Service Status plus StartType is a complete description of a service's start behaviour.",
+    "root_cause": "It is a partial description, and the missing half is exactly the half that decides health. StartType collapses automatic and automatic-delayed-start into 'Automatic'. Neither Status nor StartType exposes a TriggerInfo subkey, which is the only observable evidence of trigger start; practitioners state plainly that trigger-start services cannot be filtered out with Get-Service or with WMI. So 'Stopped' is genuinely ambiguous on a host where the service may legitimately rest, and the cmdlet cannot resolve the ambiguity. The failure mode is not a wrong number, it is a CONFIDENT SENTENCE: 'service is Stopped but not Disabled: it is trigger-started, so stopped at rest is normal' - shipped in S1-05, asserting trigger start from the ABSENCE of Disabled, with no TriggerInfo read anywhere in the file.",
+    "correction": "When a conclusion needs two facts and the convenient API supplies one, go to the store that API wraps (here HKLM\\SYSTEM\\CurrentControlSet\\Services\\<name>) and read both. Then make the claim conditional on the fact actually measured, and add an explicit third branch for 'could not measure', because a two-branch version forces the unmeasurable case into one side and that is how the false sentence got written. Audit the other detectors in the same file when a new one exposes an incomplete measurement: this defect was two functions up, already shipped, and already green.",
+    "oracle": "bash: delete `return $result` from the unreadable-values catch, or drop `-and $result.PushCanRest -eq $true` from the Stopped branch, and ::test_push_task_detector_will_not_infer_trigger_start_from_silence must fail (P7, P16)",
+    "guard": "tests/test_enrollment_fixture.py::MdmPushServiceStateTest (16 tests) - mutation-tested 20/20",
+    "sig": "c4dc096f513f597db2eee3e2bdbd482f79211d51"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0023"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0070",
+    "scope": [
+     "S1",
+     "S2",
+     "S8"
+    ],
+    "severity": "MEDIUM",
+    "trigger": "A detector flags a configuration SHAPE as a vulnerability (unquoted path, weak ACL, missing quote, permissive flag).",
+    "wrong_assumption": "The shape that enables an attack is itself the finding.",
+    "root_cause": "Exploitability is shape AND preconditions. An unquoted ImagePath is CWE-428 only when a space sits in the DIRECTORY portion, since a space after the executable name still resolves to the intended binary; and even then it needs a directory the attacker can WRITE to. Microsoft's own Defender services shipped unquoted Sense and DefenderUpdateSvc paths, MSRC reviewed them and found them 'not exploitable for privilege escalation in the reviewed configuration', and the fix was classed a defence-in-depth improvement. A detector written to the shape alone therefore reports Microsoft's own product as vulnerable, which damages a report's credibility faster than a miss does.",
+    "correction": "Report the shape, the count of candidate prefixes, and an explicit UNKNOWN for the precondition not measured; never the word 'vulnerable'. Name the preconditions in the note so a human knows what to check next, and keep the string itself out of output (17.2): report that the path is unquoted, not what it is. Where a vendor has publicly assessed the shape as non-exploitable, cite it, because the counter-example is what stops a shape-only rule being re-added.",
+    "oracle": "bash: change `$dirPart = $img.Substring(0, $lastSlash)` to `$dirPart = $img` and ::test_unquoted_path_only_matters_when_the_space_is_in_the_directory must fail (P1)",
+    "guard": "tests/test_enrollment_fixture.py::MdmPushServiceStateTest::test_writability_is_never_measured_or_guessed",
+    "sig": "2dad2346284a6b0e93d211bcb0feee714a8163cc"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0071",
+    "scope": [
+     "S8"
+    ],
+    "severity": "HIGH",
+    "trigger": "Writing source-level tests for a new PowerShell function, then running a mutation matrix.",
+    "wrong_assumption": "A test that passes on the real source has tested something.",
+    "root_cause": "Presence assertions are the natural phrasing and 8 of 20 mutants survived: asserting `Join-Path $script:MdmPushServiceRegPath 'TriggerInfo'` stays true when the trigger read is replaced by a constant; asserting a branch CONDITION stays true when the branch BODY is emptied; asserting `Writability` is never assigned a non-UNKNOWN value stays true when a bare constant assignment is added; and an early return deleted from a catch block leaves the docstring word UNKNOWN in place. In every case the token named was not the computation that produced the value. 12/20 on the first matrix is the signal that the tests were written to be passed, not to be failed.",
+    "correction": "Assert the RIGHT-HAND SIDE of the assignment that computes the field, and the ORDER of the checks, then prove it with the mutant. Three shapes to prefer: (a) assert the whole expression, e.g. `$canRest = ($result.TriggerInfoPresent -eq $true) -or ($result.DelayedAutoStart -eq $true)`, never its two halves in separate assertIn calls, because dropping either half is the mutation; (b) for 'field must never be set', assert it is not assigned AT ALL rather than not assigned a particular value; (c) for an early return, match the return together with the statements around it in one regex. Then expect the first matrix to fail and budget for a second pass: a matrix that is green first time means the mutants were too weak.",
+    "oracle": "bash: replace `$canRest = (...) -or (...)` with `$canRest = $true` and ::test_trigger_start_comes_from_the_triggerinfo_subkey must fail (P4)",
+    "guard": "tests/test_enrollment_fixture.py::MdmPushServiceStateTest (16 tests) - mutation-tested 20/20; harness /tmp/mutS111/run.py",
+    "sig": "e4ec4cfeac25dda8fe6a445375da78dc3a374a17"
+   }
+  }
+ ]
+}

@@ -1,0 +1,66 @@
+{
+ "ops": [
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T13"
+    ],
+    "correction": "After resolving an id, compare the target token against the cited claim text and fail when the claim never mentions it. And when a rule set is structurally complete but factually empty, mark every rule non-emittable and say so in the file - 27 passing tests on unverified data must not read as shippable.",
+    "created": "2026-12-04",
+    "guard": "tests/test_block_rules.py::citation_problems + MutationTest::test_false_citation_fails",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "TRAP",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest tests.test_block_rules::ProvenanceTest",
+    "pid": "PB-0030",
+    "root_cause": "Every block rule cited R-0001 or R-0002 - both real, both VALID, both about Graph enrollment typing and registry numbering. None says anything about an endpoint hostname, yet the whole rule set passed provenance. Existence and support are different properties; a check that tests the first and reports the second manufactures confidence. This is the same defect shape as PB-0027 (agreement in name mistaken for agreement in fact), one layer up: there, artefacts agreed in narrative; here, a citation agrees in identifier.",
+    "rrr": 0,
+    "scope": [
+     "S5",
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "dc855146c6850adf4961cb069265c9196052eb7a",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A provenance check passes by confirming that every cited research id exists and is VALID.",
+    "wrong_assumption": "If the id resolves and is live, the claim is supported."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T13"
+    ],
+    "correction": "Require at least one collateral entry with expect=allowed per rule, require namespace blocks to sit at the NRPT layer (they cannot resolve to shared addresses), and require IP-layer rules to name the shared-address risk in prose. A rule that cannot express its intended granularity must declare known_defect=granularity rather than ship quietly over-broad.",
+    "created": "2026-12-04",
+    "guard": "tests/test_block_rules.py::LayerDisciplineTest + validate.py::V-100",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "STRATEGY",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest tests.test_block_rules",
+    "pid": "PB-0031",
+    "root_cause": "A rule set whose tests assert only that the target is blocked proves the rule fires and says nothing about what else it destroyed. The contract's named failure is shared-IP collateral: broad IP blocking takes out shared edge infrastructure and nobody notices until the lab. A block rule therefore needs at least one ALLOWED assertion proving Windows Update, Defender, and Store still resolve - otherwise the collateral budget is a formality.",
+    "rrr": 0,
+    "scope": [
+     "S5"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "81fb7db1755717006050d62725b3dada9f8a8536",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "You write collateral tests for a containment rule.",
+    "wrong_assumption": "Collateral tests exist to prove the block works."
+   },
+   "op": "ADD"
+  }
+ ],
+ "turn": "2026-12-04T13"
+}

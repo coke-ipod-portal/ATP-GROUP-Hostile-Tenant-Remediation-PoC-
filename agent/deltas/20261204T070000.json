@@ -1,0 +1,96 @@
+{
+ "ops": [
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T07"
+    ],
+    "correction": "Put the formula in code with a single transcription of the weights, expose the working (2*contested(1) + 1*debt(8) = 10), and make the validator re-derive every recorded total. Never transcribe a metric into a report by hand.",
+    "created": "2026-12-04",
+    "guard": "tools/state.py + tools/validate.py::check_drift_arithmetic (mutation-tested: wrong total, string component, weighted drift)",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "CONSTRAINT",
+    "last_used": "2026-12-04",
+    "oracle": "python3 tools/state.py drift && python3 tools/validate.py  # V-097 must FAIL on a hand-typed total",
+    "pid": "PB-0016",
+    "root_cause": "Hand-typed metrics drift in two independent ways and neither is visible in the result. This turn found both: the recorded drift total (4) did not equal the formula over its own components (6), and advisory_debt was recorded as 3 when \u00a76.11 defines it as the PLANNED-guard count, which was 8 \u2014 giving a true total of 11. The stabilization decision happened to be correct either way, which is precisely why the error survived four turns. A metric that gates whether feature work is allowed is a safety input.",
+    "rrr": 0,
+    "scope": [
+     "\u00a76.9",
+     "\u00a713.0"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "4c8c517df4926ea1b524cbd0c61bb763f2ecec0e",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A turn report states a metric (drift, debt, check count, digest) that was computed in prose rather than by a command.",
+    "wrong_assumption": "The formula is simple enough to apply by hand, and the components are obvious."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T07"
+    ],
+    "correction": "Before writing a check, write the sentence '<check> measures <property>'. If the property needs a function that does not exist yet, the honest check value is NOT RUN. Do not shrink the data to fit the check.",
+    "created": "2026-12-04",
+    "guard": "tools/validate.py::V-075 (deliberately NOT RUN; G-004 stays PLANNED)",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "FAILURE_MODE",
+    "last_used": "2026-12-04",
+    "oracle": "grep -n 'V-075' tools/validate.py  # must read NOT RUN, not a count comparison",
+    "pid": "PB-0017",
+    "root_cause": "\u00a75 permits up to 400 ACTIVE entries; \u00a76.6 caps the RETRIEVED SLICE at 12. The draft check measured the first and failed a healthy 15-entry playbook, demanding that real memory be deleted to satisfy a check about a function that does not exist. This is the PB-0007 class (string presence) wearing different clothes: a measurable neighbour substituted for the property.",
+    "rrr": 0,
+    "scope": [
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "c9ed17a42986dda42bba9f084de238727f22d805",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "You write a new check quickly against an adjacent quantity that is easy to count.",
+    "wrong_assumption": "Counting ACTIVE playbook entries enforces a retrieval cap of 12."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T07"
+    ],
+    "correction": "Scope text checks to the emission surface: join only the lines that actually print (Write-Output/Write-Host/Write-Error) before searching. Then delete the text and confirm the check fails.",
+    "created": "2026-12-04",
+    "guard": "tools/validate.py::V-076 (printed-output scoped, mutation-tested both ways)",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "FAILURE_MODE",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest; delete the DFCI line, expect V-076 FAIL",
+    "pid": "PB-0018",
+    "root_cause": "V-076 passed after the DFCI warning was deliberately deleted, because the replacement comment I wrote contained the word 'bricked'. Any text check that scans the entire file can be satisfied by a comment, a docstring, or a test fixture - none of which an operator ever sees.",
+    "rrr": 0,
+    "scope": [
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "828a3c0262668c473616cfc3d6e1103ea8f2e61c",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A check searches the whole source file for wording that is supposed to reach the operator.",
+    "wrong_assumption": "If the file contains the warning text, the warning is delivered."
+   },
+   "op": "ADD"
+  }
+ ],
+ "turn": "2026-12-04T07"
+}

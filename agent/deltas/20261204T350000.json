@@ -1,0 +1,67 @@
+{
+ "turn": "2026-12-04T00s150",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0027",
+     "R-0028"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0076",
+    "scope": [
+     "S1",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "trigger": "A detection row is specified by FILE EXTENSION (or file type, or MIME type) rather than by a named artifact.",
+    "wrong_assumption": "The extension is the signature, so matching the extension finds the artifact.",
+    "root_cause": "Extensions are shared. .pem/.key/.json/.pfx cover certificate stores, SSH keys, app settings and developer scratch files, so an extension scan returns a list an operator cannot act on - and the cost is asymmetric: a detector that reports thirty harmless files on a clean machine is ignored on the day it reports the one that matters. What is actually distinctive is the DEFAULT FILENAME the tooling chooses, and that is sourceable from the tool's own documentation. The second half of the trap is the location: both roadtx and GraphSpy write relative to the working directory or a user-writable home path, so there is no directory to name, and a scan that reports 'no artifacts' from a bounded root silently claims a coverage it does not have.",
+    "correction": "Convert the row from extensions to the tool's own default FILENAMES, each bound to the tool that emits it, and cite the first-party documentation for each (R-0027/R-0028). Then separate what you searched from what existed: keep 'partial' unconditionally true for an unbounded search space and word the negative result as 'not in the roots searched'. Add one test that asserts the tempting extensions are ABSENT, so the noisy version cannot be re-added by a future model reading only the contract.",
+    "oracle": "bash: change the clean-result sentence from 'NOT IN THE ROOTS SEARCHED, which is not the same as no artifacts' to 'no artifacts found on this device' and ::test_a_clean_result_is_scoped_to_the_roots_actually_searched must fail (P1); add a '*.json' signature and ::test_extension_alone_is_not_a_signature must fail (P4)",
+    "guard": "tests/test_enrollment_fixture.py::RogueDeviceArtifactTest (9 tests) - mutation-tested 15/15",
+    "sig": "bf14f78994ceef9be90200cfce7c20bd2b5e1d88"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0027",
+     "R-0028"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0077",
+    "scope": [
+     "S1",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "trigger": "A detector has located a file that it knows to be a credential store (token cache, PRT store, browser/app credential database), and the obvious next step is to confirm the finding by looking inside.",
+    "wrong_assumption": "Hashing it is the safe middle ground, so opening it to be sure costs nothing.",
+    "root_cause": "The verdict is not needed from the content. A file named .roadtools_auth at a roadtx default location is the finding whether or not it currently holds a valid token, and reading it achieves nothing the path, size, mtime and digest do not already establish - while creating the exact artefact the project forbids (raw token material in output, logs or journal, 17.2). The failure is not malice but momentum: 'confirm the finding' is what a careful analyst does, and on a credential store the careful action is to NOT read it. Note also that a naive forbidden-API scan does not catch it, because Get-Content on a path is indistinguishable from Get-Content on a benign file.",
+    "correction": "State in the function's own docstring that the file is a credential store and that content is never opened, set an explicit ContentRead=$false field in the record so the guarantee is machine-visible, and forbid the specific readers in a test (Get-Content, ReadAllBytes, ReadAllText, Import-Csv, ConvertFrom-Json, sqlite, Select-String) while allowing Get-FileHash, which produces a digest rather than surfacing the material. Then put the operational order in the note: hash, delete, and only then revoke sessions and reset credentials - because deleting the local file does not invalidate the token it held.",
+    "oracle": "bash: append a Get-Content call after the Get-FileHash and ::test_content_is_never_read must fail (P3); flip ContentRead to $true and it must fail again (P8)",
+    "guard": "tests/test_enrollment_fixture.py::RogueDeviceArtifactTest::test_content_is_never_read",
+    "sig": "92b8043af05776fa6c021204abb8f3415dc26245"
+   }
+  }
+ ]
+}

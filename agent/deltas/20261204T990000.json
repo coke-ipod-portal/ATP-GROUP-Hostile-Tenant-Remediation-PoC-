@@ -1,0 +1,43 @@
+{
+  "turn": "2026-12-04T990000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0116",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0055"],
+        "helpful": 0, "harmful": 0, "seen": 1, "rrr": 1,
+        "created": "2026-12-04", "last_used": "2026-12-04", "supersedes": null,
+        "scope": ["S3", "META"], "severity": "HIGH",
+        "sig": "installed is not enforcing, and the default is the weak state",
+        "trigger": "Auditing a security control whose presence can be checked by looking for a file, a registry value, or a service.",
+        "wrong_assumption": "If the control is installed and running, it is protecting the device.",
+        "root_cause": "App Control's two most consequential rule options both default to the permissive side: option 0 Enabled:UMCI is ABSENT by default, so only kernel-mode binaries are validated, and option 3 Enabled:Audit Mode is PRESENT by default, so the policy logs what it would have blocked and blocks nothing. A device can therefore show a deployed .cip, a 3099 'policy loaded' event, and zero failures, while remaining entirely unable to block the user-mode binary that WPBT drops into System32 every boot. The reassuring observable and the protective one are different facts, and the reassuring one is the default.",
+        "correction": "For every control, ask 'what does the default configuration do' before 'is it present'. Report the POSTURE (enforced / audit / partial-scope) separately from the PRESENCE, make audit explicitly not-coverage, and let a policy that enables the right option AND sits in audit mode resolve to not-coverage rather than to the more encouraging of the two readings.",
+        "oracle": "tests/test_device_link.py::WdacPolicyPostureTest::test_audit_mode_outranks_umci",
+        "guard": "G-090 (WdacPolicyPostureTest, 9 cases) + G-091 (S3-08 row)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0117",
+        "kind": "FAILURE_MODE",
+        "status": "ACTIVE",
+        "src": [],
+        "helpful": 0, "harmful": 0, "seen": 1, "rrr": 1,
+        "created": "2026-12-04", "last_used": "2026-12-04", "supersedes": null,
+        "scope": ["META"], "severity": "HIGH",
+        "sig": "a presence assertion survives any mutation that keeps the words",
+        "trigger": "A structural test asserts a state name or warning text appears in the function, and the mutation harness keeps passing it.",
+        "wrong_assumption": "If I can find 'ENFORCED-UMCI' and 'AUDIT-MODE' in the source, the function must distinguish them.",
+        "root_cause": "Turn 51's first harness scored 13/20. The survivors were all the same shape: `assertIn(\"'AUDIT-MODE'\", code)` is satisfied by a switch LABEL whose arm writes 'UNKNOWN', by a warning whose `if` was changed to `if ($false)`, and by a constant that a later line overwrites. Presence assertions measure vocabulary, not mapping. The same harness also produced a genuine BAD mutant - 'duplicate paths double-counted' survived because PB-0075's restore-then-recount semantics meant the mutation never differed at test time - so the survivors had to be diagnosed one at a time, not bulk-fixed.",
+        "correction": "When a state machine is the subject, assert the MAPPING: a regex requiring `'STATE' { $result.X = 'STATE' }` on one line, a before/after window around the branch that must contain the consequence, or a check that exactly one statement produces the collection. Bind each consequence to its condition, and re-run the harness after every test revision because a fix aimed at one survivor can un-kill another.",
+        "oracle": "tests/test_device_link.py::WdacWpbtCoverageTest::test_coverage_state_maps_every_posture",
+        "guard": "G-090 (WdacWpbtCoverageTest, 11 cases)"
+      }
+    }
+  ]
+}

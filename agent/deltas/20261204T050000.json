@@ -1,0 +1,70 @@
+{
+ "ops": [
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T05"
+    ],
+    "correction": "Refute a retracted claim at the site where it would be encoded: name the retracted value, give the correct values in each competing vocabulary, and state the runtime consequence of using the wrong one. Then add a test that fails if the bare claim reappears.",
+    "created": "2026-12-04",
+    "guard": "tests/test_enrollment_fixture.py::DetectorSourceTest (3 tests)",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "FAILURE_MODE",
+    "last_used": "2026-12-04",
+    "oracle": "python3 -m unittest tests.test_enrollment_fixture.DetectorSourceTest.test_retracted_claim_is_not_reintroduced",
+    "pid": "PB-0013",
+    "root_cause": "The next session reads the code and the playbook, not the retraction's prose. A seed claim carried forward verbatim survives every downstream correction that is not physically placed where the constant would be written. Turn 5 found exactly this: the standing contract's 'DeviceEnrollmentType 14 = app-initiated account-add' conflated Graph's deviceEnrollmentType enum (7 = windowsAutoEnrollment, 14 = azureAdJoinUsingAzureVmExtension) with the undocumented registry EnrollmentType value, a separate numbering scheme that Windows reads at runtime to choose an enrollment.",
+    "rrr": 0,
+    "scope": [
+     "S1",
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "c2097d7179bc345618e9f840862d3a20ef9a0f4d",
+    "src": [
+     "R-0001",
+     "R-0002",
+     "R-0003"
+    ],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A claim that already shaped a plan is found to be false, and the correction is written only into a research log or a chat message.",
+    "wrong_assumption": "Recording a retraction in the research ledger is enough; the code and the next session will somehow inherit the correction."
+   },
+   "op": "ADD"
+  },
+  {
+   "entry": {
+    "applied": [
+     "2026-12-04T05"
+    ],
+    "correction": "Inject at least three distinct defects the checker claims to detect and confirm it reports each one. Record the mutation set in the check's own docstring so the next session inherits the evidence, not just the verdict.",
+    "created": "2026-12-04",
+    "guard": "tools/validate.py::check_parse_alt (mutation matrix: 4 defects, 1/1/3/7 error nodes)",
+    "harmful": 0,
+    "helpful": 0,
+    "kind": "FAILURE_MODE",
+    "last_used": "2026-12-04",
+    "oracle": "python3 tools/validate.py  # V-031 flips to FAIL when a paren is dropped from the PoC",
+    "pid": "PB-0014",
+    "root_cause": "Every checker returns no errors on input it does not understand, on an empty file, or on a language it silently failed to bind. A first-run PASS is evidence that the tool started, not that it detects. V-031 was added precisely because 830 lines of PowerShell had never been parsed, so its first PASS carried no information until the oracle was shown to be falsifiable.",
+    "rrr": 0,
+    "scope": [
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "sig": "38c8e48990a6ac4eef9357f26d9b8e50c78e87a9",
+    "src": [],
+    "status": "ACTIVE",
+    "supersedes": null,
+    "trigger": "A new checker, parser, or linter is installed and its first run returns a clean PASS.",
+    "wrong_assumption": "A tool reporting no errors means the artifact is correct."
+   },
+   "op": "ADD"
+  }
+ ],
+ "turn": "2026-12-04T05"
+}

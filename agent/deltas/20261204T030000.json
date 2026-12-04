@@ -1,0 +1,86 @@
+{
+ "turn": "2026-12-04T03",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0010",
+    "sig": "99ba960cd0efc5088692f843eca5065737b73690",
+    "kind": "FAILURE_MODE",
+    "scope": [
+     "S8"
+    ],
+    "severity": "HIGH",
+    "status": "ACTIVE",
+    "trigger": "A tool reports success and 'N ops changed state', but the target file is unchanged or empty.",
+    "wrong_assumption": "`if a if cond else b != c:` compares a to c when cond is false.",
+    "root_cause": "Python parses `A if cond else B != C` as `A if cond else (B != C)`. With an empty target file the else-branch evaluated the comparison and the whole condition became the file's truthiness, so for an empty file the write was skipped while the summary still reported success. Classic silent success.",
+    "correction": "Never put a conditional expression inside an if condition alongside a comparison. Compute the operands into named variables first. Any tool that reports 'changed N' must also verify the artifact changed, and that verification belongs in a test with an initially-empty target.",
+    "oracle": "tests/test_playbook.py::MergerTest::test_add_then_reapply_is_byte_identical (starts from an empty playbook) fails if the write path regresses.",
+    "guard": "tests/test_playbook.py (18 tests, unittest)",
+    "src": [],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0011",
+    "sig": "9e09fc7f1031ac178808ecabb6cf14f74fcf88d2",
+    "kind": "FAILURE_MODE",
+    "scope": [
+     "S8"
+    ],
+    "severity": "HIGH",
+    "status": "ACTIVE",
+    "trigger": "`git status` is dirty after running the validator, in files the validator claims only to inspect.",
+    "wrong_assumption": "Re-applying deltas to the real playbook is harmless because it is idempotent.",
+    "root_cause": "Idempotent from the second application onward, not from the first. The first application rewrote the file into canonical form, so the check's own action changed the bytes it then compared, and the workspace it reported on was one it had modified.",
+    "correction": "Any check that applies, merges, migrates, or renders must operate on a temporary copy. Only then can 'bytes unchanged' be evidence. The same rule applies to tests: a test that mutates the repository it inspects is an editor, not a test.",
+    "oracle": "V-096 fails if tests leave agent/ or validation/ dirty; V-090 replays in a tempfile.TemporaryDirectory and never touches the live file.",
+    "guard": "tools/validate.py::V-090 (temp copy) + V-096 (dirty-tree guard)",
+    "src": [],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0012",
+    "sig": "fa28c462f8384da2c28fe87f5d47f689f55b67d8",
+    "kind": "FAILURE_MODE",
+    "scope": [
+     "S8"
+    ],
+    "severity": "MED",
+    "status": "ACTIVE",
+    "trigger": "A test named after a property passes, but you cannot state the mutation that would make it fail.",
+    "wrong_assumption": "A green test means the named property holds.",
+    "root_cause": "A canonical-ordering test asserted only 'one line was written', which holds regardless of ordering. A second test compared outputs from two different turn ids, so the difference it saw came from the `applied` marker, not from key order.",
+    "correction": "For each test, name the mutation that must make it fail. If you cannot, the test measures presence, not the property. Two-sided assertions catch this: assert the positive case AND the specific negative case.",
+    "oracle": "Both tests now fail if canonicalisation is removed, and the ordering test uses identical turn ids so only key order varies.",
+    "guard": "tests/test_playbook.py::test_output_is_canonical_regardless_of_input_key_order",
+    "src": [],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null
+   }
+  }
+ ]
+}

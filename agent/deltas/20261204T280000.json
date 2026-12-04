@@ -1,0 +1,89 @@
+{
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "correction": "Classify a status code BY VALUE against a table you can cite, and give every code the table does not cover an UNRECOGNISED verdict. Never test a status for zero-ness, and never infer 'failure' from the high bit. When the family has no published table at all, 'unknown' is the finding a human must resolve, not a synonym for 'broken'. Record the raw code verbatim in the output so the human can look it up themselves.",
+    "created": "2026-12-04",
+    "guard": "tests/test_enrollment_fixture.py::MdmPushTaskTest (13 tests, 17/17 mutation matrix)",
+    "harmful": 1,
+    "helpful": 0,
+    "kind": "TRAP",
+    "last_used": "2026-12-04",
+    "oracle": "bash: replace FailurePerSourcedTable's derivation with ($Code -ne 0) and the test must fail (M2)",
+    "pid": "PB-0063",
+    "root_cause": "0x82AC0204, the code the contract warns about, is an ERROR-SHAPED HRESULT: the high bit is set, so 0x82AC0204 > 0x80000000 and any sign test reads it as failure. It is not a failure. It is not even a Task Scheduler constant - every SCHED_S_ success code begins 0x0004 and the scheduler's own queued code is 0x00041325 - it is an OMA-DM client code surfacing as the task's exit code. Worse, LastTaskResult is Int32, so the value arrives as -2102656508 and an unsigned comparison silently never matches. The contract's own warning invites the shortest fix that appears to work: `-ne 0 -and -ne 0x82AC0204`, which is still a zero-ness test and calls the next unknown OMA-DM code a failure.",
+    "rrr": 1,
+    "scope": [
+     "S1",
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "src": [
+     "R-0017"
+    ],
+    "trigger": "A detector is about to decide whether a numeric status, result code or error code means failure.",
+    "wrong_assumption": "Non-zero means failed, and a high-bit code certainly means failed.",
+    "sig": "2c2e26c48781f0ee4c475fb7d78eb42450b4982e",
+    "status": "ACTIVE"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "correction": "Assert the guard CONDITION and the branch's OUTPUT, not the presence of the branch. A test that the else-clause exists passes when the if-condition is changed to $true and the else is dead; a test that a field is assigned passes when the assignment is unconditional. For every branch, ask what edit would keep it present but unreachable, and assert the thing that edit destroys. Then run the mutation and confirm it dies.",
+    "created": "2026-12-04",
+    "guard": "MdmPushTaskTest::test_service_is_three_valued_not_two + ::test_missing_scheduledtasks_module_is_unknown_not_absent + ::test_every_cause_has_an_operator_explanation",
+    "harmful": 1,
+    "helpful": 0,
+    "kind": "TRAP",
+    "last_used": "2026-12-04",
+    "oracle": "bash: change `if ($null -ne $result.PushServiceStartType)` to `if ($true)` and the test must fail (M9)",
+    "pid": "PB-0064",
+    "root_cause": "Three guards written the same day all asserted shape instead of behaviour and all survived their mutant. (M9) the three-valued null guard: its else-clause was asserted, so collapsing the condition to $true left the clause present but dead. (M10) the capability probe: Get-Command was asserted, but the field that carries its result was separately assignable to $true, so probing and then discarding the probe passed. (M7) a cause was asserted to exist somewhere in the switch, so renaming the switch case left the cause computed and unexplained. Each mutation preserved the token and destroyed the behaviour - the same family as PB-0035/0049/0052/0053.",
+    "rrr": 1,
+    "scope": [
+     "S1",
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "HIGH",
+    "src": [
+     "R-0016"
+    ],
+    "trigger": "A test asserts that a guard clause, branch, switch case or capability probe EXISTS.",
+    "wrong_assumption": "A branch that is present is a branch that runs.",
+    "sig": "688fb2ae5228e4c3fb87b8a7951f7cbb7669ee40",
+    "status": "ACTIVE"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "correction": "In a Python RAW string, write an escaped dollar as \\$ - never \\\\$ - or build the pattern with re.escape() on the literal PowerShell text. \\\\$ is an escaped backslash followed by an end-of-string anchor and will match nothing, silently, forever.",
+    "created": "2026-12-04",
+    "guard": "tests/test_enrollment_fixture.py::MdmPushTaskTest::test_unknown_oma_dm_code_is_not_reported_as_failure (re.escape-built pattern)",
+    "harmful": 1,
+    "helpful": 0,
+    "kind": "TRAP",
+    "last_used": "2026-12-04",
+    "oracle": "bash: put \\\\$ back in the pattern and the test must fail with an empty match list",
+    "pid": "PB-0065",
+    "root_cause": "A pattern matching PowerShell `elseif (($u -band ...) -eq $script:X)` was written in a raw string with \\\\$ for every dollar. The regex compiled cleanly and matched nothing, so re.findall returned [] and the test asserted nothing about an empty dict - it failed only because a later assertIn happened to name the key it expected. A silent-zero-match pattern is indistinguishable from a clean pass whenever the assertion is negative (assertNotIn / assertFalse), which is most of this repo's guard text.",
+    "rrr": 1,
+    "scope": [
+     "S8"
+    ],
+    "seen": 1,
+    "severity": "MEDIUM",
+    "src": [],
+    "trigger": "Writing a regex over PowerShell source in a Python raw string, especially one containing $ or \\.",
+    "wrong_assumption": "Because the pattern compiled, it matched something.",
+    "sig": "dde90d1fc05afb00cba41fc4e2d5b1ec09b7f454",
+    "status": "ACTIVE"
+   }
+  }
+ ],
+ "turn": "2026-12-04T00s118"
+}

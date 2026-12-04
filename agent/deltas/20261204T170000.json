@@ -1,0 +1,96 @@
+{
+  "turn": "2026-12-04T17",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0041",
+        "kind": "STRATEGY",
+        "status": "ACTIVE",
+        "severity": "MED",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T17"
+        ],
+        "supersedes": null,
+        "src": [],
+        "scope": [
+          "S5",
+          "S8"
+        ],
+        "trigger": "A surface has never executed because no host exists, and the next task would add more unexecutable code.",
+        "wrong_assumption": "The only way to raise an evidence level on a never-run phase is to write more of it.",
+        "root_cause": "For a mutating phase with no Windows host, the binding constraint is not code volume - it is that no human has ever watched the effect happen. Adding a fifth rule to a rule set nobody has applied increases the unverified surface without increasing what is known. The evidence-level path out of L0 runs through a human executing a written procedure, so the highest-value artifact is the procedure, not more source.",
+        "correction": "When a phase is blocked on execution rather than on implementation, stop implementing and write the human-executable runbook. Make it falsifiable: every step records an observation, and at least one step (the reversal) must be able to show that the claimed effect was caused by the tool rather than by something else.",
+        "guard": "tools/validate.py::V-102 (runbook must name the shipped rules, carry the reversal step, and check effective policy)",
+        "oracle": "python3 tools/validate.py | grep V-102",
+        "sig": "5a7c1e93b2d84f60a1e9c3d7b5f28416e0d9a2c4"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0042",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T17"
+        ],
+        "supersedes": null,
+        "src": [],
+        "scope": [
+          "S8"
+        ],
+        "trigger": "You mutation-test a check whose target string appears more than once.",
+        "wrong_assumption": "Replacing the first occurrence of the token disables the guard, so an escape means the check is weak.",
+        "root_cause": "str.replace(old,new,1) rewrote one occurrence out of six, leaving the identifier in place and the check correctly passing. Five of six mutations appeared to escape. I was one step from hardening a sound check against a broken harness - the failure was in the test, not the target. This is the mirror image of PB-0035: there the check was weak and the mutation honest; here the mutation was dishonest and the check was fine.",
+        "correction": "Before concluding a check is too weak, verify the mutation actually removed the thing being checked: assert the replaced occurrence count and re-read the mutated bytes. A mutation that removes 1 of 6 occurrences and calls the survivor an escape is measuring the harness.",
+        "guard": "mutation harness discipline (count occurrences and print them; asserted in this turn's matrix output)",
+        "oracle": "grep -o for the token in the mutated copy; count must be 0",
+        "sig": "8c1d4a7f2e93b6051d8f3c7a9e2b4605f1c8d3a7"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0043",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "severity": "MED",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T17"
+        ],
+        "supersedes": null,
+        "src": [],
+        "scope": [
+          "S8"
+        ],
+        "trigger": "A mutation escapes and you reach for another grep to catch it.",
+        "wrong_assumption": "Every escape is a defect in the check.",
+        "root_cause": "Mutation B renamed a section heading while leaving the actual commands in place. The procedure still existed and still worked; nothing needed catching. The check's only flaw was a vacuous 'T10' token test that could never fail meaningfully. The correct response to that escape was to DELETE the token test, not to add a stricter one.",
+        "correction": "Classify the escape before hardening. If the mutated artifact still satisfies the invariant, the mutation was not a defect and the check should not grow. A check that gets longer on every escape converges on a brittle transcription of today's document.",
+        "guard": "none - judgment call, recorded as ADVISORY rather than chased with a grep",
+        "oracle": "manual review of the mutated artifact against the stated invariant",
+        "sig": "2f9b6d1c8a47e305b2d9f4a6c8e1035748291b6d"
+      }
+    }
+  ]
+}

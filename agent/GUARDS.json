@@ -1,0 +1,746 @@
+{
+  "guards": [
+    {
+      "clause": "§4.4",
+      "id": "G-001",
+      "pid": null,
+      "status": "PASSING",
+      "where": "validate.py::V-025 / V-042"
+    },
+    {
+      "clause": "§6.3",
+      "id": "G-002",
+      "pid": null,
+      "status": "PASSING",
+      "where": "tests/test_playbook.py + V-090/V-095"
+    },
+    {
+      "clause": "§6.3",
+      "id": "G-003",
+      "pid": null,
+      "status": "PASSING",
+      "where": "tests/test_playbook.py::test_retire_high_unguarded_is_refused"
+    },
+    {
+      "clause": "§6.6",
+      "id": "G-004",
+      "pid": null,
+      "status": "PASSING",
+      "where": "tools/state.py::retrieve + validate.py::V-075 (cap 12, mutation-tested)"
+    },
+    {
+      "clause": "§17.2",
+      "id": "G-005",
+      "pid": null,
+      "status": "PASSING",
+      "where": "tools/validate.py::V-080 (secret-shaped scan; decodable formats only)"
+    },
+    {
+      "clause": "S7",
+      "id": "G-006",
+      "pid": null,
+      "status": "PASSING",
+      "where": "tools/journal.py::plan_readonly + tests/test_whatif.py (6 tests; mutation: mutating plan FAILS)"
+    },
+    {
+      "clause": "S7",
+      "id": "G-007",
+      "pid": null,
+      "status": "PASSING",
+      "where": "Invoke-AdversarialTenantIR.ps1::Invoke-JournalReverse + tools/journal.py::plan_reversal + tests/test_poc_schema.py (14 tests) + validate.py::V-099"
+    },
+    {
+      "clause": "S7",
+      "id": "G-008",
+      "pid": null,
+      "status": "PASSING",
+      "where": "Invoke-AdversarialTenantIR.ps1::Write-MutationPlan + validate.py::V-022"
+    },
+    {
+      "clause": "S2",
+      "id": "G-009",
+      "pid": "PB-0093",
+      "status": "PASSING",
+      "where": "validate.py::V-076 (printed-output check, mutation-tested) + DfciProbeTest::test_managed_verdict_prints_the_unlock_guidance - the DFCI unlock guidance now prints whenever DFCI is actually PRESENT; mutation MT-06"
+    },
+    {
+      "clause": "S3",
+      "id": "G-010",
+      "pid": null,
+      "status": "PASSING",
+      "where": "validate.py::V-024"
+    },
+    {
+      "clause": "S2",
+      "id": "G-011",
+      "pid": null,
+      "status": "PASSING",
+      "where": "validate.py::V-077 (call-or-definition scan, mutation-tested)"
+    },
+    {
+      "clause": "S5",
+      "id": "G-012",
+      "pid": null,
+      "status": "PASSING",
+      "where": "data/block-rules.json + tests/test_block_rules.py (21 tests) + validate.py::V-100"
+    },
+    {
+      "clause": "§5.4",
+      "id": "G-013",
+      "pid": null,
+      "status": "PASSING",
+      "where": "tools/validate.py::V-072 (three mandated substrings) + V-108 (single-valued keys, head resolves)"
+    },
+    {
+      "clause": "PC-017",
+      "id": "G-014",
+      "pid": null,
+      "status": "PASSING",
+      "where": "validate.py::V-002"
+    },
+    {
+      "clause": "S8",
+      "id": "G-015",
+      "pid": null,
+      "status": "PASSING",
+      "where": "validate.py::V-061"
+    },
+    {
+      "clause": "S1,S2",
+      "id": "G-016",
+      "pid": "PB-0006",
+      "status": "PASSING",
+      "where": "every phase in the registry with Implemented=$true has a matching case branch in the phase switch; S10 added this turn (was the last Implemented=$false phase with code absent)"
+    },
+    {
+      "clause": "S8",
+      "id": "G-017",
+      "pid": "PB-0007",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-026 (two-sided)"
+    },
+    {
+      "clause": "§5.4",
+      "id": "G-018",
+      "pid": "PB-0009",
+      "status": "PASSING",
+      "where": "tools/state.py (derived metrics) + validate.py::V-072"
+    },
+    {
+      "clause": "S8",
+      "id": "G-019",
+      "pid": "PB-0011",
+      "status": "PASSING",
+      "where": "validate.py::V-096"
+    },
+    {
+      "clause": "§6.3",
+      "id": "G-020",
+      "pid": "PB-0010",
+      "status": "PASSING",
+      "where": "tools/playbook.py merge idempotency"
+    },
+    {
+      "clause": "§8 S8",
+      "id": "G-021",
+      "pid": "PB-0014",
+      "status": "PASSING",
+      "where": "validate.py::V-031 (tree-sitter parse, mutation-tested)"
+    },
+    {
+      "clause": "§4.4",
+      "id": "G-022",
+      "pid": "PB-0013",
+      "status": "PASSING",
+      "where": "tests/test_enrollment_fixture.py::test_retracted_claim_is_not_reintroduced"
+    },
+    {
+      "clause": "§6.5",
+      "id": "G-023",
+      "pid": "PB-0015",
+      "status": "PASSING",
+      "where": "tests/test_playbook.py::RealRepoTest (deltas dir is append-only-valid)"
+    },
+    {
+      "clause": "§6.9",
+      "id": "G-024",
+      "pid": "PB-0016",
+      "status": "PASSING",
+      "where": "validate.py::V-097 + tools/state.py (formula in code, mutation-tested 3 ways)"
+    },
+    {
+      "clause": "§17.2",
+      "id": "G-005b",
+      "pid": "PB-0019",
+      "status": "PASSING",
+      "where": "tests/test_secret_matrix.py (18 tests; matrix fails if a rule is dropped OR a generic base64 rule returns)"
+    },
+    {
+      "clause": "S8, G-015",
+      "id": "G-025",
+      "pid": "PB-0019",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-078 (guard target existence, status-aware, mutation-tested 4 ways)"
+    },
+    {
+      "clause": "S5, G-012",
+      "id": "G-026",
+      "pid": "PB-0038",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-101 (ShouldProcess gate count == 1; S5 Mutating=$true floor; mutation-tested 8/8)"
+    },
+    {
+      "clause": "S5, G-012",
+      "id": "G-027",
+      "pid": "PB-0039",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-101 (Get-NrptPlan property guards for purpose/breaks_if_wrong/rollback/collateral under StrictMode Latest) + tests::test_block_rules.PlanEmittabilityTest"
+    },
+    {
+      "clause": "S5, G-012",
+      "id": "G-028",
+      "pid": "PB-0040",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-101 (Read-BlockRules refuses emittable rule with no collateral budget; condition asserted, not identifier)"
+    },
+    {
+      "clause": "§9.2, §11.4",
+      "id": "G-029",
+      "pid": "PB-0041",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-102 (runbook names every emittable/withdrawn rule, carries the reversal step, the NOT RUN acknowledgement and the -Effective check; mutation-tested 7/7)"
+    },
+    {
+      "clause": "§8 S1, S5",
+      "id": "G-030",
+      "pid": "PB-0044",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-103 (return-shape parity across all paths + source-ordered producer/consumer field check; mutation-tested 5/5 incl. the original bug reverted 3 ways) + tests/test_enrollment_fixture.py::ReturnShapeTest"
+    },
+    {
+      "clause": "§8 S1 EXIT",
+      "id": "G-031",
+      "pid": "PB-0047",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-104 (matrix matches its data source; every named test resolves; no evidence claim above L0 without lab attestation; a NONE detector may not claim a test; mutation-tested 5/5 with regeneration so staleness cannot mask the semantic rule) + tests/test_enrollment_fixture.py::CoverageMatrixTest"
+    },
+    {
+      "clause": "§8 S1, §4.4",
+      "id": "G-032",
+      "pid": "PB-0049",
+      "status": "PASSING",
+      "where": "tests/test_enrollment_fixture.py::MmpcChannelTest (6 tests: detector invoked not just defined, all five R-0008 value names read, every MMP-C constant carries a live SRC tag, LastError never interpreted, fixture carries a dual-enrollment case, detector holds no mutation verb); mutation-tested 7/7"
+    },
+    {
+      "clause": "§2.4, §8 S1",
+      "id": "G-033",
+      "pid": "PB-0051",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-105 (no dsregcmd invocation - two independent rules: bare token outside quotes, and quoted path to the exe; block comments stripped) - mutation-tested 8/8 including 3 true-negative cases"
+    },
+    {
+      "clause": "§8 S1, §4.4",
+      "id": "G-034",
+      "pid": "PB-0052",
+      "status": "PASSING",
+      "where": "tests/test_enrollment_fixture.py::DsregStatusTest (8 tests: purity, all 14 fields sourced, raw-tenant-name never assigned, SYSTEM context sets the flag, MDM URL never read as management, absent!=healthy, explicit UTF-8 encoding) - mutation-tested 8/8"
+    },
+    {
+      "clause": "§8 S1, §4.4",
+      "id": "G-035",
+      "pid": "PB-0053",
+      "status": "PASSING",
+      "where": "tests/test_enrollment_fixture.py::WorkplaceJoinInventoryTest (8 tests: all scope constants sourced, JoinInfo+TenantInfo both read, identifiers hashed PER ACCUMULATOR, absence!=unbound, undercount disclosed, count never a verdict, no mutation verb, hives separable) - mutation-tested 10/10"
+    },
+    {
+      "clause": "§8 S1, §4.4",
+      "id": "G-036",
+      "pid": "PB-0054",
+      "status": "PASSING",
+      "where": "tests/test_enrollment_fixture.py::ImeChannelTest + shared _PsFunctionAssertions.probe_rhs (probe-based: rejects object-initialiser assignments, so a field whose only assignment is removed now fails) - mutation-tested 11/11"
+    },
+    {
+      "clause": "§8 S1, §4.4, §6.3",
+      "id": "G-037",
+      "pid": "PB-0063",
+      "status": "PASSING",
+      "where": "tests/test_enrollment_fixture.py::MdmPushTaskTest (13 tests: queued code keyed on the constant, mask before comparison, failure only from a sourced table, UNRECOGNISED bucket, scope, provenance of every table row) - mutation-tested 17/17"
+    },
+    {
+      "clause": "§8 S1, §6.3",
+      "id": "G-038",
+      "pid": "PB-0064",
+      "status": "PASSING",
+      "where": "MdmPushTaskTest::test_service_is_three_valued_not_two + ::test_missing_scheduledtasks_module_is_unknown_not_absent + ::test_every_cause_has_an_operator_explanation (guard condition, probe result and switch coverage all asserted) - mutation-tested M9/M10/M7"
+    },
+    {
+      "clause": "§6.2",
+      "id": "G-039",
+      "pid": "PB-0065",
+      "status": "PASSING",
+      "where": "MdmPushTaskTest::test_unknown_oma_dm_code_is_not_reported_as_failure (re.escape-built pattern; \\\\$ in a raw string is an anchor, not a dollar)"
+    },
+    {
+      "clause": "§6.2",
+      "id": "G-040",
+      "pid": null,
+      "status": "PASSING",
+      "where": "validate.py::V-110 (every playbook entry carries a §6.2 status; ADD defaults to ACTIVE) - mutation: deleting one status key FAILS the check"
+    },
+    {
+      "clause": "§8 S1, §4.4, §6.3",
+      "id": "G-041",
+      "pid": "PB-0066",
+      "status": "PASSING",
+      "where": "MdmPushTaskTest::test_contract_error_code_defects_are_pinned (decimal/hex identity; 0x80180014 named verbatim from the primary table; raw-source scan so a false gloss in a COMMENT fails) - mutation-tested N7"
+    },
+    {
+      "clause": "§8 S1, §6.3",
+      "id": "G-042",
+      "pid": "PB-0066",
+      "status": "PASSING",
+      "where": "MdmPushTaskTest::test_registration_family_is_not_folded_into_enrollment + ::test_unknown_high_bit_code_is_not_called_an_action_exit_code (MREGISTER distinct from MENROLL; high-bit split ordered before the action verdict) - mutation-tested N1-N6"
+    },
+    {
+      "clause": "§8 S1, §6.3",
+      "id": "G-043",
+      "pid": "PB-0067",
+      "status": "PASSING",
+      "where": "MdmPolicySurfaceTest (9 tests: partial-by-default, UNKNOWN-not-absent, Config/Result never summed, partition named via one shared helper, no write verb, property values never emitted) - mutation-tested P1-P4/P7-P9/P11"
+    },
+    {
+      "clause": "§8 S1, §6.3",
+      "id": "G-044",
+      "pid": "PB-0068",
+      "status": "PASSING",
+      "where": "MdmPolicySurfaceTest::test_partition_is_named_in_the_operator_text + ::test_namespace_and_node_paths_are_the_documented_ones + shared Test-IsSystemContext order assertion - mutation-tested P5/P6/P12/P14/P13"
+    },
+    {
+      "clause": "§8 S1, §6.3",
+      "id": "G-045",
+      "pid": "PB-0069",
+      "status": "PASSING",
+      "where": "MdmPushServiceStateTest::test_push_task_detector_will_not_infer_trigger_start_from_silence + ::test_trigger_start_comes_from_the_triggerinfo_subkey (the claim requires PushCanRest=$true from a registry read, and the Stopped branch has three outcomes, not two) - mutation-tested P4/P14/P15/P16"
+    },
+    {
+      "clause": "§17.2",
+      "id": "G-046",
+      "pid": null,
+      "status": "PASSING",
+      "where": "MdmPushServiceStateTest::test_the_image_path_string_is_never_returned + ::test_writability_is_never_measured_or_guessed (shape reported, writability UNKNOWN, string never emitted) - mutation-tested P10"
+    },
+    {
+      "clause": "§8 S1, §6.3",
+      "id": "G-047",
+      "pid": "PB-0072",
+      "status": "PASSING",
+      "where": "ProvisioningSurfaceTest::test_the_undocumented_package_locations_tree_is_never_read + ::test_channel_is_the_documented_admin_channel_not_the_debug_one + ::test_only_two_event_ids_carry_a_published_meaning (documented surface only; undocumented PackageLocations tree absent from code and named as a refusal; only 75/76 glossed) - mutation-tested P7/P13/P15"
+    },
+    {
+      "clause": "§8 S1, §6.3",
+      "id": "G-048",
+      "pid": "PB-0073",
+      "status": "PASSING",
+      "where": "ProvisioningSurfaceTest::test_absence_is_never_worded_as_a_clean_result + ::test_presence_is_not_a_verdict (a zero-package note states its scope and refuses the 'clean' inference; package presence is never called malicious) - mutation-tested P18"
+    },
+    {
+      "clause": "§4.6, §11",
+      "id": "G-049",
+      "pid": "PB-0075",
+      "status": "PASSING",
+      "where": "validate.py::V-111 (check_no_post_run_revert: a digest-pinned file recorded from a committed state must still match HEAD) - mutation-tested both ways 2026-12-04"
+    },
+    {
+      "clause": "§8 S1, §6.3",
+      "id": "G-050",
+      "pid": "PB-0076",
+      "status": "PASSING",
+      "where": "RogueDeviceArtifactTest::test_signatures_are_the_first_party_tool_defaults + ::test_extension_alone_is_not_a_signature + ::test_a_clean_result_is_scoped_to_the_roots_actually_searched (first-party default filenames only; .json/.pfx asserted absent; negative result scoped to the roots searched) - mutation-tested P1/P4/P5/P6/P15"
+    },
+    {
+      "clause": "§17.2",
+      "id": "G-051",
+      "pid": "PB-0077",
+      "status": "PASSING",
+      "where": "RogueDeviceArtifactTest::test_content_is_never_read + ::test_detector_is_read_only (credential stores are hashed, never opened; ContentRead=$false is machine-visible) - mutation-tested P3/P8/P11"
+    },
+    {
+      "clause": "§4.4",
+      "id": "G-052",
+      "pid": "PB-0078",
+      "status": "PASSING",
+      "where": "EnrollmentTaskProbeTest::test_the_sourced_constant_is_used_not_a_literal_copy - the task-path literal occurs exactly once, in its own # SRC: definition; mutation-tested P1"
+    },
+    {
+      "clause": "§2.3",
+      "id": "G-053",
+      "pid": "PB-0079",
+      "status": "PASSING",
+      "where": "EnrollmentTaskProbeTest::test_enumeration_failure_is_unknown_not_absent + ::test_cmdlet_absent_is_also_null - the read must be able to throw, the call must not silence, and the catch must keep UNKNOWN ($null) distinct from absent ($false); mutation-tested P2/P3/P4/P5"
+    },
+    {
+      "clause": "§7.3, §13.0",
+      "id": "G-054",
+      "pid": "PB-0080",
+      "status": "PASSING",
+      "where": "DeclaredConfigurationTest - the documented RefreshInterval URI is a CONFIGURATION INTENT, the applied cadence is never derived from the documented default, and IsPartialRead stays true; mutation-tested P5/P6/P7/P8/P9/P10"
+    },
+    {
+      "clause": "§8 S2",
+      "id": "G-055",
+      "pid": "PB-0081",
+      "status": "PASSING",
+      "where": "DeviceLinkDeclarationTest - the six-name union of three disagreeing lists is probed, and each name records which sources publish it; mutation M1/M12"
+    },
+    {
+      "clause": "§8 S2 step 1",
+      "id": "G-056",
+      "pid": "PB-0079",
+      "status": "PASSING",
+      "where": "DeviceLinkPrivilegeTest - SeSystemEnvironmentPrivilege is enabled before any firmware read, the prior state is RECORDED before being changed, restore sits in a finally block, and 1300 ERROR_NOT_ALL_ASSIGNED is treated as failure; found by V-026, 6/6 mutants killed"
+    },
+    {
+      "clause": "§2.4, §17.2",
+      "id": "G-057",
+      "pid": "PB-0060",
+      "status": "PASSING",
+      "where": "DeviceLinkSafetyTest - no SetFirmwareEnvironmentVariableW reachable from the S2 phase, no token reader, nothing formats the firmware buffer, journal carries variable NAMES only with null sha/length; mutation M6/M8/M13"
+    },
+    {
+      "clause": "S2",
+      "id": "G-058",
+      "pid": "PB-0083",
+      "status": "PASSING",
+      "where": "DeviceLinkSafetyTest::test_excluded_marker_namespace_never_reaches_code - the L1 Autopilot-marker namespace is asserted absent from executable code, so it cannot be re-added without a new source"
+    },
+    {
+      "clause": "§6.1",
+      "id": "G-059",
+      "pid": "PB-0079",
+      "status": "PASSING",
+      "where": "DeviceLinkThreeValuedTest - absent is Win32 203 and nothing else; every other error is Unreadable; API-missing and all-unreadable both yield UNKNOWN, never a clean verdict; mutation M2/M3/M4/M5"
+    },
+    {
+      "clause": "§6.1",
+      "id": "G-060",
+      "pid": "PB-0085",
+      "status": "PASSING",
+      "where": "DeviceLinkPrivilegeTest::test_privilege_failure_is_unknown_not_clean - slices to a newline-anchored closing brace, not the first '}', which sits inside a '{0}' format placeholder; mutation P5 still killed after the fix"
+    },
+    {
+      "clause": "§8 S8",
+      "id": "G-061",
+      "pid": "PB-0086",
+      "status": "PASSING",
+      "where": "FirmwareMarshallingTest - the P/Invoke buffer parameter is [Out] byte[] and the call site's THIRD ARGUMENT is $buf (positional, not substring); mutation A1/A4"
+    },
+    {
+      "clause": "§8 S2",
+      "id": "G-062",
+      "pid": "PB-0087",
+      "status": "PASSING",
+      "where": "FirmwareMarshallingTest - no write-through to a value-type struct field in either privilege path; the whole field is assigned from a boxed struct; mutation A2/A3"
+    },
+    {
+      "clause": "§8 S2",
+      "id": "G-063",
+      "pid": "PB-0088",
+      "status": "PASSING",
+      "where": "AssociationTokenReadTest - the firmware buffer is sliced to the returned length before hashing or decoding; the call site passes $rc, not $bufferSize; mutation MT-01/MT-02/MT-03"
+    },
+    {
+      "clause": "§8 S2",
+      "id": "G-064",
+      "pid": "PB-0089",
+      "status": "PASSING",
+      "where": "AssociationTokenReadTest - every assignment projecting claim names must reduce to .Count; guards the ASSIGNMENT, not the safe initialiser; mutation MT-05"
+    },
+    {
+      "clause": "§8 S2",
+      "id": "G-065",
+      "pid": "PB-0090",
+      "status": "PASSING",
+      "where": "AssociationTokenSurfacingTest - the forensic read reaches both the S2 report and the S2 journal; a field with zero readers fails the build; mutation MT-08"
+    },
+    {
+      "clause": "§17.2",
+      "id": "G-066",
+      "pid": "PB-0091",
+      "status": "PASSING",
+      "where": "AssociationTokenSurfacingTest - no Write-Output indexes or enumerates the claims object, so no claim value can reach scrollback; mutation MT-07"
+    },
+    {
+      "clause": "§8 S2",
+      "id": "G-067",
+      "pid": "PB-0092",
+      "status": "PASSING",
+      "where": "DfciProbeTest - each DFCI name is bound to the exact namespace R-0036 sources; the Device Link GUID is unusable for DFCI; mutation MT-01/MT-09"
+    },
+    {
+      "clause": "§8 S10",
+      "id": "G-068",
+      "pid": "PB-0094",
+      "status": "PASSING",
+      "where": "SecureBootTrustChainTest - the rotation verdict branches only on UEFICA2023Status; WindowsUEFICA2023Capable is reported but never used in a verdict condition; mutation MT-01"
+    },
+    {
+      "clause": "§8 S10",
+      "id": "G-069",
+      "pid": "PB-0095",
+      "status": "PASSING",
+      "where": "SecureBootTrustChainTest - failure is InProgress + non-zero UEFICA2023Error, with the event id carried into the reason; no 'Failed' status exists; mutation MT-02/MT-12"
+    },
+    {
+      "id": "G-070",
+      "clause": "§6.10, §8 S2",
+      "pid": "PB-0096",
+      "status": "PASSING",
+      "where": "validate.py::V-113 - guards 1300, $isGzip, $dfciTotal; each test must assert the condition that consumes the token, not its presence; self-tested both ways (hollow test -> FAIL, repaired test -> PASS); mutation harness /tmp/mut38.py 6/6"
+    },
+    {
+      "id": "G-071",
+      "clause": "§8 S2 step 2/3",
+      "pid": "PB-0098",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::NamespaceEnumerationTest - enum status is three-valued (AVAILABLE/UNAVAILABLE/FAILED), a non-zero return is FAILED before parsing, and the unknown-variable predicate is asserted whole with its negations absent; mutation 10/10 (/tmp/mut39.py)"
+    },
+    {
+      "id": "G-072",
+      "clause": "§8 S8",
+      "pid": "PB-0097",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::BodyExtractionHygieneTest - every function-body extraction uses function_body(), which ends at the next function of ANY name; the test file is itself scanned for hand-written named boundaries"
+    },
+    {
+      "id": "G-073",
+      "clause": "§8 S2 step 2/3, §8 S8",
+      "pid": "PB-0099",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::EnumerationSurfacingTest (5 tests) - the enumeration's three outcomes render three different ways, the 'clean' claim is nested in the final else (not merely later), and names+status travel into the journal bound to live values; mutation 8/8 (/tmp/mut40.py)"
+    },
+    {
+      "id": "G-074",
+      "clause": "§8 S2 (S2-03)",
+      "pid": "PB-0100",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::OobeNetworkGuardTest (10 tests) - FORCED_NETWORK_FLAG probed three-valued from byte 0 with a >=4-byte gate; only 0/1 are documented so other bytes are UNKNOWN; AUTOPILOT_MARKER never used as an enrollment oracle; mutation 10/10 (/tmp/mut41.py)"
+    },
+    {
+      "id": "G-075",
+      "clause": "§8 S2 EXIT clause 4 (S2-05)",
+      "pid": "PB-0102",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::SecureBootKeyStoreTest (8 tests) - PK/KEK/db/dbx read from TWO namespaces, hash over returned bytes only, no write path, absent dbx rendered legitimate, revocation currency UNKNOWN by construction; mutation 10/10 (/tmp/mut42.py)"
+    },
+    {
+      "id": "G-076",
+      "clause": "§8 S3 (S3-01)",
+      "pid": "PB-0103",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::WpbtForensicsTest (10 tests) - WPBT detected from the ACPI enumeration with the count taken from EnumSystemFirmwareTables (never the single-table read), the size probe treated as a required-size not a failure, NOT-SEEN and UNKNOWN rendered differently, an absent wpbbin.exe rendered as proving nothing, DisableWpbtExecution read and never set; mutation 10/10 on first pass (/tmp/mut43.py)"
+    },
+    {
+      "id": "G-077",
+      "clause": "§8 S3 (S3-02)",
+      "pid": "PB-0104",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::PxeExposureTest (11 tests) - CVE-2026-97631 exposure assessed from firmware boot-order POSITION (network entry before disk entry) while PatchState stays UNKNOWN by construction; unreadable boot order is UNKNOWN, missing displayorder is a coverage gap, hint miss is a non-detection, no invented BootOrder property on Win32_BIOS, no bcdedit write; mutation 11/11 on first pass (/tmp/mut44.py)"
+    },
+    {
+      "id": "G-078",
+      "status": "PASSING",
+      "surface": "S3",
+      "title": "Hydroph0bia detects the attribute, not the presence",
+      "path": "tests/test_device_link.py",
+      "test": "SecureFlashShadowTest",
+      "covers": [
+        "R-0045",
+        "R-0046",
+        "PB-0105"
+      ],
+      "checks": [
+        "attribute-aware Ex call is the ONLY variable read; the attribute-blind W call is never bound",
+        "the non-volatile bit is 0x00000001 and 0x1 SET maps to NON-VOLATILE-SHADOW (direction asserted, not just labels)",
+        "no verdict keys on presence alone",
+        "absence yields NOT-OBSERVED and PatchState is UNKNOWN in every assignment",
+        "non-Insyde yields NOT-APPLICABLE; unreadable vendor yields UNKNOWN, never 'not affected'",
+        "a Win32 error is never folded into absence",
+        "no Set/Delete variable binding exists anywhere in the file; privilege restored in a finally block",
+        "CVE-2025-47827 (unresolved) is never cited"
+      ],
+      "created": "2026-12-04",
+      "clause": "§8 S3 (S3-03)",
+      "pid": "PB-0105"
+    },
+    {
+      "id": "G-079",
+      "status": "PASSING",
+      "surface": "S3",
+      "clause": "§8 S3 (S3-04)",
+      "pid": "PB-0106",
+      "title": "CVE remediation status is five dated phases, never one word",
+      "path": "tests/test_device_link.py",
+      "test": "FirmwareCveLifecycleTest",
+      "covers": [
+        "R-0047",
+        "PB-0106"
+      ],
+      "checks": [
+        "all five phases plus firmware_state exist as separate fields",
+        "no Patched/Fixed/Vulnerable boolean can appear in a lifecycle row",
+        "FirmwareState is UNKNOWN in every assignment and never derived from a date",
+        "merged-before-published is detected and SURFACED in the note, not just computed",
+        "an unparseable date is reported, never silently skipped",
+        "a blank phase is recorded as a data gap, not rendered as not-applicable",
+        "exploitation status is read from data, never asserted in code, and CVSS never implies activity",
+        "no HTTP client exists in the function (the artifact never phones home)",
+        "the render prints all five phase lines and never claims device protection",
+        "the journal action appears exactly once"
+      ],
+      "created": "2026-12-04"
+    },
+    {
+      "id": "G-080",
+      "status": "PASSING",
+      "surface": "S3",
+      "clause": "§8 S3",
+      "pid": "PB-0107",
+      "title": "dbx content is counted and classified, never judged by presence",
+      "path": "tests/test_device_link.py",
+      "test": "EfiSignatureListParserTest",
+      "covers": [
+        "R-0049",
+        "R-0050",
+        "PB-0107"
+      ],
+      "checks": [
+        "the placeholder requires BOTH the SHA-256 type GUID and all-zero data (little-endian GUID fixture)",
+        "empty, placeholder-only, malformed and unreadable are four distinct states",
+        "each failure branch assigns ITS OWN state (absent->EMPTY, failed read->UNREADABLE, never folded)",
+        "Currency is UNKNOWN in every assignment; entry count never implies it",
+        "the placeholder branch keys on the PARSE RESULT, never on $result.DbxPresent",
+        "a zero SignatureSize, a list past the buffer, and a non-multiple payload are MALFORMED not crashes",
+        "no Set/Delete variable binding appears in the dbx functions",
+        "privilege restored in a finally block",
+        "the render never asserts currency and warns that rewriting dbx is a bricking path"
+      ],
+      "created": "2026-12-04"
+    },
+    {
+      "id": "G-081",
+      "status": "PASSING",
+      "surface": "S3",
+      "clause": "§8 S3",
+      "pid": "PB-0108",
+      "title": "S3 completeness is measured against the contract's CVE list, not the backlog",
+      "path": "tools/validate.py",
+      "test": "check_s3_cve_enumeration (V-114)",
+      "covers": [
+        "PB-0108"
+      ],
+      "checks": [
+        "every CVE id appearing in the contract's S3 section must be enumerated in the STATE-INDEX"
+      ],
+      "created": "2026-12-04"
+    },
+    {
+      "clause": "§6.9",
+      "id": "G-082",
+      "pid": "PB-0109",
+      "status": "PASSING",
+      "where": "tests/test_state.py::StabilizationMandateTest (7 tests; 11/11 mutants killed)"
+    },
+    {
+      "clause": "§13.0",
+      "id": "G-083",
+      "pid": "PB-0110",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::S10RotationIsNecessaryNotSufficientTest (5 tests; 7/7 mutants killed)"
+    },
+    {
+      "clause": "§8 S3",
+      "id": "G-084",
+      "pid": "PB-0108",
+      "status": "PASSING",
+      "where": "tools/validate.py::V-114 (contract-derived CVE denominator)"
+    },
+    {
+      "clause": "§6.1",
+      "id": "G-085",
+      "pid": "PB-0101",
+      "status": "PASSING",
+      "where": "mutation harnesses mut38..mut48: anchor-uniqueness asserted, AMBIGUOUS reported"
+    },
+    {
+      "clause": "§8 S3",
+      "id": "G-086",
+      "pid": "PB-0111",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::DriverHubVersionOrderingTest + DriverHubWorstCaseTest + DriverHubExposureStateTest (16 tests; 18/18 mutants killed incl. 4 against the Python reference)"
+    },
+    {
+      "clause": "§4.3",
+      "id": "G-087",
+      "pid": "PB-0112",
+      "status": "PASSING",
+      "where": "tools/s3_coverage.py --check: S3-06 row present; V-114 requires every contract S3 CVE enumerated"
+    },
+    {
+      "clause": "§6.4",
+      "id": "G-088",
+      "pid": "PB-0114",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::BatonDropRevocationStateTest::test_observed_flag_gates_the_masking - nothing may intervene between the null default and the observed gate; verified against BOTH the unmutated source (passes) and the $observed=$true mutant (fails)"
+    },
+    {
+      "clause": "§8 S3",
+      "id": "G-089",
+      "pid": "PB-0115",
+      "status": "PASSING",
+      "where": "tools/s3_coverage.py renders the §8 S3 EXIT table from docs/s3-coverage.json::exit_status; V-112 fails on staleness, V-114 cross-checks the matrix against the contract-named CVEs"
+    },
+    {
+      "clause": "§8 S3",
+      "id": "G-090",
+      "pid": "PB-0116",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::WdacPolicyPostureTest (9) + WdacWpbtCoverageTest (11) - posture mapping, audit-outranks-UMCI, no-deploy, unreadable-log; 20/20 mutants killed incl. 4 against the Python reference"
+    },
+    {
+      "clause": "§4.3",
+      "id": "G-091",
+      "pid": "PB-0117",
+      "status": "PASSING",
+      "where": "docs/s3-coverage.json S3-08 row + tools/s3_coverage.py derives the open-artifact count (V-112 regenerates; V-114 cross-checks the contract CVE list)"
+    },
+    {
+      "clause": "§8 S3",
+      "id": "G-092",
+      "pid": "PB-0118",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::WinReCoverageReductionTest (8) + ReAgentXmlClaimTest (4) + WinReArtifactStateTest (9) - image absence is healthy when registered; 19/19 mutants killed incl. 4 against the Python reference"
+    },
+    {
+      "clause": "§2.4",
+      "id": "G-093",
+      "pid": "PB-0119",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::WinReArtifactStateTest::test_reagentc_is_invoked_with_info_only - every & reagentc call must be /info (allowed set), after comments AND literals are stripped"
+    },
+    {
+      "id": "G-094",
+      "pid": "PB-0120",
+      "status": "PASSING",
+      "clause": "§8 S3, §4.6",
+      "where": "tests/test_device_link.py::S3ExitAuditorTest - the auditor's brace scanner is tested against regex literals, block comments and doubled quotes; the end-to-end case runs the tool against a mutated copy of the repo and requires a non-zero exit"
+    },
+    {
+      "id": "G-095",
+      "pid": "PB-0121",
+      "status": "PASSING",
+      "clause": "§8 S3 EXIT",
+      "where": "tools/validate.py::check_s3_exit_clause (V-115) - recomputes the EXIT verdict from the code and fails if docs/s3-coverage.json disagrees in either direction"
+    }
+  ],
+  "version": 1
+}

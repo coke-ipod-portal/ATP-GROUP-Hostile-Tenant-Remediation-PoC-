@@ -1,0 +1,64 @@
+{
+ "turn": "2026-12-04T00s180",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0034"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0086",
+    "scope": [
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A P/Invoke is declared and called in a runtime you cannot execute here (no pwsh, no Windows), and the declaration looks plausible.",
+    "wrong_assumption": "The signature is a detail; if the code reads correctly it will work.",
+    "root_cause": "GetFirmwareEnvironmentVariableW was declared with IntPtr pBuffer while the call site passed a managed byte[]. PowerShell has no byte[] to IntPtr conversion, so every invocation threw BEFORE reaching the native function; the catch recorded Unreadable for all six variables and the detector could never report ASSOCIATED. It was honest and useless simultaneously - the report always said UNKNOWN, which is defensible-sounding and therefore never investigated. Nothing in the repo could catch it: no pwsh, no firmware, and the suite asserts on source text.",
+    "correction": "When a declaration cannot be executed here, assert the CONTRACT between the declaration and its call site - parameter count, parameter TYPES versus the argument expressions - as a structural test. A signature/argument mismatch is not an edge case, it is a permanently dead branch, so it gets the same mutation discipline as a code path.",
+    "oracle": "bash: python3 /tmp/mut33.py -> 4/4 killed; reverting to IntPtr fails ::test_buffer_parameter_is_a_marshalled_array_not_an_intptr",
+    "guard": "tests/test_device_link.py::FirmwareMarshallingTest (4 tests) - mutation 4/4",
+    "sig": "41b727d2dbe3162e8c0a685998d291680ffb7d23"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0034"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "pid": "PB-0087",
+    "scope": [
+     "S2",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "trigger": "PowerShell assigns into a field of a struct field: $obj.Sub.Field = $value where Sub is a value type.",
+    "wrong_assumption": "It is a normal member assignment, so it sticks.",
+    "root_cause": "PowerShell returns a COPY when it reads a value-type field. $tp.Privilege.Luid = $luid writes into that temporary, which is discarded, so the struct reaches the native call with Luid = 0. AdjustTokenPrivileges then returns TRUE because it adjusted a privilege of zero - a success-shaped failure. The same shape in the disable path leaks the privilege for the process lifetime, a security side effect of an audit.",
+    "correction": "Build the inner struct as its own boxed variable, set its fields, then assign the WHOLE field ($attr = New-Object ...; $tp.Privilege = $attr). Reading .Field for a test is fine - only writes are lost - and a comment saying so stops a future cleanup from re-introducing the write-through.",
+    "oracle": "bash: rewrite either path as $tp.Privilege.Luid = ... and ::test_struct_field_assignment_goes_through_a_whole_value fails (mutants A2/A3)",
+    "guard": "tests/test_device_link.py::FirmwareMarshallingTest::test_struct_field_assignment_goes_through_a_whole_value + ::test_both_privilege_paths_use_the_whole_field_form",
+    "sig": "d4b981a1749f0c4cf2ed89f46714888acd338c3b"
+   }
+  }
+ ]
+}

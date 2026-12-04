@@ -1,0 +1,36 @@
+{
+ "turn": "2026-12-04T00s119",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0066",
+    "kind": "TRAP",
+    "scope": [
+     "S1",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "status": "ACTIVE",
+    "trigger": "A detector is being written for an error-code or numeric-constant family.",
+    "wrong_assumption": "The code family named in the contract is the whole family, and the contract's gloss of each code is its meaning.",
+    "root_cause": "Two distinct failures met in one table. FIRST: the contract's §8 S1 code list mixes facilities - 0x8018xxxx is MENROLL (enrollment) and 0x8019xxxx is MREGISTER (registration), and Microsoft documents MREGISTER only as far as 0x8019000E, so 0x80190190 is a real HRESULT in a known family with no published value. A classifier written from the contract recognises 0x8018 but calls 0x8019 an 'action exit code'. SECOND, and worse: the contract presents DECIMAL and HEX for the same integer as two different codes with two different meanings (2149056522 == 0x8018000a exactly), and glosses 0x80180014 as 'Device Association Tag is not valid' when Microsoft defines it as MENROLL_E_DEVICENOTSUPPORTED. Both read as authoritative because they sit in a numbered list beside correct values. A constant table inherits its structure from whoever wrote the list, including its arithmetic errors.",
+    "correction": "Before implementing a code table, convert every code to one radix and check for collisions - two IDs that differ only by radix are ONE code, and a table keyed on both reports one condition twice. Then resolve each code against the primary table and record the documented NAME verbatim; where the value is undocumented, say so and emit an UNRECOGNISED verdict instead of inventing a meaning. Separate facilities by their prefix, not by their prose. And when a false meaning must be excluded, scan the RAW source including comments: a stripped scan cannot see a false claim, because prose is where claims live.",
+    "oracle": "bash: put the contract's 0x80180014 gloss in a comment and ::test_contract_error_code_defects_are_pinned must fail (N7)",
+    "guard": "tests/test_enrollment_fixture.py::MdmPushTaskTest::test_contract_error_code_defects_are_pinned + ::test_registration_family_is_not_folded_into_enrollment + ::test_unknown_high_bit_code_is_not_called_an_action_exit_code - mutation-tested 7/7",
+    "src": [
+     "R-0018",
+     "R-0019"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "sig": "c377539306f2839964dc16d409356b55ac6ecdb7"
+   }
+  }
+ ]
+}

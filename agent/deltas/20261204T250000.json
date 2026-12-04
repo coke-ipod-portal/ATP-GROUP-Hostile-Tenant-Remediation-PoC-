@@ -1,0 +1,87 @@
+{
+  "ops": [
+    {
+      "entry": {
+        "correction": "For every human-readable state file, assert the NUMBER and the STRUCTURE, not the key's presence: one line per mandated key, an explicit line cap, the named HEAD must be an ancestor of HEAD and at most one commit behind it (a resolve-only rule passes on a commit three turns old - mutation M1a proved it), digests recomputed from bytes, counts recomputed from the source of truth, and a summary that agrees with the registry it summarises. Give these checks an offline oracle: derive the expected value from the same files the document describes.",
+        "created": "2026-12-04",
+        "guard": "tools/validate.py::V-106 V-107 V-108 V-109",
+        "harmful": 1,
+        "helpful": 0,
+        "kind": "TRAP",
+        "last_used": "2026-12-04",
+        "oracle": "bash: mutate the stated number in MAINTENANCE.md / HANDOFF.md / records.json, run tools/validate.py, expect the matching V-10x to FAIL (16/16 killed)",
+        "pid": "PB-0057",
+        "root_cause": "V-072 asserted the substrings 'cursor:', 'next action' and 'start command:' appear in HANDOFF.md; V-074 asserted records.json parses; nothing compared any NUMBER to the repository. On 2026-12-04 the result was five simultaneous false statements under a GREEN build: HANDOFF carried two 'last green:' lines, the older naming a commit five turns stale, and ran 24/20 lines; MAINTENANCE claimed 14 row-gaps (9), 187 tests (198), an empty RESEARCH.jsonl (12 claims) and a DRIFT history ending at turn 3 (21); records.json claimed 41 checks, 187 tests, a stale PoC digest and a guards_summary disagreeing with GUARDS.json. This is PB-0054's family - assert the value, not the token - applied to prose, where the token survives as easily in a paragraph as in an initialiser.",
+        "rrr": 1,
+        "scope": [
+          "S8",
+          "S9"
+        ],
+        "seen": 1,
+        "severity": "HIGH",
+        "sig": "07a90bb487388a6cda5972a422ca7493126c78c1",
+        "src": [],
+        "status": "ACTIVE",
+        "supersedes": null,
+        "trigger": "The validator is GREEN and you are about to report a memory file as current.",
+        "wrong_assumption": "A check that confirms a key EXISTS somewhere in the document confirms the claim it makes is true."
+      },
+      "op": "ADD"
+    },
+    {
+      "entry": {
+        "correction": "Before trusting a new check, run it against a KNOWN-GOOD repository state and require PASS. If it fails there, the check is wrong, not the repo. For self-describing artifacts (a record of the run that includes the check), compare against the tally that holds IF the check passes - expected pass = current+1, fail unchanged. Then mutate to confirm it can also fail. Both directions or it is not a guard.",
+        "created": "2026-12-04",
+        "guard": "tools/validate.py::V-107 rule 4, V-109 self-referential comparison (+1 pass)",
+        "harmful": 1,
+        "helpful": 0,
+        "kind": "TRAP",
+        "last_used": "2026-12-04",
+        "oracle": "bash: run the new check on the repaired tree (must PASS), then break the thing (must FAIL)",
+        "pid": "PB-0058",
+        "root_cause": "V-107's first DRIFT rule required TURNLOG's verbatim turn id ('2026-12-04T00') to appear in the DRIFT text. That can never happen: the ledger's ids are not lexicographically ordered (T00 is appended after T23) and DRIFT uses prose labels ('turn 22'). The rule therefore failed no matter how honest the document was - a check that no correct repository can satisfy, which is strictly worse than no check, because it trains the reader to ignore the failure. V-109 had the same defect in a subtler form: it compared records.json to the CURRENT half-finished tally, so its own failure made the record permanently wrong ('check_split.fail 1 != 0' looping four times).",
+        "rrr": 1,
+        "scope": [
+          "S8"
+        ],
+        "seen": 1,
+        "severity": "HIGH",
+        "sig": "dd11b79af771671b0e4b5e39f5543caa6b4cb012",
+        "src": [],
+        "status": "ACTIVE",
+        "supersedes": null,
+        "trigger": "You have written a new validator check and it passes on the repository. You move on.",
+        "wrong_assumption": "A check that passes when the repository is correct is a correct check."
+      },
+      "op": "ADD"
+    },
+    {
+      "entry": {
+        "correction": "Pin the harness: after copying, assert the copy's sha256 equals the source's and print it. Print a baseline failure set before scoring. When a survivor appears, verify BOTH that the mutation applied (compare the mutated text to the original, print NO-OP when equal) and that the mutated file is the one being read.",
+        "created": "2026-12-04",
+        "guard": "/tmp/mutStab harness: sha256 pin + NO-OP detection + baseline subtraction",
+        "harmful": 1,
+        "helpful": 0,
+        "kind": "TRAP",
+        "last_used": "2026-12-04",
+        "oracle": "bash: sha256sum src dst before the loop; print 'NO-OP' when mutated == original",
+        "pid": "PB-0059",
+        "root_cause": "The third explanation is that the harness is not running the code you think. A 'cp tools/validate.py' into the scratch tree silently did not take, so 15 mutations were scored against the OLD validator: two 'survivors' (M1a stale head, M5a wrong gap count) were re-tests of rules that had been fixed minutes earlier, and I nearly rewrote correct checks because of it. A third survivor (M7) was a buggy MUTATION, not a weak check - a chained .replace() consumed the text the second replace needed, so the defect was never introduced.",
+        "rrr": 1,
+        "scope": [
+          "S8"
+        ],
+        "seen": 1,
+        "severity": "HIGH",
+        "sig": "fab3d8602681c61085722a5a326d58952d2efc76",
+        "src": [],
+        "status": "ACTIVE",
+        "supersedes": null,
+        "trigger": "A mutation matrix reports SURVIVED twice in a row on mutations you are confident the check covers.",
+        "wrong_assumption": "The only explanations for a survivor are a weak check or an inapplicable mutation."
+      },
+      "op": "ADD"
+    }
+  ],
+  "turn": "2026-12-04T00stabilize"
+}

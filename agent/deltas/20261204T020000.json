@@ -1,0 +1,87 @@
+{
+ "turn": "2026-12-04T02",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0007",
+    "sig": "3152c70d3ef17aaeabf27bbcc8c5755abe220eb5",
+    "kind": "FAILURE_MODE",
+    "scope": [
+     "S8"
+    ],
+    "severity": "HIGH",
+    "status": "ACTIVE",
+    "trigger": "A validator check fails and the cheapest way to make it pass is to add a string or a comment to the source.",
+    "wrong_assumption": "If the gate's identifier appears in the file, the gate exists.",
+    "root_cause": "Presence checks measure text, not behaviour. They invert the incentive: the agent optimises the artefact the check reads, not the property the check is meant to protect. This is Goodhart's law with a compiler.",
+    "correction": "Never satisfy a check by editing text to match it. Either implement the behaviour, or split the check so it only asserts what can actually be observed at the current implementation stage, and record which of the two you did. When a check demands a symbol that does not yet belong in the code, the check is wrong, not the code.",
+    "oracle": "V-026 is two-sided: it FAILs when a firmware phase is marked Implemented without privilege handling, and is NOT RUN while no firmware phase is implemented.",
+    "guard": "tools/validate.py::V-026 (two-sided, verified by mutation)",
+    "src": [],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0008",
+    "sig": "906e3a036dece74a70a81a99023bb344e21ea5f3",
+    "kind": "FAILURE_MODE",
+    "scope": [
+     "S8"
+    ],
+    "severity": "HIGH",
+    "status": "ACTIVE",
+    "trigger": "A new structural check reports a violation in code you just wrote and believe is compliant.",
+    "wrong_assumption": "A regex with re.S and a lazy quantifier is anchored to the record I am thinking about.",
+    "root_cause": "`re.S` plus `.*?` crosses record boundaries in line-oriented data (one object per line). The match started at the S2 line and completed at S7's `Implemented = $true`, inventing a violation.",
+    "correction": "Structural checks over line-oriented data must be line-scoped. Match per line, then aggregate. Any new check must be run against a deliberately mutated copy to prove it (a) fires on the violation and (b) stays quiet on the clean tree before it is trusted.",
+    "oracle": "Mutate the S2 registry line to Implemented = $true; V-026 must FAIL. Restore; V-026 must be NOT RUN.",
+    "guard": "tools/validate.py::V-026 mutation spot-check (performed 2026-12-04, not yet automated)",
+    "src": [],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0009",
+    "sig": "c0faea89523b71d41ae8d7594a72a5c5e6ca1a75",
+    "kind": "FAILURE_MODE",
+    "scope": [
+     "S8",
+     "S9"
+    ],
+    "severity": "MED",
+    "status": "ACTIVE",
+    "trigger": "You are about to write HANDOFF.md, and it quotes a pass/fail/not-run count.",
+    "wrong_assumption": "The counts I saw a few commands ago are still the counts.",
+    "root_cause": "HANDOFF.md is written near the end of the turn but the validator usually runs again afterwards, so any embedded count is stale by construction whenever the tree changes. A stale count in the handoff is how the next model inherits a false belief about the repository.",
+    "correction": "Either run the validator after the last edit and derive the handoff numbers from that run, or put no numbers in the handoff and reference the command instead. Prefer the command: it cannot go stale.",
+    "oracle": "The counts in HANDOFF.md match a fresh `python3 tools/validate.py` run performed after the final file edit.",
+    "guard": "validate.py::V-075 (planned: compare handoff counts to live run)",
+    "src": [],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null
+   }
+  }
+ ]
+}
