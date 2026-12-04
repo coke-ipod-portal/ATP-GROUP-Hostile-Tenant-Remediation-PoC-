@@ -140,6 +140,41 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   claims invites a report to state UNVERIFIED evidence as fact.
 
 ### Added
+- **S2-03: the OOBE network guard — and a contract error it exposed (R-0039).**
+  The contract's S2 section writes `Autopilot_Marker (FORCED_NETWORK_FLAG)` as
+  though those were one artifact. They are two, and conflating them would have
+  produced a false positive on the single question the compliance claim rests on:
+  - **`FORCED_NETWORK_FLAG`** is the firmware carrier of the TenantLockdown CSP
+    (`./Vendor/MSFT/TenantLockdown/RequireNetworkInOOBE`). A four-byte value with
+    `byte[0] = 1` forces a network connection at OOBE, and because it lives in
+    firmware it survives a re-image. Dell — a first-party OEM — documents reading
+    and writing it in its own BIOS tooling, noting it is *"part of the operating
+    system and not part of the managed BIOS"*.
+  - **`AUTOPILOT_MARKER`** is a separate device-identity marker, and a
+    Microsoft-hosted answer states it *"cannot be used to identify whether a
+    device is enrolled in Autopilot"* because firmware creates it only **after**
+    registration.
+
+  So a set flag proves OOBE will demand a network — which on a hostile-tenant
+  device is exactly what blocks offline recovery — and it proves **nothing** about
+  enrollment. `Get-OobeNetworkGuardState` reads it three-valued
+  (`FORCED`/`NOT-FORCED`/`UNKNOWN`) from byte 0, requires the value to be at least
+  four bytes before testing that byte, and treats any first byte other than 0 or 1
+  as `UNKNOWN` rather than guessing vendor semantics. It cross-checks the claimed
+  GUID against the S2 enumeration and reports any *other* variable found in that
+  namespace.
+
+  The pre-existing guard **banned** this GUID outright on L1 evidence. It was
+  replaced rather than deleted, by a narrower and stronger rule: the flag may be
+  probed, but the enrollment marker may never decide enrollment. Banning the flag
+  now would ban a sourced detector.
+
+  Mutation: **7/10** first pass. The one that mattered was `O-09` — disabling the
+  `UNKNOWN` branch with `elseif ($false)` left the honest disclaimer *text* in the
+  source, and every assertion on that text still passed. Presence of the sentence
+  is not the branch. Now **10/10**.
+
+### Added
 - **S2-05b: the enumeration now reaches the operator (PB-0090, second
   occurrence).** Turn 39 computed `EnumerationStatus` and
   `UnknownNamespaceVariables` and wired them to nothing — the S2 report branch

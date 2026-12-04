@@ -517,6 +517,13 @@
    "pid": "PB-0099",
    "status": "PASSING",
    "where": "tests/test_device_link.py::EnumerationSurfacingTest (5 tests) - the enumeration's three outcomes render three different ways, the 'clean' claim is nested in the final else (not merely later), and names+status travel into the journal bound to live values; mutation 8/8 (/tmp/mut40.py)"
+  },
+  {
+   "id": "G-074",
+   "clause": "§8 S2 (S2-03)",
+   "pid": "PB-0100",
+   "status": "PASSING",
+   "where": "tests/test_device_link.py::OobeNetworkGuardTest (10 tests) - FORCED_NETWORK_FLAG probed three-valued from byte 0 with a >=4-byte gate; only 0/1 are documented so other bytes are UNKNOWN; AUTOPILOT_MARKER never used as an enrollment oracle; mutation 10/10 (/tmp/mut41.py)"
   }
  ],
  "version": 1

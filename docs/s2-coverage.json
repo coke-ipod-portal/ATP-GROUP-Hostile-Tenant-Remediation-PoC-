@@ -23,11 +23,11 @@
   {
    "id": "S2-03",
    "artifact": "Autopilot OOBE network guard ({616e2ea6-...} / FORCED_NETWORK_FLAG / Autopilot_Marker)",
-   "detector": "NONE",
+   "detector": "Get-OobeNetworkGuardState: read-only probe of FORCED_NETWORK_FLAG in {616e2ea6-af89-7eb3-f2ef-4e47368a657b}, three-valued (FORCED / NOT-FORCED / UNKNOWN) from byte 0 of a value that must be at least 4 bytes; cross-checks the GUID against the S2 enumeration and reports any OTHER variable found in that namespace. AUTOPILOT_MARKER is deliberately NOT probed and is never used as an enrollment oracle",
    "remediation": "NONE",
    "evidence": "L0",
-   "test": "tests/test_device_link.py::DeviceLinkSafetyTest::test_excluded_marker_namespace_never_reaches_code",
-   "note": "DELIBERATELY NOT IMPLEMENTED. Two non-Microsoft sources assert a GUID and a name and disagree about the name (R-0033, L1). Shipping it would mean asserting a firmware location from one blog. The test asserts the namespace is absent from executable code, so it cannot be added back without a new source."
+   "test": "tests/test_device_link.py::test_first_byte_decides_and_a_zero_length_value_is_unknown",
+   "note": "IMPLEMENTED TURN 41, and the contract's own wording needed correcting (R-0039). The contract writes 'Autopilot_Marker (FORCED_NETWORK_FLAG)' as if one artifact: they are two. FORCED_NETWORK_FLAG is the TenantLockdown CSP's RequireNetworkInOOBE carrier, documented by Dell as OEM-readable and 'part of the operating system and not part of the managed BIOS'; AUTOPILOT_MARKER is a device-identity marker that a Microsoft-hosted answer says 'cannot be used to identify whether a device is enrolled in Autopilot'. So a SET flag proves OOBE will demand a network - which on a hostile-tenant device is exactly what blocks offline recovery, and which survives a re-image because it lives in firmware - but it does NOT prove enrollment. The old guard banned this GUID outright on L1 evidence; it was replaced, not deleted, by a narrower and stronger one: the flag may be probed, the enrollment marker may never decide enrollment. Only byte values 0 and 1 are documented, so any other byte resolves to UNKNOWN rather than being guessed as off."
   },
   {
    "id": "S2-04",

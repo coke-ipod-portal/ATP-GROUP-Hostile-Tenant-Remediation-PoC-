@@ -63,6 +63,30 @@ can change or disappear between builds. It is used because it reads, never
 writes, and because the alternative is asserting a negative this tool cannot
 know — but it is `L0` like everything else here until it is run on hardware.
 
+### Two UEFI flags that are routinely confused
+
+`FORCED_NETWORK_FLAG` and `AUTOPILOT_MARKER` are different variables, and the
+difference decides what a report may claim (R-0039).
+
+`FORCED_NETWORK_FLAG` is the firmware carrier for the TenantLockdown CSP's
+"require network during device setup". Byte 0 set to `1` makes OOBE demand a
+working network, and because the value lives in firmware rather than on disk it
+survives a re-image. On a hostile-tenant device this is a real obstacle: the owner
+cannot complete OOBE offline, and clearing it is part of the recovery sequence
+rather than an optional tidy-up. Dell documents it as readable and writable from
+its own BIOS tooling, and notes it is "part of the operating system and not part
+of the managed BIOS" — so it is not a firmware lock and requires no OEM unlock.
+
+`AUTOPILOT_MARKER` is a device-identity marker. Microsoft states it cannot be used
+to identify whether a device is enrolled in Autopilot, because firmware only
+creates it *after* registration. This tool therefore never uses it as an
+enrollment oracle.
+
+**What this means for a report:** if `FORCED_NETWORK_FLAG` is set, OOBE will
+require a network. That is a statement about the boot experience, not about
+enrollment, and it is not evidence that the device is or was Autopilot-registered.
+Any tool that reports otherwise has confused the two.
+
 ### Validation reality
 
 The sandbox is Linux. Windows PowerShell, DISM, WMI, UEFI variable access, VM,

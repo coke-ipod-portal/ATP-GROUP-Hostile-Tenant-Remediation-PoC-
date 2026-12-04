@@ -142,6 +142,120 @@ class EnumerationSurfacingTest(unittest.TestCase):
         self.assertNotRegex(self.segcode, r"enumeration_status\s*=\s*'")
 
 
+class OobeNetworkGuardTest(unittest.TestCase):
+    """S2-03: FORCED_NETWORK_FLAG, and the conflation it corrects.
+
+    The contract writes "Autopilot_Marker (FORCED_NETWORK_FLAG)" as one artifact.
+    They are two (R-0039). FORCED_NETWORK_FLAG is the TenantLockdown CSP's
+    RequireNetworkInOOBE carrier - Dell documents it as OEM-readable and notes it
+    is "part of the operating system and not part of the managed BIOS".
+    AUTOPILOT_MARKER is separate, and Microsoft says it cannot be used to
+    identify Autopilot enrollment at all.
+
+    Two failure modes are what these tests are for. First, treating a SET flag as
+    proof of enrollment: it proves only that OOBE will demand a network, which
+    happens to matter a great deal on a hostile-tenant device, but it is not an
+    enrollment oracle. Second, and worse, reading a value that is NOT four bytes
+    as though it were: the flag's meaning lives in byte 0, so a short or
+    zero-length value would be read as "not forced" with no error anywhere.
+    """
+
+    NAMESPACE = "{616e2ea6-af89-7eb3-f2ef-4e47368a657b}"
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.fn = function_body(self.src, "Get-OobeNetworkGuardState")
+
+    def test_constant_is_its_own_and_sourced(self):
+        consts = [l for l in self.src.splitlines() if "OobeGuardNamespace" in l and "=" in l and "# SRC:" in l]
+        self.assertEqual(len(consts), 1, "the namespace constant must carry exactly one source id")
+        self.assertIn(self.NAMESPACE, consts[0])
+        self.assertIn("R-0039", consts[0])
+        name = [l for l in self.src.splitlines() if "OobeGuardVariableName" in l and "=" in l and "# SRC:" in l]
+        self.assertEqual(len(name), 1)
+        self.assertIn("'FORCED_NETWORK_FLAG'", name[0])
+
+    def test_namespace_is_not_the_device_link_or_dfci_one(self):
+        # The most likely copy-paste error, and a silent one: this GUID is in
+        # neither the Device Link nor the DFCI set.
+        i = self.src.index("$script:OobeGuardNamespace")
+        line = self.src[i:self.src.index("\n", i)]
+        self.assertNotIn("B3DE75DA", line.upper())
+        self.assertNotIn("D41C8C24", line.upper())
+
+    def test_first_byte_decides_and_a_zero_length_value_is_unknown(self):
+        # rc>=4 gate BEFORE the byte test: testing buf[0] of a shorter value
+        # inspects padding and returns a confident wrong answer.
+        self.assertIn("if ($rc -ge 4)", self.fn)
+        gate = self.fn.index("if ($rc -ge 4)")
+        self.assertIn("$buf[0] -eq 1", self.fn[gate:])
+        # A short value must set UNKNOWN, not NOT-FORCED.
+        short = self.fn[self.fn.index("value shorter than the 4-byte flag") - 400:
+                        self.fn.index("value shorter than the 4-byte flag")]
+        self.assertIn("'UNKNOWN'", short)
+        self.assertNotIn("'NOT-FORCED'", short)
+
+    def test_unexpected_first_byte_is_unknown_not_off(self):
+        # Only 0 and 1 are documented. Any other byte is semantics the vendor
+        # never defined, so guessing "off" would be inventing a fact.
+        self.assertIn("unexpected first byte", self.fn)
+        i = self.fn.index("unexpected first byte")
+        window = self.fn[i - 500:i]
+        self.assertIn("$result.Enforced = 'UNKNOWN'", window)
+        self.assertIn("$result.ForcedNetwork = $null", window)
+
+    def test_absent_is_a_verdict_but_failed_probe_is_not(self):
+        # 203 (not found) legitimately means the flag is not set. Any OTHER win32
+        # error means we did not learn anything, and must not become "clear".
+        i = self.fn.index("$win32 -eq $script:UefiErrorNotFound")
+        branch = self.fn[i:i + 300]
+        self.assertIn("$result.Present = $false", branch)
+        self.assertIn("'NOT-FORCED'", branch)
+        other = self.fn[i + 300:]
+        self.assertIn("state UNKNOWN, not clear", other)
+        self.assertNotIn("'NOT-FORCED'", other)
+
+    def test_privilege_is_restored_in_a_finally(self):
+        self.assertIn("try {", self.fn)
+        self.assertIn("finally {", self.fn)
+        fin = self.fn[self.fn.index("finally {"):]
+        self.assertIn("Disable-SystemEnvironmentPrivilege -State $priv", fin)
+        # And the name must be the function that actually exists - a call to a
+        # nonexistent cmdlet would fail only at runtime, on Windows, where this
+        # project has never executed anything.
+        self.assertIn("function Disable-SystemEnvironmentPrivilege", self.src)
+
+    def test_result_reaches_the_operator_and_the_journal(self):
+        j = self.src.index("'S2' {")
+        seg = strip_comments(self.src[j:self.src.index("'S5' {", j)])
+        self.assertIn("Get-OobeNetworkGuardState", seg)
+        self.assertIn("$oobe.Enforced", seg)
+        self.assertIn("oobe-network-guard", seg)
+        # UNKNOWN must render as UNKNOWN, with the explicit denial of "clear".
+        self.assertIn("NOT \"not forced\"", seg)
+        self.assertIn("UNKNOWN", seg)
+        # PRESENCE IS NOT A BRANCH. O-09 disabled the UNKNOWN branch with
+        # `elseif ($false)` and every assertion above still passed, because
+        # "UNKNOWN" and the disclaimer text remained in the source. The branch
+        # must test the live field, and the disclaimer must sit INSIDE it.
+        self.assertIn("elseif ($oobe.Enforced -eq 'UNKNOWN') {", seg)
+        gate = seg.index("elseif ($oobe.Enforced -eq 'UNKNOWN') {")
+        body = seg[gate:seg.index("if (@($oobe.OtherVariablesInNamespace)", gate)]
+        self.assertIn("NOT \"not forced\"", body)
+
+    def test_enumeration_cross_checks_the_guid_rather_than_trusting_the_name(self):
+        self.assertIn("Get-UefiNamespaceEnumeration", self.fn)
+        self.assertIn("OtherVariablesInNamespace", self.fn)
+        # Only an AVAILABLE enumeration may widen the picture. O-06 replaced the
+        # Where-Object filter with `Where-Object { $false }` and every assertion
+        # above still passed: the field names were all still there.
+        i = self.fn.index("$enum.Status -eq 'AVAILABLE'")
+        window = self.fn[i:i + 700]
+        self.assertIn("Where-Object { $_.Namespace -eq $script:OobeGuardNamespace", window)
+        self.assertIn("$_.Name -ne $script:OobeGuardVariableName", window)
+        self.assertNotIn("Where-Object { $false }", self.fn)
+
+
 class BodyExtractionHygieneTest(unittest.TestCase):
     """The guard for PB-0097: no test may slice a function body to a NAMED function.
 
@@ -420,12 +534,22 @@ class DeviceLinkSafetyTest(unittest.TestCase):
         seg = seg[:seg.index("'S5' {")]
         self.assertNotIn("SetFirmwareEnvironmentVariableW", seg)
 
-    def test_excluded_marker_namespace_never_reaches_code(self):
-        # R-0033 is L1: two non-Microsoft sources that disagree on the name.
-        # The rationale comment MAY name it; executable code may not.
-        self.assertNotIn("616e2ea6", self.code.lower())
-        self.assertNotIn("FORCED_NETWORK_FLAG", self.code)
-        self.assertNotIn("Autopilot_Marker", self.code)
+    def test_autopilot_marker_is_never_used_as_an_enrollment_oracle(self):
+        # REPLACED turn 41, not deleted. The old assertion banned the GUID and
+        # FORCED_NETWORK_FLAG outright because both rested on two non-Microsoft
+        # sources that disagreed. Research promoted the FLAG to L2 (Dell documents
+        # it as first-party OEM tooling; Microsoft's TenantLockdown CSP is its
+        # origin) while simultaneously showing that AUTOPILOT_MARKER is the
+        # variable Microsoft says "cannot be used to identify whether a device is
+        # enrolled in Autopilot" (R-0039). So the correct guard is narrower and
+        # stronger: the FLAG may be probed; Autopilot_Marker may never be used to
+        # decide enrollment. Banning the flag now would ban a sourced detector.
+        self.assertNotIn("Autopilot_Marker", self.code,
+                         "the enrollment marker is not a valid enrollment oracle (R-0039)")
+        self.assertNotIn("AUTOPILOT_MARKER", self.code)
+        # And the flag, where used, must never be carried into an enrollment verdict.
+        for word in ("EnrollmentVerdict", "IsAutopilotEnrolled", "AutopilotEnrolled"):
+            self.assertNotIn(word, self.code)
 
     def test_no_credential_or_token_reader_is_reachable(self):
         for banned in ("ReadAllBytes", "ReadAllText", "ConvertFrom-Json"):

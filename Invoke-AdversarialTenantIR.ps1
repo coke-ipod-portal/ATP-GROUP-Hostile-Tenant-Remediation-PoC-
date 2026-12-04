@@ -2446,6 +2446,13 @@ $script:DeviceLinkVariableNames = @(
 # Win32 result for a variable that is genuinely not present. Absence of the
 # whole namespace is a DIFFERENT failure and must not be reported as "clean".
 $script:UefiErrorNotFound = 203   # SRC: R-0031 (ERROR_ENVVAR_NOT_FOUND, from removal read-back)
+# S2-03. FORCED_NETWORK_FLAG is the TenantLockdown RequireNetworkInOOBE artifact -
+# NOT the Autopilot enrollment marker, which Microsoft says cannot be used to
+# identify Autopilot enrollment at all. Kept separate from the Device Link
+# namespace on purpose: the two are unrelated and mixing them is the contract's
+# own error (R-0039).
+$script:OobeGuardNamespace    = '{616e2ea6-af89-7eb3-f2ef-4e47368a657b}'  # SRC: R-0039
+$script:OobeGuardVariableName = 'FORCED_NETWORK_FLAG'                      # SRC: R-0039
 
 # S2-02 forensic-read constants (R-0035). The claim set below is the ONLY list of
 # claim names any source publishes for the association JWT. It is used to build a
@@ -3010,6 +3017,140 @@ function Get-DfciState {
         $result.Note = ('probed {0} names across {1} namespaces; DFCI control {2} present, {3} absent, {4} unreadable; _SPP/_IPCVN present: {5}' -f `
             $result.VariablesProbed, $result.NamespacesProbed, @($result.VariablesPresent).Count, `
             @($result.VariablesAbsent).Count, @($result.VariablesUnreadable).Count, @($result.SppPresent).Count)
+    }
+    return $result
+}
+
+function Get-OobeNetworkGuardState {
+    <#
+    S2-03: the OOBE forced-network flag.
+
+    WHAT THIS IS, AND WHAT IT IS NOT. The contract's S2 section writes
+    "Autopilot_Marker (FORCED_NETWORK_FLAG)" as though they were one thing. They
+    are two, and the difference is the whole reason this function exists (R-0039):
+
+      FORCED_NETWORK_FLAG - the firmware artifact of the TenantLockdown CSP
+        (./Vendor/MSFT/TenantLockdown/RequireNetworkInOOBE). A four-byte value
+        whose FIRST BYTE is 1 forces a network connection during OOBE. Dell, a
+        first-party OEM, documents it in its own BIOS tooling and notes it is
+        "part of the operating system and not part of the managed BIOS".
+
+      AUTOPILOT_MARKER - a separate device-identity marker. A Microsoft-hosted
+        answer states it "cannot be used to identify whether a device is enrolled
+        in Autopilot" because firmware only creates it AFTER registration.
+
+    So: a SET flag means "this device will demand a network at OOBE" - which for
+    a hostile-tenant device also means the owner cannot complete OOBE offline,
+    the exact reason the removal order in this project matters. A set flag is
+    NOT proof of enrollment, and an ABSENT markaer is NOT proof of its absence.
+    Reporting either as an enrollment verdict is the error this comment prevents.
+
+    The GUID is cross-checked, not trusted: one community report places a
+    differently-named marker in this same GUID on a Dell Latitude, so when the
+    S2 enumeration is available the detector reports any OTHER variable it finds
+    in that namespace rather than quietly assuming the known name is the only one.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        ApiAvailable        = $false
+        Namespace           = $script:OobeGuardNamespace
+        Name                = $script:OobeGuardVariableName
+        Present             = $null          # $null = not determined (never "absent")
+        FirstByte           = $null
+        ForcedNetwork       = $null          # $null = UNKNOWN, never a default $false
+        Enforced            = 'UNKNOWN'      # FORCED / NOT-FORCED / UNKNOWN
+        OtherVariablesInNamespace = @()
+        IsPartialRead       = $true
+        ProbeErrors         = @()
+        Note                = ''
+    }
+
+    if ($null -eq (Get-FirmwareApiProbe)) {
+        $result.Note = 'firmware API unavailable - OOBE network guard state UNKNOWN, not clear'
+        return $result
+    }
+    $result.ApiAvailable = $true
+
+    $priv = Enable-SystemEnvironmentPrivilege
+    if (-not $priv.Ok) {
+        $result.Note = ('{0} - OOBE network guard state UNKNOWN, not clear' -f $priv.Reason)
+        return $result
+    }
+    try {
+        $bufferSize = 8192
+        $win32 = 0
+        try {
+            $buf = New-Object byte[] $bufferSize
+            $rc = [AtpIr.FirmwareApi]::GetFirmwareEnvironmentVariableW($script:OobeGuardVariableName, $script:OobeGuardNamespace, $buf, $bufferSize)
+            $win32 = [int][System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+            if ($rc -gt 0) {
+                $result.Present = $true
+                # The flag is FOUR bytes and it is the FIRST byte that carries the
+                # meaning. A zero-length or sub-4-byte value is not a readable
+                # verdict: report UNKNOWN rather than testing a byte that is
+                # padding, which would read a disabled flag as enabled (or the
+                # reverse) with no error anywhere.
+                if ($rc -ge 4) {
+                    $result.FirstByte = [int]$buf[0]
+                    if ($buf[0] -eq 1) {
+                        $result.ForcedNetwork = $true
+                        $result.Enforced = 'FORCED'
+                        $result.IsPartialRead = $false
+                    }
+                    elseif ($buf[0] -eq 0) {
+                        $result.ForcedNetwork = $false
+                        $result.Enforced = 'NOT-FORCED'
+                        $result.IsPartialRead = $false
+                    }
+                    else {
+                        # Any other first byte is NOT documented as "off". Guessing
+                        # either way would be inventing semantics for a value the
+                        # vendor never defined.
+                        $result.ForcedNetwork = $null
+                        $result.Enforced = 'UNKNOWN'
+                        $result.ProbeErrors += ('unexpected first byte 0x{0:X2}' -f $buf[0])
+                    }
+                }
+                else {
+                    $result.Enforced = 'UNKNOWN'
+                    $result.ProbeErrors += ('value shorter than the 4-byte flag: {0} byte(s)' -f $rc)
+                }
+            }
+            elseif ($win32 -eq $script:UefiErrorNotFound) {
+                $result.Present = $false
+                $result.ForcedNetwork = $false
+                $result.Enforced = 'NOT-FORCED'
+                $result.IsPartialRead = $false
+            }
+            else {
+                $result.ProbeErrors += ('win32={0}' -f $win32)
+                $result.Note = 'probe failed - state UNKNOWN, not clear'
+            }
+        }
+        catch {
+            $result.ProbeErrors += 'probe threw'
+            $result.Note = 'probe threw - state UNKNOWN, not clear'
+        }
+
+        # Cross-check the GUID against the enumeration when it is available: the
+        # known name is an assertion, not a schema (the same lesson as the Device
+        # Link name union).
+        $enum = Get-UefiNamespaceEnumeration
+        if ($enum.Status -eq 'AVAILABLE') {
+            $result.OtherVariablesInNamespace = @($enum.Records |
+                Where-Object { $_.Namespace -eq $script:OobeGuardNamespace -and $_.Name -ne $script:OobeGuardVariableName } |
+                ForEach-Object { $_.Name })
+        }
+    }
+    finally {
+        $null = Disable-SystemEnvironmentPrivilege -State $priv
+    }
+
+    if (-not $result.Note) {
+        $result.Note = ('{0}={1}; other variables in that namespace: {2}' -f `
+            $script:OobeGuardVariableName, $result.Enforced, @($result.OtherVariablesInNamespace).Count)
     }
     return $result
 }
@@ -4118,6 +4259,39 @@ function Invoke-Phase {
                 Write-Output '  -- association token: PRESENT but NOT READ (internal inconsistency) --'
             }
 
+            # S2-03: the OOBE forced-network flag. Deliberately NOT presented as an
+            # Autopilot enrollment verdict - it is the TenantLockdown CSP artifact,
+            # and Microsoft says the enrollment marker itself cannot serve as that
+            # oracle (R-0039). What an operator needs to know is whether OOBE will
+            # demand a network, because that is what blocks offline recovery.
+            $oobe = Get-OobeNetworkGuardState
+            Write-Output ''
+            Write-Output '=== S2 OOBE NETWORK GUARD (read-only) ==='
+            Write-Output ("  api available: {0}" -f $oobe.ApiAvailable)
+            Write-Output ("  {0} :: {1}" -f $oobe.Name, $oobe.Enforced)
+            if ($oobe.Enforced -eq 'FORCED') {
+                Write-Output '  ^ OOBE will require a working network. On a hostile-tenant device that'
+                Write-Output '  ^ means the owner cannot complete OOBE offline, and this flag survives'
+                Write-Output '  ^ a re-image because it lives in firmware, not on disk.'
+            }
+            elseif ($oobe.Enforced -eq 'UNKNOWN') {
+                Write-Output '  ^ state UNKNOWN - this is NOT "not forced". An unreadable value and a'
+                Write-Output '  ^ zero value are different facts and must not be rendered alike.'
+            }
+            if (@($oobe.OtherVariablesInNamespace).Count -gt 0) {
+                # The GUID is asserted by practitioner tooling, and one community
+                # report places a DIFFERENTLY NAMED marker in it. Enumeration is the
+                # only way to find out that the known name is not the only one.
+                Write-Output ("  ^ {0} other variable(s) share this namespace: {1}" -f `
+                    @($oobe.OtherVariablesInNamespace).Count, (@($oobe.OtherVariablesInNamespace) -join ', '))
+            }
+            if (-not $oobe.IsPartialRead) { Write-Output '  ^ read complete: the value was 4+ bytes and its first byte was 0 or 1.' }
+            else { Write-Output '  ^ read PARTIAL - see errors below.' }
+            if (@($oobe.ProbeErrors).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($oobe.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  {0}" -f $oobe.Note)
+
             # S2-04: DFCI is a SEPARATE probe with its own five namespaces. It is
             # run unconditionally and rendered here so an operator planning a
             # firmware step sees the lock state BEFORE they act, not after.
@@ -4172,6 +4346,17 @@ function Invoke-Phase {
                 # to disclose.
                 unknown_namespace_variables = (@($dl.UnknownNamespaceVariables) -join ',')
                 note = $(if ($null -ne $at) { 'token:' + $at.Format + '; claims:' + (@($at.ClaimsDocumented) -join '|') } else { $dl.AssociationVerdict })
+            } | Out-Null
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S2'; action = 'oobe-network-guard'; target = $script:OobeGuardNamespace; irreversible = $false
+                # The VALUE is a single documented status byte, not a credential,
+                # so the verdict and that byte are both safe to record. Present is
+                # three-valued: $null means never determined.
+                value_sha256 = $null; value_length = $(if ($null -ne $oobe.FirstByte) { 4 } else { $null })
+                prior_value = $oobe.Enforced; prior_value_kind = 'enforced-state'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = ('{0}={1}; others-in-namespace={2}' -f $oobe.Name, $oobe.Enforced, @($oobe.OtherVariablesInNamespace).Count)
             } | Out-Null
 
             Add-JournalEntry -Journal $Journal -Entry @{

@@ -243,3 +243,34 @@ in full in agent/TURNLOG.jsonl (turns 32-35) and the playbook.
    scoped to the roots actually searched, because both tools write relative to
    their working directory. Every S1 row now has a detector.
 2. **S1 exit criterion MET** (turn 31: zero rows without a test).
+
+
+## Rolled out of MAINTENANCE.md at turn 41 (PLAN-THIS-LAP history, turns 36-37)
+Kept verbatim. Standing decisions they produced are in MAINTENANCE.md and the full
+narrative is in agent/TURNLOG.jsonl.
+
+0a5. **Turn 37 implemented S10 read-only and found two contract errors (R-0037).**
+   The contract's S10 block treats the servicing values as interchangeable;
+   Microsoft designates `UEFICA2023Status` alone as the status signal and says of
+   `WindowsUEFICA2023Capable` "do not use this key when getting status" - and its
+   value 1 means the certificate IS present, so branching on it reports a
+   partially-rotated device as untouched. Second, `UEFICA2023Status` is a REG_SZ
+   with THREE values and **no failure member**: on failure it stays `InProgress`
+   with a non-zero `UEFICA2023Error`, so a detector looking for "Failed" never
+   matches and calls a blocked device "in progress". Both pinned by 12 mutants.
+   `Implemented` flipped to `$true`; G-016 (phase coverage) closed. **Mutation
+   found four survivors on the first pass** - my worst ratio - all the same shape:
+   a test asserting the string I expected near the change instead of the field
+   that decides the outcome. That is PB-0089 a fourth time, so it is now the
+   audit target for the next calibration turn (§6.10) rather than a new entry.
+0a4. **Turn 36 built the DFCI presence probe (S2-04) and closed G-009.** The
+   contract's DFCI block lists seven names and five GUIDs as separate flat lists,
+   which invites the worst available mistake: reading all seven names against ONE
+   namespace. That returns `ERROR_ENVVAR_NOT_FOUND` on a fully DFCI-managed device,
+   so the probe reports a confident, permanent false absence. R-0036 binds each
+   name to its own GUID and 13 tests pin the exact mapping. `_SPP`/`_IPCVN` are
+   probed but labelled SPP storage, never counted as a DFCI control. The settings
+   XML is deliberately not parsed. A single IBV report that erasing these variables
+   by firmware reflash causes UNENROLMENT is printed as a warning, not asserted.
+   Remaining S2 row: S2-03 (Autopilot OOBE marker) stays NONE - R-0033 is L1 and
+   its two sources disagree on the variable name.

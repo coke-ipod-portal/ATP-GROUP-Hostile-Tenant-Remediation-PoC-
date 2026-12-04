@@ -1,0 +1,34 @@
+{
+ "turn": "2026-12-04T470000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0101",
+    "sig": "04ae213eee712028159f6c5c835b582268711810",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0039"
+    ],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S8"
+    ],
+    "severity": "MED",
+    "trigger": "A later turn adds a second caller of an existing function, then re-runs an older mutation harness.",
+    "wrong_assumption": "A previous turn's harness still measures the same thing, because the code it mutates has not been edited.",
+    "root_cause": "The harness matched a call site by its bare text, and the new caller made count==2. On this harness that surfaced honestly as 'PATTERN BROKEN' - but a harness that had silently replaced the FIRST match would have mutated the wrong function and reported a survivor as a false alarm, or worse, killed nothing and blamed the test. The guard never regressed; the instrument did. Reading the run output carefully is what distinguished the two, and the two diagnoses lead to opposite repairs: fix the harness vs. fix the test.",
+    "correction": "Scope every mutation pattern to its enclosing function or to a distinctive neighbouring line, never to a bare call statement that a second caller can duplicate. When an old harness reports survivors after unrelated work, check for PATTERN BROKEN / count!=1 FIRST - a stale instrument must not be reported as a test regression.",
+    "oracle": "bash: python3 /tmp/mut39.py -> E-08/E-10 reported PATTERN BROKEN count=2 after turn 41 added a caller; scoping to the enclosing function restored 10/10 with zero test edits",
+    "guard": "pending:GUARD-mutation-scoping (every pattern must include enclosing-function context or assert count==1 loudly)"
+   }
+  }
+ ]
+}

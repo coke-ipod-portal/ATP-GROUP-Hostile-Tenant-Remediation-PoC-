@@ -13,17 +13,16 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (53 checks, 393 tests) · S5 reviewed + runbook written, unrun ·
+  (L1) · S8 strong (53 checks, 401 tests) · S5 reviewed + runbook written, unrun ·
   S3/S4/S6 not started · **S10 now IMPLEMENTED (read-only trust-chain audit, 5 coverage
   rows total) · S2: 4 rows, 3 carrying a detector (S2-01, S2-02 read+rendered-not-validated,
   S2-04 DFCI presence), 1 NONE by
   deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: S2-05b enumeration surfaced to report + journal (8/8
-  mutation, G-073; PB-0090 second occurrence) · S2-05 namespace-enumeration
-  attempt (10/10; G-071/G-072) · §6.10 calibration of PB-0089 (6 families,
-  3/6 -> 6/6; G-070/V-113) ·
+- last 3 completed: S2-03 OOBE network guard, contract conflation corrected
+  (10/10, G-074; R-0039) · S2-05b enumeration surfaced (8/8; G-073; PB-0090) ·
+  S2-05 namespace-enumeration attempt (10/10; G-071/G-072) ·
   S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
   S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
   S1-17 rogue-device artifacts, 15/15
@@ -35,6 +34,22 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a9. **Turn 41 built S2-03 and had to correct the contract to do it.** S2-03 was the
+   last S2 row with no detector, held at NONE since turn 32 because R-0033 was L1.
+   Research settled it the other way: the contract's line
+   "Autopilot_Marker (FORCED_NETWORK_FLAG)" conflates TWO different variables.
+   FORCED_NETWORK_FLAG is the TenantLockdown CSP's RequireNetworkInOOBE carrier -
+   Dell documents it as OEM-readable, "part of the operating system and not part of
+   the managed BIOS" - so a four-byte value with byte[0]=1 forces a network
+   connection at OOBE and survives a re-image. AUTOPILOT_MARKER is separate, and a
+   Microsoft-hosted answer says it "cannot be used to identify whether a device is
+   enrolled in Autopilot". **A set flag therefore proves OOBE will demand a network,
+   which on a hostile-tenant device is exactly what blocks offline recovery - and it
+   proves nothing about enrollment.** The old test banned the GUID outright; it was
+   replaced, not deleted, by a narrower and stronger rule: the flag may be probed,
+   the enrollment marker may never decide enrollment. 10/10 mutants after repair;
+   first pass 7/10, and O-09 (UNKNOWN rendered as clear because the disclaimer text
+   merely EXISTED in the branch) was the one that mattered.
 0a8. **Turn 40 finished what turn 39 started, and found that it had shipped half a
    feature.** The enumeration computed EnumerationStatus and
    UnknownNamespaceVariables and wired them to nothing: the S2 branch never
@@ -77,31 +92,6 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
    which only 3 were real. **V-113 was self-tested in both directions** (hollow
    test -> FAIL, repaired test -> PASS); a detector nobody can kill is a detector
    nobody should trust. Lesson recorded as PB-0096, G-070.
-0a5. **Turn 37 implemented S10 read-only and found two contract errors (R-0037).**
-   The contract's S10 block treats the servicing values as interchangeable;
-   Microsoft designates `UEFICA2023Status` alone as the status signal and says of
-   `WindowsUEFICA2023Capable` "do not use this key when getting status" - and its
-   value 1 means the certificate IS present, so branching on it reports a
-   partially-rotated device as untouched. Second, `UEFICA2023Status` is a REG_SZ
-   with THREE values and **no failure member**: on failure it stays `InProgress`
-   with a non-zero `UEFICA2023Error`, so a detector looking for "Failed" never
-   matches and calls a blocked device "in progress". Both pinned by 12 mutants.
-   `Implemented` flipped to `$true`; G-016 (phase coverage) closed. **Mutation
-   found four survivors on the first pass** - my worst ratio - all the same shape:
-   a test asserting the string I expected near the change instead of the field
-   that decides the outcome. That is PB-0089 a fourth time, so it is now the
-   audit target for the next calibration turn (§6.10) rather than a new entry.
-0a4. **Turn 36 built the DFCI presence probe (S2-04) and closed G-009.** The
-   contract's DFCI block lists seven names and five GUIDs as separate flat lists,
-   which invites the worst available mistake: reading all seven names against ONE
-   namespace. That returns `ERROR_ENVVAR_NOT_FOUND` on a fully DFCI-managed device,
-   so the probe reports a confident, permanent false absence. R-0036 binds each
-   name to its own GUID and 13 tests pin the exact mapping. `_SPP`/`_IPCVN` are
-   probed but labelled SPP storage, never counted as a DFCI control. The settings
-   XML is deliberately not parsed. A single IBV report that erasing these variables
-   by firmware reflash causes UNENROLMENT is printed as a warning, not asserted.
-   Remaining S2 row: S2-03 (Autopilot OOBE marker) stays NONE - R-0033 is L1 and
-   its two sources disagree on the variable name.
 3. **Resolve Q-4 (contract vs Microsoft on the NGC container path)** — the human
    owns this one. Until then S1-15 reports the discrepancy rather than guessing.
 4. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked; it raises no
@@ -203,6 +193,9 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   V-113 added and the open P1/P2 split narrowed to 1/3)
 - turn 39 (2026-12-04T00s240, ADOPT): **drift 1** — advisory_debt 1
 - turn 40 (2026-12-04T00s250, ADOPT): **drift 1** — advisory_debt 1
+- turn 41 (2026-12-04T00s260, ADOPT): **drift 1** — advisory_debt 1
+- turn 41b (2026-12-04T00s261, ADOPT): **drift 1** — advisory_debt 1 (stale mutation
+  harness diagnosed as PATTERN BROKEN, not a guard regression; PB-0101)
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **37 claims, 36 VALID, 1 EXPIRED**. R-0001–R-0012 cover
