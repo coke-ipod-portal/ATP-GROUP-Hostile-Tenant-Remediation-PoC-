@@ -81,8 +81,8 @@
    "clause": "S5",
    "id": "G-012",
    "pid": null,
-   "status": "PLANNED",
-   "where": "pending:tests/test_block_rules.py"
+   "status": "PASSING",
+   "where": "data/block-rules.json + tests/test_block_rules.py (21 tests) + validate.py::V-100"
   },
   {
    "clause": "\u00a75.4",

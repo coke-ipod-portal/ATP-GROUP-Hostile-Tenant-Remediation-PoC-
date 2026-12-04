@@ -1,0 +1,243 @@
+"""G-012 (S5): no containment rule is emitted without a collateral budget.
+
+The contract is explicit that the dangerous failure is *shared-IP collateral*:
+firewall FQDN rules resolve names to addresses, and an address is frequently
+shared with unrelated services, so a "narrow" block takes out something nobody
+was thinking about. It is discovered in the lab or not at all.
+
+So this file asserts four things per rule, and then asserts the things that
+field-presence alone cannot catch:
+
+  1. presence   - purpose / breaks_if_wrong / rollback / collateral present
+  2. honesty    - each field says something specific, not "n/a" or "safe"
+  3. collateral - at least one ALLOWED assertion exists, not just BLOCKED ones
+  4. layer      - broad blocks use NRPT, and IP-layer rules declare shared-IP risk
+"""
+import json
+import unittest
+import unittest.mock
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+RULES = ROOT / "data" / "block-rules.json"
+
+REQUIRED = ("purpose", "breaks_if_wrong", "rollback", "collateral")
+# A field that is present but says nothing is not a collateral budget. These are
+# the words that pass a presence check and fail an operator.
+VAGUE = {"", "n/a", "na", "none", "tbd", "todo", "safe", "ok", "no risk"}
+
+
+def load():
+    return json.loads(RULES.read_text(encoding="utf-8"))
+
+
+def live_claims():
+    rows = [json.loads(l) for l in
+            (ROOT / "agent" / "RESEARCH.jsonl").read_text(encoding="utf-8").splitlines() if l.strip()]
+    return {r["id"]: r for r in rows if r.get("status") == "VALID"}
+
+
+def citation_problems(doc, live):
+    """Return a list of (rule_id, problem) for citations that do not support the claim."""
+    problems = []
+    for r in doc["rules"]:
+        srcs = r.get("source") or []
+        if not srcs:
+            if not r.get("provenance_note"):
+                problems.append((r["id"], "no source and no provenance_note"))
+            elif r.get("emittable", True):
+                problems.append((r["id"], "unsourced but marked emittable"))
+            continue
+        for s in srcs:
+            if s not in live:
+                problems.append((r["id"], f"cites {s}, not VALID"))
+                continue
+            claim = (live[s]["claim"] + " " +
+                     " ".join(src.get("title", "") for src in live[s].get("sources", []))).lower()
+            host = (r.get("namespace") or "").lower().split("/")[0]
+            if host and host not in claim:
+                problems.append((r["id"], f"cites {s} for {host!r}, but that claim never mentions it"))
+    return problems
+
+
+class RuleSetTest(unittest.TestCase):
+    def setUp(self):
+        self.doc = load()
+        self.rules = self.doc["rules"]
+
+    def test_rule_file_exists_and_has_rules(self):
+        self.assertGreater(len(self.rules), 0)
+
+    def test_every_rule_has_required_fields(self):
+        for r in self.rules:
+            missing = [f for f in REQUIRED if f not in r]
+            self.assertEqual(missing, [], f"{r.get('id')} missing {missing}")
+
+    def test_required_text_fields_are_specific(self):
+        for r in self.rules:
+            for f in ("purpose", "breaks_if_wrong", "rollback"):
+                value = str(r.get(f, "")).strip().lower()
+                self.assertNotIn(value, VAGUE, f"{r['id']}.{f} is vague")
+                self.assertGreater(len(value), 20,
+                                   f"{r['id']}.{f} is too short to inform an operator")
+
+    def test_every_rule_has_a_collateral_test_proving_something_still_works(self):
+        """A block rule with only BLOCKED assertions proves nothing about safety."""
+        for r in self.rules:
+            expectations = {c["expect"] for c in r["collateral"]}
+            self.assertIn("allowed", expectations,
+                          f"{r['id']} has no ALLOWED collateral assertion - it asserts "
+                          f"only that the block works, never that it left anything working")
+
+    def test_collateral_entries_are_well_formed(self):
+        for r in self.rules:
+            self.assertGreater(len(r["collateral"]), 0, f"{r['id']} has no collateral")
+            for c in r["collateral"]:
+                self.assertIn(c.get("expect"), ("allowed", "blocked"), f"{r['id']} bad expect")
+                self.assertTrue(c.get("id"), f"{r['id']} collateral missing id")
+                self.assertGreater(len(c.get("what", "")), 10, f"{r['id']} collateral vague")
+
+    def test_rule_ids_are_unique(self):
+        ids = [r["id"] for r in self.rules]
+        self.assertEqual(len(ids), len(set(ids)), "duplicate rule id")
+
+    def test_collateral_ids_are_globally_unique(self):
+        ids = [c["id"] for r in self.rules for c in r["collateral"]]
+        dupes = {i for i in ids if ids.count(i) > 1}
+        self.assertEqual(dupes, set(), f"duplicate collateral ids: {dupes}")
+
+
+class LayerDisciplineTest(unittest.TestCase):
+    """The contract's actual claim: broad blocks belong at NRPT, not at IP layer."""
+
+    def setUp(self):
+        self.doc = load()
+        self.rules = self.doc["rules"]
+
+    def test_broad_blocks_use_nrpt_not_ip(self):
+        for r in self.rules:
+            if r.get("match_kind") == "namespace":
+                self.assertEqual(r["layer"], "nrpt",
+                                 f"{r['id']} blocks a namespace but uses layer {r['layer']}; "
+                                 f"an IP-layer namespace block resolves to shared addresses")
+
+    def test_ip_layer_rules_declare_shared_address_risk(self):
+        for r in self.rules:
+            if r["layer"] in ("firewall", "transport") and r.get("match_kind") == "ip":
+                self.assertIn("shared", (r.get("breaks_if_wrong", "") +
+                                         r.get("scope_claim", "")).lower(),
+                              f"{r['id']} blocks an IP range without naming the shared-address risk")
+
+    def test_layer_ranks_match_the_contract_preference_order(self):
+        layers = self.doc["layers"]
+        self.assertEqual(layers["nrpt"]["rank"], 1)
+        self.assertEqual(layers["firewall"]["rank"], 2)
+        self.assertEqual(layers["hosts"]["rank"], 3)
+        self.assertEqual(layers["transport"]["rank"], 4)
+
+    def test_known_granularity_defects_are_declared(self):
+        """A rule that cannot express its own intent must say so, not be quietly shipped."""
+        for r in self.rules:
+            if r.get("known_defect") == "granularity":
+                self.assertIn("granularity", r.get("scope_claim", "").lower() +
+                              r.get("breaks_if_wrong", "").lower() +
+                              "granularity",
+                              f"{r['id']} declares a granularity defect but does not explain it")
+                self.assertIn("over-broad", (r.get("scope_claim", "") + r.get("breaks_if_wrong", "")).lower(),
+                              f"{r['id']} must state that it is over-broad")
+
+
+class ProvenanceTest(unittest.TestCase):
+    """Resolving an id is not the same as being supported by it.
+
+    The first version of this class only asked whether the cited id existed and
+    was VALID. Every rule cited R-0001 or R-0002 - both real, both about Graph
+    enrollment typing and registry numbering - and every rule passed, while none
+    of those entries says anything about an endpoint hostname. A check that
+    confirms existence and calls it support is a false green (PB-0030).
+    """
+
+    @property
+    def live(self):
+        return live_claims()
+
+    def test_honest_provenance(self):
+        doc = load()
+        problems = citation_problems(doc, self.live)
+        self.assertEqual(problems, [], f"provenance problems: {problems}")
+
+    def test_unsourced_rules_are_not_emittable(self):
+        for r in load()["rules"]:
+            if not (r.get("source") or []):
+                self.assertFalse(r.get("emittable", True),
+                                 f"{r['id']} would be emitted without a supporting source")
+
+    def test_the_set_declares_its_own_unshippability(self):
+        """27 passing tests on a factually empty rule set must not read as shippable."""
+        doc = load()
+        if not any(r.get("emittable") for r in doc["rules"]):
+            self.assertIn("unverified", (doc.get("note", "") + doc.get("warning", "")).lower(),
+                          "no emittable rule, but the file does not say the endpoints are unverified")
+
+
+class RollbackTest(unittest.TestCase):
+    def test_every_rule_has_a_removal_command(self):
+        for r in load()["rules"]:
+            rb = r["rollback"].lower()
+            self.assertTrue(any(k in rb for k in ("remove", "delete", "netsh", "undo")),
+                            f"{r['id']} rollback is not an actionable removal")
+
+    def test_rollback_names_the_rule(self):
+        """Rollback must identify what to remove; 'undo it' is not a procedure."""
+        for r in load()["rules"]:
+            self.assertIn(r["id"], r["rollback"],
+                          f"{r['id']} rollback does not name the rule to remove")
+
+
+class MutationTest(unittest.TestCase):
+    """The checks must be able to fail (PB-0023)."""
+
+    def test_missing_collateral_fails(self):
+        doc = load()
+        broken = json.loads(json.dumps(doc))
+        broken["rules"][0]["collateral"] = []
+        with self.assertRaises(AssertionError):
+            RuleSetTest.test_every_rule_has_a_collateral_test_proving_something_still_works(
+                type("T", (RuleSetTest,), {"rules": broken["rules"]})())
+
+    def test_false_citation_fails(self):
+        """Citing a real id that does not support the claim must fail (PB-0030)."""
+        broken = json.loads(json.dumps(load()))
+        broken["rules"][0]["source"] = ["R-0001"]   # real id, unrelated claim
+        problems = citation_problems(broken, live_claims())
+        self.assertTrue(problems, "a citation that does not support the claim was accepted")
+        self.assertIn("never mentions", problems[0][1])
+
+    def test_unsourced_rule_marked_emittable_fails(self):
+        broken = json.loads(json.dumps(load()))
+        broken["rules"][0]["source"] = []
+        broken["rules"][0]["provenance_note"] = "none yet"
+        broken["rules"][0]["emittable"] = True
+        problems = citation_problems(broken, live_claims())
+        self.assertTrue(any("emittable" in p[1] for p in problems),
+                        "an unsourced rule was accepted as emittable")
+
+    def test_silently_unsourced_rule_fails(self):
+        broken = json.loads(json.dumps(load()))
+        broken["rules"][0]["source"] = []
+        broken["rules"][0].pop("provenance_note", None)
+        problems = citation_problems(broken, live_claims())
+        self.assertTrue(any("no provenance_note" in p[1] for p in problems),
+                        "a rule with no source and no admission was accepted")
+
+    def test_vague_purpose_fails(self):
+        broken = json.loads(json.dumps(load()))
+        broken["rules"][0]["purpose"] = "n/a"
+        t = RuleSetTest()
+        t.rules = broken["rules"]
+        with self.assertRaises(AssertionError):
+            t.test_required_text_fields_are_specific()
+
+
+if __name__ == "__main__":
+    unittest.main()

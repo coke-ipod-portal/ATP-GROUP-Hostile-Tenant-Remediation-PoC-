@@ -826,12 +826,58 @@ def check_journal_schema_agreement(report):
                       f"{len(in_source)} entry fields agree in order with the PoC"))
 
 
+def check_block_rules(report):
+    """V-100: S5 containment rules carry a collateral budget, or they are not rules.
+
+    CI-7 says a rule without purpose / breaks_if_wrong / rollback / collateral
+    test is not emitted. G-012 is the guard. This check enforces the SHAPE at
+    build time so a rule added by hand cannot skip the test suite.
+
+    It deliberately does not enforce provenance validity - tests/test_block_rules.py
+    does that, because it needs to compare against RESEARCH.jsonl content and
+    report which citation is unsupported. Here we check the structural floor and
+    that nothing unsourced claims to be emittable.
+    """
+    path = ROOT / "data" / "block-rules.json"
+    if not path.exists():
+        report.add(Result("V-100", "S5, G-012", "NOT RUN", "data/block-rules.json absent"))
+        return
+    try:
+        doc = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as exc:
+        report.add(Result("V-100", "S5, G-012", "FAIL", f"unparseable: {exc}"))
+        return
+
+    rules = doc.get("rules") or []
+    bad = []
+    for r in rules:
+        rid = r.get("id", "?")
+        for f in ("purpose", "breaks_if_wrong", "rollback", "collateral"):
+            if f not in r or r[f] in (None, "", [], {}):
+                bad.append(f"{rid}: missing {f}")
+        col = r.get("collateral") or []
+        if col and not any(c.get("expect") == "allowed" for c in col):
+            bad.append(f"{rid}: no ALLOWED collateral assertion")
+        if r.get("match_kind") == "namespace" and r.get("layer") != "nrpt":
+            bad.append(f"{rid}: namespace block not at NRPT layer")
+        if not (r.get("source") or []) and r.get("emittable", True):
+            bad.append(f"{rid}: unsourced but emittable")
+
+    emittable = [r["id"] for r in rules if r.get("emittable")]
+    if bad:
+        report.add(Result("V-100", "S5, G-012", "FAIL", f"{len(bad)} defect(s): {bad[:2]}"))
+    else:
+        report.add(Result("V-100", "S5, G-012", "PASS",
+                          f"{len(rules)} rule(s) structurally complete; "
+                          f"{len(emittable)} emittable, {len(rules)-len(emittable)} blocked as unsourced"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite,
-               check_journal_schema_agreement):
+               check_journal_schema_agreement, check_block_rules):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

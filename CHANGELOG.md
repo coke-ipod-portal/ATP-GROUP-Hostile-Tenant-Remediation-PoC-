@@ -9,6 +9,28 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- `data/block-rules.json` (S5): containment rule schema with four layers ranked
+  NRPT-first, and every rule carrying `purpose`, `breaks_if_wrong`, `scope_claim`,
+  `rollback` and a collateral budget. **All 3 rules are `emittable: false`** —
+  no research entry supports any endpoint hostname, so the set is a tested schema,
+  not a shippable denylist.
+- `tests/test_block_rules.py` (21 tests): field presence *and* specificity,
+  required `allowed` collateral assertion, layer discipline, granularity defects,
+  and provenance that must actually support the claim.
+- `V-100`: structural floor for block rules, so a hand-added rule cannot skip the
+  test suite.
+
+### Fixed
+- **Provenance that resolved an id and called it support.** The first version of
+  the provenance test only checked that cited ids existed and were `VALID`; all
+  three rules cited `R-0001`/`R-0002` — real entries about Graph enrollment typing
+  and registry numbering that never mention an endpoint hostname — and every rule
+  passed (PB-0030).
+- **A collateral test that asserted only BLOCKED.** Proving a rule fires says
+  nothing about what it destroyed; every rule now needs at least one `allowed`
+  assertion (PB-0031).
+
+### Added
 - `Invoke-JournalReverse` + `Write-ReversalPlan` (S7/G-007): reverses a verified
   journal newest-first, refuses irreversible and non-restorable entries **by
   name with a reason**, and prints REVERSIBLE / NOT REVERSIBLE as two separate

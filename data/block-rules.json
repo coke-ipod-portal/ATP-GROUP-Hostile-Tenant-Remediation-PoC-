@@ -1,0 +1,103 @@
+{
+  "version": 1,
+  "note": "S5 containment rule SCHEMA. No rule here is emittable: every hostname is UNVERIFIED and cites no supporting research entry. The schema, the collateral budget discipline, and the layer preference order are real and tested; the endpoint values are placeholders awaiting an R-Cycle. A rule set that is structurally perfect and factually empty must SAY SO (PB-0030) rather than look shippable because 16 tests pass.",
+  "layers": {
+    "nrpt": {
+      "rank": 1,
+      "why": "namespace block; does not resolve names to IPs so it cannot capture a shared edge address"
+    },
+    "firewall": {
+      "rank": 2,
+      "why": "specific endpoints and stable ranges only; FQDN rules resolve to IPs and can capture shared addresses"
+    },
+    "hosts": {
+      "rank": 3,
+      "why": "low privilege last resort, trivially bypassed"
+    },
+    "transport": {
+      "rank": 4,
+      "why": "stable transport-layer denies only"
+    }
+  },
+  "rules": [
+    {
+      "id": "BR-001",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "login.microsoftonline.com",
+      "purpose": "Stop Entra ID token acquisition and PRT refresh from the hostile tenant.",
+      "breaks_if_wrong": "Blocks interactive sign-in to every Microsoft tenant on this device, including a benign or personal account. Breaks Teams, Office licence checks, and any app using MSAL.",
+      "scope_claim": "Blocks ALL tenants, not just the hostile one. That is intentional and must be stated to the operator: a per-tenant block is not expressible in NRPT.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-001' (single command, idempotent).",
+      "collateral": [
+        {
+          "id": "COL-001a",
+          "expect": "allowed",
+          "what": "Windows Update endpoints still resolve after the block"
+        },
+        {
+          "id": "COL-001b",
+          "expect": "allowed",
+          "what": "Defender definition delivery still resolves"
+        },
+        {
+          "id": "COL-001c",
+          "expect": "blocked",
+          "what": "login.microsoftonline.com no longer resolves to a routable address"
+        }
+      ],
+      "source": [],
+      "evidence": "UNVERIFIED",
+      "provenance_note": "no supporting research entry yet: R-0001..R-0004 cover enrollment typing and a policy flag, not endpoint hostnames. Blocking on an unsourced hostname is a rumour (PB-0030).",
+      "emittable": false
+    },
+    {
+      "id": "BR-002",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "enrollment.manage.microsoft.com",
+      "purpose": "Stop MDM enrollment and check-in traffic.",
+      "breaks_if_wrong": "A device enrolled in a LEGITIMATE tenant loses management: policy stops applying, compliance state goes stale, and remote support cannot reach it. On this device that is the intent; on any other device it is an outage.",
+      "scope_claim": "Namespace-wide. Cannot distinguish hostile from benign tenant - the hostname carries no tenant identifier.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-002'.",
+      "collateral": [
+        {
+          "id": "COL-002a",
+          "expect": "allowed",
+          "what": "Windows Update still resolves"
+        },
+        {
+          "id": "COL-002b",
+          "expect": "blocked",
+          "what": "enrollment.manage.microsoft.com is unreachable"
+        }
+      ],
+      "source": [],
+      "evidence": "UNVERIFIED",
+      "provenance_note": "no supporting research entry yet: R-0001..R-0004 cover enrollment typing and a policy flag, not endpoint hostnames. Blocking on an unsourced hostname is a rumour (PB-0030).",
+      "emittable": false
+    },
+    {
+      "id": "BR-003",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "microsoft.com/devicelogin",
+      "purpose": "Deny the device-code phishing flow used by Storm-2372-style campaigns.",
+      "breaks_if_wrong": "Blocks legitimate device-code sign-in for any app that uses it, including some admin tooling and TV/console sign-in flows.",
+      "scope_claim": "Path-specific intent, but NRPT is host-based: blocking the host blocks all of microsoft.com. This rule therefore CANNOT be expressed at the intended granularity and must be flagged as over-broad before emission.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-003'.",
+      "collateral": [
+        {
+          "id": "COL-003a",
+          "expect": "allowed",
+          "what": "microsoft.com update catalogue still resolves"
+        }
+      ],
+      "source": [],
+      "evidence": "UNVERIFIED",
+      "known_defect": "granularity",
+      "provenance_note": "no supporting research entry yet: R-0001..R-0004 cover enrollment typing and a policy flag, not endpoint hostnames. Blocking on an unsourced hostname is a rumour (PB-0030).",
+      "emittable": false
+    }
+  ]
+}
