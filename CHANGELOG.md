@@ -53,6 +53,29 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   claims invites a report to state UNVERIFIED evidence as fact.
 
 ### Fixed
+- **The S2 firmware read could never have worked.** `GetFirmwareEnvironmentVariableW`
+  was declared with `IntPtr pBuffer` while the call site passed a managed `byte[]`.
+  PowerShell has no `byte[]`→`IntPtr` conversion, so **every** probe would have
+  thrown before reaching the native function; the `catch` recorded `Unreadable`
+  for all six variables and the detector would have reported `UNKNOWN` on every
+  device forever. It was honest and useless at the same time — and `UNKNOWN` is
+  precisely the verdict that sounds defensible enough never to be investigated.
+  The parameter is now `[Out] byte[]` (LPArray). Two further defects of the same
+  class were found while fixing it:
+  - **Both privilege paths wrote through a value-type struct field**
+    (`$tp.Privilege.Luid = $luid`). PowerShell returns a *copy* when reading a
+    value-type field, so the write is discarded and `AdjustTokenPrivileges`
+    receives `Luid = 0` — while still returning `TRUE`. A success-shaped failure;
+    in the disable path it leaks `SeSystemEnvironmentPrivilege` for the life of
+    the process. Both paths now build the inner struct separately and assign the
+    whole field.
+  - **A false claim in a comment**: an oversized buffer was said to "raise 122".
+    The API returns 0 with `ERROR_INSUFFICIENT_BUFFER`; the comment now says so.
+  Guarded by `FirmwareMarshallingTest` (4 tests, mutation **4/4**), which asserts
+  the declaration/call-site contract — parameter count, parameter *types* versus
+  the argument expressions — because with no `pwsh` in the sandbox a signature
+  mismatch is a permanently dead branch that no test can observe at runtime.
+
 - **A mutation harness reverted a committed fix (PB-0075, recurring).** After the
   privilege work was added, `run.py` restored a snapshot taken *before* it, so
   V-026 failed again on code that had been correct. The harness now snapshots at

@@ -2346,8 +2346,14 @@ using System.Runtime.InteropServices;
 namespace AtpIr {
     public static class FirmwareApi {
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        // [Out] byte[] marshals as a caller-sized buffer (LPArray), which is what
+        // the call site can actually pass. Declaring IntPtr here made every call
+        // throw a MethodException from PowerShell - there is no byte[] to IntPtr
+        // conversion - so the catch logged 'Unreadable' for all six variables and
+        // the detector could NEVER report ASSOCIATED. It was honest and useless
+        // at the same time (R-0034).
         public static extern uint GetFirmwareEnvironmentVariableW(
-            string lpName, string lpGuid, IntPtr pBuffer, uint nSize);
+            string lpName, string lpGuid, [Out] byte[] pBuffer, uint nSize);
 
         [DllImport("kernel32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
         public static extern bool SetFirmwareEnvironmentVariableW(
@@ -2474,11 +2480,18 @@ namespace AtpIr {
         return $state
     }
 
+    # Build the LUID_AND_ATTRIBUTES as its own boxed struct, then assign the WHOLE
+    # field. `$tp.Privilege.Luid = ...` reads `.Privilege` as a COPY of the value
+    # type and writes into that copy, so the assignment is silently lost and the
+    # struct reaches AdjustTokenPrivileges with Luid = 0 - which sets no privilege
+    # and (because the call still returns TRUE) looks like success.
+    $attr = New-Object AtpIr.TokenApi+LUID_AND_ATTRIBUTES
+    $attr.Luid = $luid
+    $attr.Attributes = 0x2
+
     $tp = New-Object AtpIr.TokenApi+TOKEN_PRIVILEGES
     $tp.PrivilegeCount = 1
-    $tp.Privilege = New-Object AtpIr.TokenApi+LUID_AND_ATTRIBUTES
-    $tp.Privilege.Luid = $luid
-    $tp.Privilege.Attributes = 0x2
+    $tp.Privilege = $attr
 
     $prev = New-Object AtpIr.TokenApi+TOKEN_PRIVILEGES
     $retLen = [uint32]0
@@ -2501,6 +2514,8 @@ namespace AtpIr {
     # guess that it had been disabled.
     $state.WasEnabled = $true
     if ($retLen -gt 0 -and $prev.PrivilegeCount -gt 0) {
+        # Reading `.Privilege` yields a copy, which is correct here: we only test
+        # the bit, never write through it.
         $state.WasEnabled = (($prev.Privilege.Attributes -band 0x2) -ne 0)
     }
     $state.PrivilegeHeld = $true
@@ -2522,13 +2537,17 @@ function Disable-SystemEnvironmentPrivilege {
         return $true
     }
     try {
-        $tp = New-Object AtpIr.TokenApi+TOKEN_PRIVILEGES
-        $tp.PrivilegeCount = 1
-        $tp.Privilege = New-Object AtpIr.TokenApi+LUID_AND_ATTRIBUTES
         $luid = New-Object AtpIr.TokenApi+LUID
         if (-not [AtpIr.TokenApi]::LookupPrivilegeValue($null, 'SeSystemEnvironmentPrivilege', [ref]$luid)) { return $false }
-        $tp.Privilege.Luid = $luid
-        $tp.Privilege.Attributes = 0x0
+        # Same whole-field assignment as the enable path: writing through
+        # $tp.Privilege.Luid would be lost and the privilege would never be
+        # disabled, leaking it for the life of the process.
+        $attr = New-Object AtpIr.TokenApi+LUID_AND_ATTRIBUTES
+        $attr.Luid = $luid
+        $attr.Attributes = 0x0
+        $tp = New-Object AtpIr.TokenApi+TOKEN_PRIVILEGES
+        $tp.PrivilegeCount = 1
+        $tp.Privilege = $attr
         $prev = New-Object AtpIr.TokenApi+TOKEN_PRIVILEGES
         $retLen = [uint32]0
         $ok = [AtpIr.TokenApi]::AdjustTokenPrivileges([IntPtr]$State.TokenHandle, $false, [ref]$tp, 0, [ref]$prev, [ref]$retLen)
@@ -2604,8 +2623,10 @@ function Get-DeviceLinkState {
     try {
 
         # 8192 comfortably exceeds the observed max compressed payload (~1,409 bytes,
-        # R-0031). If a future build exceeds it, the call raises 122 and we record
-        # Unreadable rather than truncating and hashing a partial token.
+        # R-0031). If a future build exceeds it the call RETURNS 0 (it does not
+        # raise) and sets ERROR_INSUFFICIENT_BUFFER, which lands in the generic
+        # non-203 branch as Unreadable - reported as unknown rather than silently
+        # truncating and treating a partial token as the whole.
         $bufferSize = 8192
 
         foreach ($entry in $script:DeviceLinkVariableNames) {

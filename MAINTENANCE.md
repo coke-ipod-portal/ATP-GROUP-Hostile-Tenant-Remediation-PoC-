@@ -13,13 +13,13 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (51 checks, 323 tests) · S5 reviewed + runbook written, unrun ·
+  (L1) · S8 strong (51 checks, 327 tests) · S5 reviewed + runbook written, unrun ·
   S3/S10/S4/S6 not started · **S2: 4 coverage rows, 1 detected (PARTIAL), 3 NONE by
   deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: S2 Device Link detector (read-only, 27 tests, 13/13 + 6/6
-  mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
+- last 3 completed: S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
+  S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
   S1-17 rogue-device artifacts, 15/15
 - open P1/P2: 1/3 · drift 2 (normal work)
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
@@ -29,6 +29,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a. **Turn 33 repaired the S2 detector's P/Invoke surface.** The firmware read was
+   declared with `IntPtr pBuffer` but called with a `byte[]`, so every probe would
+   have thrown and the detector could never have reported ASSOCIATED - honest and
+   useless. Two privilege paths also wrote through value-type struct fields
+   (silently discarded, so AdjustTokenPrivileges got Luid=0 and returned TRUE).
+   R-0034 is L1/OBSERVED-BY-INSPECTION: no pwsh here, so this is reasoned from
+   signature vs call site and becomes L3 only on hardware. FirmwareMarshallingTest
+   guards it (4/4 mutants).
 0. **S2 has begun (turn 32).** `Get-DeviceLinkState` is read-only by design and
    probes the SIX-name union of three disagreeing published lists (R-0031); it
    reports absence as NO-KNOWN-VARIABLE-PRESENT, never "clean". Three S2 rows are
@@ -141,6 +149,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 30 (2026-12-04T00s150, ADOPT): **drift 2** — advisory_debt 2
 - turn 31 (2026-12-04T00s160, ADOPT): **drift 2** — advisory_debt 2
 - turn 32 (2026-12-04T00s170, ADOPT): **drift 2** — advisory_debt 2
+- turn 33 (2026-12-04T00s180, ADOPT): **drift 2** — advisory_debt 2
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **28 claims, 27 VALID, 1 EXPIRED**. R-0001–R-0012 cover

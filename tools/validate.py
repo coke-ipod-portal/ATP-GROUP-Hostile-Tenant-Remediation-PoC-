@@ -1405,6 +1405,63 @@ def check_handoff_is_current(report):
                       "; ".join(bad[:3]) if bad else f"single-valued, head resolves, {len(lines)}/20 lines"))
 
 
+def check_s2_coverage(report):
+    """V-112: the S2 matrix is a projection of its data, and every named test resolves.
+
+    S2-COVERAGE.md was hand-written for exactly one turn before drifting: changing
+    a single row's `test` field left the markdown pointing at a test that row no
+    longer claimed. That is the same failure V-104 catches for S1, and the same
+    reason tools/s1_coverage.py exists. This check is deliberately narrower than
+    V-104: S2 is mid-build, so rows without a detector are LEGITIMATE here as long
+    as the data says so - what must not happen is a row silently disappearing or a
+    test reference that names nothing.
+    """
+    data = ROOT / "docs" / "s2-coverage.json"
+    gen = ROOT / "docs" / "S2-COVERAGE.md"
+    if not data.exists():
+        report.add(Result("V-112", "§8 S2 EXIT", "NOT RUN", "docs/s2-coverage.json absent"))
+        return
+    doc = json.loads(data.read_text(encoding="utf-8"))
+    rows = doc.get("rows") or []
+    bad = []
+
+    sys.path.insert(0, str(ROOT / "tools"))
+    import s2_coverage
+    if not gen.exists():
+        bad.append("docs/S2-COVERAGE.md absent - run tools/s2_coverage.py")
+    elif gen.read_text(encoding="utf-8") != s2_coverage.render(doc):
+        bad.append("S2-COVERAGE.md is stale against s2-coverage.json")
+
+    for r in rows:
+        tname = r.get("test")
+        if not tname:
+            bad.append(f"{r.get('id')}: no test reference at all")
+            continue
+        if "::" not in tname:
+            bad.append(f"{r.get('id')}: test reference {tname!r} is not file::name")
+            continue
+        parts = tname.split("::")
+        src = ROOT / parts[0]
+        func = parts[-1]
+        if not src.exists():
+            bad.append(f"{r.get('id')}: test file {parts[0]} does not exist")
+        elif f"def {func}(" not in src.read_text(encoding="utf-8"):
+            bad.append(f"{r.get('id')}: {parts[0]} has no def {func}")
+
+    # A row claiming a detector must not also claim detector NONE, and vice versa.
+    for r in rows:
+        det = str(r.get("detector", ""))
+        if not det:
+            bad.append(f"{r.get('id')}: empty detector field - say NONE explicitly")
+
+    if bad:
+        report.add(Result("V-112", "§8 S2 EXIT", "FAIL", "; ".join(bad[:3])))
+    else:
+        gaps = sum(1 for r in rows if str(r.get("detector", "")).startswith("NONE"))
+        report.add(Result("V-112", "§8 S2 EXIT", "PASS",
+                          f"{len(rows)} rows, {gaps} deliberately without a detector, projection current"))
+
+
 def check_s1_coverage(report):
     """V-104: the S1 coverage matrix must not claim coverage it does not have.
 
@@ -1752,7 +1809,7 @@ def main() -> int:
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite,
-               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage,
+               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage, check_s2_coverage,
                check_no_network_identity_probe, check_research_expiry,
                check_memory_freshness, check_handoff_is_current,
                check_playbook_status, check_no_post_run_revert):

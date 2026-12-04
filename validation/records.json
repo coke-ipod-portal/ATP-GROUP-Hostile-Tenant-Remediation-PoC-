@@ -79,7 +79,7 @@
     "G-051": "PASSING"
   },
   "guards_summary": {
-    "PASSING": 59,
+    "PASSING": 61,
     "PLANNED": 2
   },
   "implementation": {
@@ -104,9 +104,9 @@
   "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them. Digests and counts here are checked against the repository by V-109; a stale record fails the build rather than reading as audited.",
   "runtime": {
     "block_rules_sha256": "350256bb300e56180659656ed52c1ccea1fc847c10f1d3b139a5c589cd85f457",
-    "check_count": 51,
+    "check_count": 52,
     "check_split": {
-      "pass": 49,
+      "pass": 50,
       "fail": 0,
       "not_run": 2
     },
@@ -116,15 +116,15 @@
     "po_c_bytes": 165659,
     "po_c_file": "Invoke-AdversarialTenantIR.ps1",
     "po_c_lines": 3222,
-    "po_c_sha256": "d5f6793cd02d4be07a80a6a4c46f784980901cf67969a3187d8f1ba2726e4a0a",
-    "research_sha256": "a6c0959568ffdcb6f978ba0d8694b9912f99ed3ec61d81f61452f465cd21c56e",
+    "po_c_sha256": "6f7282fa50400e9bec6323c3c0f64683f504d000e872a1c86b42c955d2ad90dc",
+    "research_sha256": "1d6265a456ac2c436fff79fe621e1611391969a19b6e1f94f85b1418bc11b3c2",
     "runbook_sha256": "2db71978395b9c2b37ffc89cc6a1fbc240da3f2f198150c5cffc2a570957762d",
     "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae",
     "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-    "test_suite": "323 tests",
+    "test_suite": "327 tests",
     "test_suite_exit": 0,
     "validator_exit": 0,
-    "validator_sha256": "50d436d433ae2ea0ee7cc8a6818f0a3ac401e661f176bcdefa33c5aaa209ee00"
+    "validator_sha256": "ac17faf18df364384600fe57378a94d4d3e665baf59f0d233ea3e26cc02567ea"
   },
   "schema": "1"
 }

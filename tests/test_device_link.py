@@ -249,6 +249,63 @@ class DeviceLinkPrivilegeTest(unittest.TestCase):
         self.assertIn("privilege-restore-failed", dl)
 
 
+class FirmwareMarshallingTest(unittest.TestCase):
+    """The P/Invoke declarations must match how PowerShell actually calls them.
+
+    No pwsh in this sandbox, so the C# cannot be compiled or exercised here. What
+    CAN be checked is the thing that broke: the signature's parameter types versus
+    the argument types at the call site. A mismatch is not a runtime edge case, it
+    is a permanently dead branch that reports UNKNOWN on every device - honest and
+    useless at the same time.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+
+    def _sig(self):
+        i = self.src.index("public static extern uint GetFirmwareEnvironmentVariableW(")
+        return self.src[i:i + self.src[i:].index(");")]
+
+    def test_buffer_parameter_is_a_marshalled_array_not_an_intptr(self):
+        sig = self._sig()
+        self.assertIn("[Out] byte[] pBuffer", sig,
+                      "PowerShell cannot convert byte[] to IntPtr; an IntPtr parameter "
+                      "makes every probe throw and the detector always report UNKNOWN")
+        self.assertNotIn("IntPtr pBuffer", sig)
+
+    def test_call_site_passes_a_byte_array(self):
+        i = self.src.index("[AtpIr.FirmwareApi]::GetFirmwareEnvironmentVariableW(")
+        call = self.src[i:i + 260]
+        # Assert the THIRD ARGUMENT POSITION is $buf. A bare `assertIn("$buf")`
+        # passed while the call site passed [IntPtr]::Zero and mentioned $buf
+        # only in a nearby comment (mutant A4).
+        args = call[:call.index(")")].split("(", 1)[1].split(",")
+        self.assertEqual(len(args), 4, f"expected 4 arguments, saw {args}")
+        self.assertEqual(args[2].strip(), "$buf",
+                         "argument 3 must be the byte[] buffer, not IntPtr.Zero")
+        # And the buffer must be a real array allocation.
+        self.assertRegex(self.src, r"\$buf\s*=\s*New-Object byte\[\]")
+
+    def test_struct_field_assignment_goes_through_a_whole_value(self):
+        # Writing into $tp.Privilege.Luid targets a COPY of the value-type field
+        # and is silently lost, leaving Luid = 0 while AdjustTokenPrivileges still
+        # returns TRUE - a success-shaped failure.
+        # Scan COMMENT-STRIPPED source: the fix's own rationale quotes the broken
+        # form to explain it, and a raw scan calls the explanation the capability
+        # (PB-0054/PB-0060).
+        code = strip_comments(self.src)
+        self.assertNotIn("$tp.Privilege.Luid", code)
+        self.assertNotIn("$tp.Privilege.Attributes", code)
+        self.assertEqual(code.count("$tp.Privilege = $attr"), 2)
+
+    def test_both_privilege_paths_use_the_whole_field_form(self):
+        # enable AND disable: a leaked privilege is the disable path failing.
+        # Count over RAW source is correct here - "Privilege = $attr" is code, not
+        # prose, so it cannot appear in a comment by accident.
+        self.assertEqual(self.src.count("$tp.Privilege = $attr"), 2,
+                         "enable and disable must both assign the whole field")
+
+
 class DeviceLinkResearchTest(unittest.TestCase):
     def test_every_constant_resolves_to_a_valid_claim(self):
         import json

@@ -426,6 +426,20 @@
    "pid": "PB-0085",
    "status": "PASSING",
    "where": "DeviceLinkPrivilegeTest::test_privilege_failure_is_unknown_not_clean - slices to a newline-anchored closing brace, not the first '}', which sits inside a '{0}' format placeholder; mutation P5 still killed after the fix"
+  },
+  {
+   "clause": "§8 S8",
+   "id": "G-061",
+   "pid": "PB-0086",
+   "status": "PASSING",
+   "where": "FirmwareMarshallingTest - the P/Invoke buffer parameter is [Out] byte[] and the call site's THIRD ARGUMENT is $buf (positional, not substring); mutation A1/A4"
+  },
+  {
+   "clause": "§8 S2",
+   "id": "G-062",
+   "pid": "PB-0087",
+   "status": "PASSING",
+   "where": "FirmwareMarshallingTest - no write-through to a value-type struct field in either privilege path; the whole field is assigned from a boxed struct; mutation A2/A3"
   }
  ],
  "version": 1
