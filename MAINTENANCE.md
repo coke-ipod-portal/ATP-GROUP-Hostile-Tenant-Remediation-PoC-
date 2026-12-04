@@ -13,17 +13,16 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (53 checks, 378 tests) · S5 reviewed + runbook written, unrun ·
+  (L1) · S8 strong (53 checks, 388 tests) · S5 reviewed + runbook written, unrun ·
   S3/S4/S6 not started · **S10 now IMPLEMENTED (read-only trust-chain audit, 5 coverage
   rows total) · S2: 4 rows, 3 carrying a detector (S2-01, S2-02 read+rendered-not-validated,
   S2-04 DFCI presence), 1 NONE by
   deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: §6.10 calibration of PB-0089 (6 mutant families, 3/6 -> 6/6;
-  G-070/V-113 added - presence is not causality) · S10 Secure Boot trust-chain
-  audit, read-only (12/12 mutation; G-016 closed) · S2-04 DFCI presence probe
-  (10/10; G-009 extended) ·
+- last 3 completed: S2-05 namespace-enumeration attempt (§8 step 2/3; 10/10
+  mutation, G-071/G-072) · §6.10 calibration of PB-0089 (6 mutant families,
+  3/6 -> 6/6; G-070/V-113) · S10 Secure Boot trust-chain audit (12/12; G-016) ·
   S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
   S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
   S1-17 rogue-device artifacts, 15/15
@@ -35,6 +34,20 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a7. **Turn 39 built the namespace-enumeration attempt the contract mandates and
+   the code did not have.** §8 S2 step 2 requires it: six known names can never
+   prove a variable absent, so without enumeration the detector's honest-looking
+   NO-KNOWN-VARIABLE-PRESENT is an assertion it has not earned. The documented
+   API cannot do it - it takes a name AND a GUID - so this uses the undocumented
+   ntdll export, whose class-2 record puts Name at +24, not the +20 a note here
+   assumed; parsing with +20 reads Attributes as the name and produces garbage
+   with no error. Three outcomes (AVAILABLE/UNAVAILABLE/FAILED), because a
+   two-valued version reports an enumeration that never ran as an empty
+   namespace, which is PB-0079 again. 10/10 mutants. **The first run was 7/10 and
+   all three survivors were in the predicate and branch logic - PB-0096's lesson
+   failing in code written the turn after that guard landed.** Both directions
+   were silent: dropping the namespace clause made all of NVRAM a finding,
+   flipping -notcontains made the filter never fire.
 0a6. **Turn 38 ran the §6.10 calibration against PB-0089 and it survived — it is
    real, not folklore.** A six-mutant harness that preserves each test's asserted
    LITERAL while breaking the logic killed only 3/6. The worst survivor: the whole
@@ -174,6 +187,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 37 (2026-12-04T00s220, ADOPT): **drift 2** — advisory_debt 2
 - turn 38 (2026-12-04T00s230, CALIBRATION): **drift 1** — advisory_debt 1 (down from 2;
   V-113 added and the open P1/P2 split narrowed to 1/3)
+- turn 39 (2026-12-04T00s240, ADOPT): **drift 1** — advisory_debt 1
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **37 claims, 36 VALID, 1 EXPIRED**. R-0001–R-0012 cover

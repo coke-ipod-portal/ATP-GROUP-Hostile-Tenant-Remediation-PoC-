@@ -95,10 +95,12 @@
   "G-067": "PASSING",
   "G-068": "PASSING",
   "G-069": "PASSING",
-  "G-070": "PASSING"
+  "G-070": "PASSING",
+  "G-071": "PASSING",
+  "G-072": "PASSING"
  },
  "guards_summary": {
-  "PASSING": 70,
+  "PASSING": 72,
   "PLANNED": 1
  },
  "implementation": {
@@ -106,8 +108,6 @@
    "S7"
   ],
   "phase_skeleton": "landed 2026-12-04",
-  "po_c_sha256": "2c46f004809271b7afcd489eef99375a8d6a7ab1cf29db6c4f07527adfa0dfe6",
-  "research_sha256": "9c23285d4616f2b31b0409c173951d59b8ee550bdd4cdd7d7801ad1bd258ac6c",
   "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae",
   "stub_phases": [
    "S1",
@@ -131,19 +131,19 @@
   },
   "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
   "merger_sha256": "ca030255f4ef721466b7e9ba9c67a14c2e094ae5d9fe3006540ad9da348f8d7c",
-  "oracle_tier": "UNIT (Ran 378 tests) + 51 python structural checks incl. tree-sitter PS parse; PS RUNTIME on Windows NOT RUN",
-  "po_c_bytes": 220816,
+  "oracle_tier": "UNIT (Ran 388 tests) + 53 python structural checks (51 pass, 2 NOT RUN: pwsh parse, git-history) incl. tree-sitter PS parse; PS RUNTIME on Windows NOT RUN",
+  "po_c_bytes": 230782,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
-  "po_c_lines": 4228,
-  "po_c_sha256": "2c46f004809271b7afcd489eef99375a8d6a7ab1cf29db6c4f07527adfa0dfe6",
-  "research_sha256": "9c23285d4616f2b31b0409c173951d59b8ee550bdd4cdd7d7801ad1bd258ac6c",
+  "po_c_lines": 4438,
+  "po_c_sha256": "bd335b71765247a9e11b5be156e7981cc9458e7dad60e18b0515ac9da0db18a3",
+  "research_sha256": "a7c1f29f1d5b45e845556c9fd0d8e9347b62ef759391c7504109dfb84e525531",
   "runbook_sha256": "2db71978395b9c2b37ffc89cc6a1fbc240da3f2f198150c5cffc2a570957762d",
   "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-  "test_suite": "378 tests",
+  "test_suite": "388 tests",
   "test_suite_exit": 0,
   "validator_exit": 0,
-  "validator_sha256": "ac17faf18df364384600fe57378a94d4d3e665baf59f0d233ea3e26cc02567ea"
+  "validator_sha256": "a0291f03d7b0d1b571d2feae90a84f0b26512b4ad7c6958e62c60141af812871"
  },
  "schema": "1"
 }

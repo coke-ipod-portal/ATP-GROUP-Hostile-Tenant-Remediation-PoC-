@@ -2363,6 +2363,17 @@ namespace AtpIr {
 
         [DllImport("kernel32.dll", SetLastError = true)]
         public static extern bool IsProcessorFeaturePresent(uint feature);
+
+        // Namespace enumeration. The DOCUMENTED Get/SetFirmwareEnvironmentVariableW pair
+        // can only ask about a name+GUID you already know, so six known names is the most
+        // a documented call can ever probe - it cannot answer "what else is in this
+        // namespace" (R-0038). This undocumented ntdll export is the only runtime path
+        // that answers it; independent tooling reaches the same conclusion after finding
+        // no supported alternative but an EFI-shell reboot. Declared here, CALLED only by
+        // the S2 probe below, and it reads - it never writes.
+        [DllImport("ntdll.dll")]
+        public static extern int NtEnumerateSystemEnvironmentValuesEx(
+            uint informationClass, [Out] byte[] buffer, ref uint bufferLength);
     }
 }
 '@
@@ -3003,6 +3014,174 @@ function Get-DfciState {
     return $result
 }
 
+function ConvertFrom-UefiVariableEnumerationBuffer {
+    <#
+    Parses the VARIABLE_NAME_AND_VALUE list that
+    NtEnumerateSystemEnvironmentValuesEx(SystemEnvironmentValueInformation=2, ...)
+    returns. Pure: bytes in, records out, no API call - so it is testable on Linux.
+
+    LAYOUT (R-0038), and the reason this is a separate function at all:
+        ULONG  NextEntryOffset   @ 0   0 ends the list
+        GUID   VendorGuid        @ 4   (16 bytes, raw byte order)
+        ULONG  Attributes        @20
+        WCHAR  Name[]            @24   NUL-terminated
+    An earlier note in this repository assumed "GUID at offset 4, name at offset
+    20", which is the layout of the NAME-ONLY class (InformationClass=1). Using it
+    against class 2 reads the ATTRIBUTES field as the start of the name, so every
+    variable decodes to garbage and every real variable looks unknown. The two
+    classes are NOT interchangeable; only class 2 carries the value.
+
+    Returns @{ Ok; Records; Reason }. Ok=$false means the buffer could not be
+    trusted - which the caller must treat as UNKNOWN, never as "empty namespace".
+    #>
+    param([byte[]]$Buffer)
+
+    $records = New-Object System.Collections.ArrayList
+    if ($null -eq $Buffer -or $Buffer.Length -lt 24) {
+        return [pscustomobject]@{ Ok = $false; Records = @(); Reason = 'buffer too small to hold one record' }
+    }
+
+    $pos = 0
+    $count = 0
+    while ($true) {
+        if (($pos + 24) -gt $Buffer.Length) {
+            return [pscustomobject]@{ Ok = $false; Records = @(); Reason = ('record header at {0} runs past the buffer' -f $pos) }
+        }
+        $nextOffset = [System.BitConverter]::ToUInt32($Buffer, $pos)
+        $attrOffset = $pos + 20
+        $attributes = [System.BitConverter]::ToUInt32($Buffer, $attrOffset)
+
+        $guidBytes = New-Object byte[] 16
+        [System.Array]::Copy($Buffer, ($pos + 4), $guidBytes, 0, 16)
+        $guid = (New-Object System.Guid (,[byte[]]$guidBytes)).ToString('B')
+
+        # Name starts at +24. Scan for the NUL terminator, but never past the record
+        # end (a non-zero NextEntryOffset is the authoritative boundary; a bad offset
+        # must not make us read the next record's name).
+        $limit = if ($nextOffset -gt 0) { [Math]::Min($pos + $nextOffset, $Buffer.Length) } else { $Buffer.Length }
+        $nameStart = $pos + 24
+        $nameEnd = $nameStart
+        while (($nameEnd + 1) -lt $limit) {
+            if ($Buffer[$nameEnd] -eq 0 -and $Buffer[$nameEnd + 1] -eq 0) { break }
+            $nameEnd += 2
+        }
+        if ($nameEnd -le $nameStart) {
+            return [pscustomobject]@{ Ok = $false; Records = @(); Reason = ('empty name at record {0}' -f $count) }
+        }
+        $nameBytes = New-Object byte[] ($nameEnd - $nameStart)
+        [System.Array]::Copy($Buffer, $nameStart, $nameBytes, 0, ($nameEnd - $nameStart))
+        $name = [System.Text.Encoding]::Unicode.GetString($nameBytes)
+
+        [void]$records.Add([pscustomobject]@{
+            Name       = $name
+            Namespace  = $guid
+            Attributes = $attributes
+        })
+        $count++
+
+        if ($nextOffset -eq 0) { break }
+        if ($nextOffset -lt 24) {
+            return [pscustomobject]@{ Ok = $false; Records = @(); Reason = ('non-advancing NextEntryOffset {0}' -f $nextOffset) }
+        }
+        $pos = $pos + [int]$nextOffset
+        if ($count -gt 4096) {
+            # A corrupt length chain could otherwise loop for a very long time on a
+            # hostile firmware. Bounded, and the bound is REPORTED, not silent.
+            return [pscustomobject]@{ Ok = $false; Records = @(); Reason = 'enumeration exceeded 4096 records - chain rejected as corrupt' }
+        }
+    }
+
+    return [pscustomobject]@{ Ok = $true; Records = @($records); Reason = ('{0} record(s)' -f $count) };
+}
+
+function Get-UefiNamespaceEnumeration {
+    <#
+    S2 §8 step 2: "Additionally attempt full-namespace enumeration; if the platform
+    does not permit it, record that limitation explicitly as a coverage gap rather
+    than implying full coverage."
+
+    THREE OUTCOMES, and the distinction is the entire point:
+      AVAILABLE   - the list was read. Only here may "not in the list" mean the
+                    variable does not exist.
+      UNAVAILABLE - the undocumented export is absent, or the call is refused.
+                    Coverage is UNKNOWN. This is the documented norm on some
+                    builds and it must NOT collapse into "namespace is clean".
+      FAILED      - the call returned an error or an untrustworthy buffer.
+                    Also UNKNOWN, with the reason carried.
+
+    A two-outcome version (worked / empty) is the PB-0079 failure: an unreadable
+    source reported as an empty one, i.e. a clean bill of health about a namespace
+    that was never read.
+    #>
+    $result = [pscustomobject]@{
+        Status        = 'UNAVAILABLE'
+        Records       = @()
+        RecordCount   = 0
+        Namespaces    = @()
+        Reason        = ''
+        IsCoverageComplete = $false
+    }
+
+    $api = Get-FirmwareApiProbe
+    if ($null -eq $api) {
+        $result.Reason = 'firmware API unavailable on this host'
+        return $result
+    }
+
+    $method = $null
+    try { $method = $api.GetMethod('NtEnumerateSystemEnvironmentValuesEx') } catch { $method = $null }
+    if ($null -eq $method) {
+        $result.Status = 'UNAVAILABLE'
+        $result.Reason = 'NtEnumerateSystemEnvironmentValuesEx not present on this build - namespace coverage UNKNOWN'
+        return $result
+    }
+
+    # Class 2 = SystemEnvironmentValueInformation, the ONLY class whose records
+    # carry the GUID/Attributes/value header the parser above expects (R-0038).
+    $informationClass = [uint32]2
+    $bufferSize = [uint32](1024 * 1024)
+    $buffer = New-Object byte[] $bufferSize
+    $length = [uint32]$bufferSize
+
+    try {
+        $status = [int]$api::NtEnumerateSystemEnvironmentValuesEx($informationClass, $buffer, [ref]$length)
+    }
+    catch {
+        $result.Status = 'FAILED'
+        $result.Reason = ('enumeration call threw: {0}' -f $_.Exception.GetType().Name)
+        return $result
+    }
+
+    if ($status -ne 0) {
+        # STATUS_BUFFER_TOO_SMALL (0xC0000023) means the mechanism worked and the
+        # namespace is larger than the buffer: that is AVAILABLE with a caveat, not
+        # a failure and emphatically not "empty".
+        if ($status -eq -1073741789) {
+            $result.Status = 'UNAVAILABLE'
+            $result.Reason = 'namespace larger than the 1 MiB probe buffer - coverage partial, not empty'
+            return $result
+        }
+        $result.Status = 'FAILED'
+        $result.Reason = ('enumeration returned status 0x{0:X8}' -f $status)
+        return $result
+    }
+
+    $parsed = ConvertFrom-UefiVariableEnumerationBuffer -Buffer $buffer
+    if (-not $parsed.Ok) {
+        $result.Status = 'FAILED'
+        $result.Reason = ('buffer rejected: {0}' -f $parsed.Reason)
+        return $result
+    }
+
+    $result.Status = 'AVAILABLE'
+    $result.Records = @($parsed.Records)
+    $result.RecordCount = @($parsed.Records).Count
+    $result.Namespaces = @($parsed.Records | ForEach-Object { $_.Namespace } | Sort-Object -Unique)
+    $result.Reason = $parsed.Reason
+    $result.IsCoverageComplete = $true
+    return $result
+}
+
 function Get-DeviceLinkState {
     <#
       S2 detector: is this firmware carrying a tenant affiliation?
@@ -3051,6 +3230,14 @@ function Get-DeviceLinkState {
         AssociationToken      = $null
         AssociationVerdict    = 'UNKNOWN'
         IsPartialRead         = $true
+        # §8 S2 step 2: attempt namespace enumeration and record the outcome
+        # explicitly. A six-name union can never prove a variable is absent; only
+        # a successful enumeration can, and on many builds it is unavailable - so
+        # this field exists to keep "I could not enumerate" from reading as "clean".
+        EnumerationStatus     = 'UNAVAILABLE'
+        EnumerationReason     = ''
+        EnumeratedRecordCount = 0
+        UnknownNamespaceVariables = @()
         ProbeErrors           = @()
         Note                  = ''
     }
@@ -3113,6 +3300,29 @@ function Get-DeviceLinkState {
             catch {
                 $result.VariablesUnreadable += $name
                 $result.ProbeErrors += ('{0} threw' -f $name)
+            }
+        }
+
+        # Attempt full-namespace enumeration (R-0038). Deliberately AFTER the
+        # known-name probe: if enumeration is unavailable this is still a useful,
+        # honest report, and if it succeeds it can falsify the name list itself.
+        $enum = Get-UefiNamespaceEnumeration
+        $result.EnumerationStatus = $enum.Status
+        $result.EnumerationReason = $enum.Reason
+        $result.EnumeratedRecordCount = $enum.RecordCount
+
+        if ($enum.Status -eq 'AVAILABLE') {
+            # A variable in OUR namespace that no published list names. This is the
+            # §8 S2 step 3 HIGH finding, and it is the only way to prove the union
+            # is incomplete rather than merely assert that it might be.
+            $known = @($script:DeviceLinkVariableNames | ForEach-Object { [string]$_.Name })
+            $result.UnknownNamespaceVariables = @($enum.Records |
+                Where-Object { $_.Namespace -eq $script:DeviceLinkNamespace -and $known -notcontains $_.Name } |
+                ForEach-Object { $_.Name })
+            # Enumeration can only widen what we know. If it found a variable the
+            # point-probe missed, association IS present regardless of the six names.
+            if ($result.UnknownNamespaceVariables.Count -gt 0 -and $null -eq $result.AssociationPresent) {
+                $result.AssociationPresent = $true
             }
         }
 

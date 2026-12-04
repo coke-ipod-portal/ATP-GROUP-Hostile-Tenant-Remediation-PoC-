@@ -30,12 +30,78 @@ def strip_comments(text: str) -> str:
     return re.sub(r"#[^\n]*", "", text)
 
 
+def function_body(src: str, name: str) -> str:
+    """Return the source of one `function <name> { ... }`, ending at the NEXT function.
+
+    Every body extraction in this file must go through here, and the boundary
+    must be the next `function ` of ANY name. Slicing to a NAMED later function
+    ("up to Get-DeviceLinkState") is not a boundary at all - it is a bet that
+    nothing will ever be inserted between the two. On 2026-12-04 two new
+    functions were added between Get-DfciState and Get-DeviceLinkState and the
+    DFCI test silently began asserting over the wrong source: it failed for the
+    right reason by luck, and a differently-worded insertion would have widened
+    the body invisibly and kept it green (PB-0097).
+
+    Raises ValueError when the function is absent, so a rename is a loud failure
+    rather than an IndexError three frames away.
+    """
+    marker = "function " + name
+    try:
+        i = src.index(marker)
+    except ValueError:
+        raise ValueError(f"function {name} not found - renamed or removed?") from None
+    rest = src[i + len(marker):]
+    end = rest.find("\nfunction ")
+    return src[i:] if end == -1 else src[i:i + len(marker) + end]
+
+
+class BodyExtractionHygieneTest(unittest.TestCase):
+    """The guard for PB-0097: no test may slice a function body to a NAMED function.
+
+    This test exists because the defect it prevents already happened. Adding two
+    functions between Get-DfciState and Get-DeviceLinkState silently widened the
+    DFCI probe's "body" to include both new functions, and the DFCI test began
+    asserting over code it was never written for. It failed loudly that time only
+    because the inserted functions happened to contain a banned token; an
+    insertion that did not would have widened the body and stayed green.
+
+    A body boundary must be "the next function, whatever it is" - which is what
+    function_body() implements. Any named boundary written by hand is a latent
+    same-defect bug, so the source of this file is checked rather than trusted.
+    """
+
+    def test_no_hand_written_named_body_boundary(self):
+        src = Path(__file__).read_text(encoding="utf-8")
+        code = strip_comments(src)
+        # The only legal boundary is the helper's own generic search.
+        self.assertIn('end = rest.find("\\nfunction ")', code)
+        #
+
+        offenders = [
+            ln.strip() for ln in code.splitlines()
+            if 'index("\\nfunction ' in ln and "function_body" not in ln
+        ]
+        self.assertEqual(
+            offenders, [],
+            "named body boundary found; use function_body() instead: %s" % offenders)
+
+    def test_helper_takes_the_next_function_of_any_name(self):
+        src = POC.read_text(encoding="utf-8")
+        # A real boundary: Get-DfciState must not swallow its successor.
+        body = function_body(src, "Get-DfciState")
+        self.assertTrue(body.startswith("function Get-DfciState"))
+        self.assertNotIn("function ConvertFrom-UefiVariableEnumerationBuffer", body)
+        self.assertNotIn("function Get-DeviceLinkState", body)
+        # And a rename must fail loudly rather than silently returning nothing.
+        with self.assertRaises(ValueError):
+            function_body(src, "Get-ThisFunctionDoesNotExist")
+
+
 class DeviceLinkDeclarationTest(unittest.TestCase):
     def setUp(self):
         self.src = POC.read_text(encoding="utf-8")
         self.code = strip_comments(self.src)
-        i = self.src.index("function Get-DeviceLinkState")
-        self.fn = self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+        self.fn = function_body(self.src, "Get-DeviceLinkState")
 
     def test_namespace_is_the_documented_one(self):
         self.assertIn("$script:DeviceLinkNamespace = '{B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7}'", self.src)
@@ -73,8 +139,7 @@ class DeviceLinkThreeValuedTest(unittest.TestCase):
 
     def setUp(self):
         self.src = POC.read_text(encoding="utf-8")
-        i = self.src.index("function Get-DeviceLinkState")
-        self.fn = self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+        self.fn = function_body(self.src, "Get-DeviceLinkState")
 
     def test_verdict_has_a_distinct_value_for_each_state(self):
         self.assertIn("$result.AssociationVerdict = 'ASSOCIATED'", self.fn)
@@ -114,14 +179,151 @@ class DeviceLinkThreeValuedTest(unittest.TestCase):
         self.assertIn("next check-in", self.fn)
 
 
+class NamespaceEnumerationTest(unittest.TestCase):
+    """§8 S2 step 2/3: the namespace-enumeration attempt and its three outcomes.
+
+    The documented firmware API takes a name AND a GUID, so it cannot answer
+    "what else is in this namespace" (R-0038). Enumeration goes through the
+    undocumented ntdll export, whose class-2 record layout is
+    NextEntryOffset(4) / VendorGuid(16) / Attributes(4) / Name at +24.
+
+    The trap these tests exist for: the NAME-ONLY class puts the name at +20.
+    Parsing class-2 bytes with the class-1 offset reads Attributes as the first
+    two characters of the name - no exception, no error, just every variable
+    name wrong. Both layouts are exercised so the offset cannot drift back.
+    """
+
+    NAMESPACE = "{B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7}"
+
+    @staticmethod
+    def _record(name, guid_bytes, attributes, next_offset, pad=0):
+        import struct
+        body = guid_bytes + struct.pack("<I", attributes)
+        body += name.encode("utf-16-le") + b"\x00\x00"
+        if pad:
+            body += b"\x00" * pad
+        total = 4 + len(body)
+        return struct.pack("<I", next_offset if next_offset else 0) + body
+
+    def _guid_bytes(self):
+        import uuid
+        return uuid.UUID(self.NAMESPACE.strip("{}")).bytes_le
+
+    def test_parser_reads_the_class_two_layout(self):
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        fn = function_body(src, "ConvertFrom-UefiVariableEnumerationBuffer")
+        # Name offset must be +24, never the class-1 +20.
+        self.assertIn("$nameStart = $pos + 24", fn)
+        self.assertNotIn("$nameStart = $pos + 20", fn)
+        self.assertIn("$attrOffset = $pos + 20", fn)
+        # Class 2 is the only class carrying the header this parser consumes.
+        self.assertIn("$informationClass = [uint32]2", src)
+        self.assertNotRegex(strip_comments(src), r"informationClass\s*=\s*\[uint32\]1\b")
+
+    def test_enumeration_is_declared_and_attempted_not_merely_documented(self):
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        code = strip_comments(src)
+        self.assertIn('DllImport("ntdll.dll")', code)
+        self.assertIn("NtEnumerateSystemEnvironmentValuesEx", code)
+        # The §8 mandate is an ATTEMPT: the detector must call the probe.
+        fn = function_body(src, "Get-DeviceLinkState")
+        self.assertIn("Get-UefiNamespaceEnumeration", fn)
+        self.assertIn("$result.EnumerationStatus = $enum.Status", fn)
+
+    def test_unavailable_is_not_empty_and_not_clean(self):
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        fn = function_body(src, "Get-UefiNamespaceEnumeration")
+        # Default must be UNAVAILABLE, not AVAILABLE: the failure mode is a build
+        # where the export is missing, and a default of AVAILABLE would report an
+        # empty namespace as a complete read.
+        self.assertRegex(fn, r"Status\s*=\s*'UNAVAILABLE'")
+        self.assertNotRegex(fn, r"Status\s*=\s*'AVAILABLE'\s*\n\s*Records")
+        self.assertIn("IsCoverageComplete = $false", fn)
+        # The status only becomes AVAILABLE after a zero status and a parsed buffer.
+        self.assertIn("$result.IsCoverageComplete = $true", fn)
+        avail = fn[:fn.index("$result.IsCoverageComplete = $true")]
+        self.assertIn("if (-not $parsed.Ok)", avail)
+        self.assertIn("EnumerationStatus", src)
+
+    def test_nonzero_status_is_failed_not_available(self):
+        # E-04: the mutant changed the FAILED branch to AVAILABLE on an error
+        # return and every test stayed green, because they only asserted that the
+        # three status values appear SOMEWHERE. Anchor the branch: after a
+        # non-zero status, before the buffer is ever parsed, the verdict must be
+        # FAILED. AVAILABLE here would report an error as a complete read.
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        fn = function_body(src, "Get-UefiNamespaceEnumeration")
+        i = fn.index("if ($status -ne 0) {")
+        window = fn[i:i + 700]
+        self.assertIn("$result.Status = 'FAILED'", window)
+        self.assertNotIn("$result.Status = 'AVAILABLE'", window)
+        # And it must happen BEFORE the parse, so an error can never reach the
+        # AVAILABLE assignment that follows a successful parse.
+        self.assertLess(i, fn.index("ConvertFrom-UefiVariableEnumerationBuffer -Buffer $buffer"))
+
+    def test_unknown_variable_filter_is_namespace_scoped_and_inverted_correctly(self):
+        # E-06/E-07: the same condition can fail in two opposite directions and
+        # both are silent. Dropping the namespace clause makes every variable in
+        # the whole NVRAM (Secure Boot db, boot entries) count as a Device Link
+        # finding. Flipping -notcontains to -contains makes the filter never fire,
+        # so a genuinely unknown variable is never reported. Assert the whole
+        # predicate, not the presence of its parts.
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        fn = function_body(src, "Get-DeviceLinkState")
+        pred = ("$_.Namespace -eq $script:DeviceLinkNamespace -and $known -notcontains $_.Name")
+        self.assertIn(pred, fn)
+        self.assertNotIn("$known -contains $_.Name", fn)
+        # An unfiltered Where-Object over $enum.Records must not exist.
+        self.assertNotRegex(
+            fn, r"\$enum\.Records\s*\|\s*Where-Object\s*\{\s*\$known\s+-notcontains")
+
+    def test_three_outcomes_are_distinct_values(self):
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        fn = function_body(src, "Get-UefiNamespaceEnumeration")
+        for status in ("AVAILABLE", "UNAVAILABLE", "FAILED"):
+            self.assertIn("'%s'" % status, fn)
+        # A two-valued implementation would have collapsed UNAVAILABLE into one of
+        # the others; assert all three appear as assignment targets.
+        for status in ("AVAILABLE", "UNAVAILABLE", "FAILED"):
+            self.assertRegex(fn, r"Status\s*=\s*'%s'" % status)
+
+    def test_unknown_namespace_variable_can_flip_the_verdict(self):
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        fn = function_body(src, "Get-DeviceLinkState")
+        # Enumeration must be able to make the answer WORSE, never better: finding a
+        # variable the six names miss proves association that point-probing denied.
+        self.assertIn("$result.UnknownNamespaceVariables", fn)
+        self.assertRegex(fn, r"if \(\$result\.UnknownNamespaceVariables\.Count -gt 0 -and \$null -eq \$result\.AssociationPresent\)")
+        self.assertIn("$result.AssociationPresent = $true", fn)
+        # And it must be reachable only from AVAILABLE - an unavailable enumeration
+        # that "finds nothing" is not evidence of anything.
+        self.assertIn("if ($enum.Status -eq 'AVAILABLE')", fn)
+        # And the finding must actually be consumed inside that branch: the
+        # assignment is the decision, not the field declaration.
+        gate = fn.index("if ($enum.Status -eq 'AVAILABLE')")
+        # Window ends at the NEXT statement, so it cannot silently under-reach.
+        window = fn[gate:fn.index("if ($result.VariablesPresent.Count -gt 0)", gate)]
+        self.assertIn("$result.AssociationPresent = $true", window)
+
+    def test_parser_rejects_a_corrupt_chain_instead_of_looping(self):
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        fn = function_body(src, "ConvertFrom-UefiVariableEnumerationBuffer")
+        self.assertIn("non-advancing NextEntryOffset", fn)
+        self.assertIn("$nextOffset -lt 24", fn)
+        self.assertIn("4096", fn)
+        # Ok=$false must be an outcome, and the caller must map it to a failed
+        # read - never to an empty record set.
+        self.assertIn("Ok = $false", fn)
+        self.assertIn("if (-not $parsed.Ok)", src)
+
+
 class DeviceLinkSafetyTest(unittest.TestCase):
     """The phase is audit-only. These are the prohibitions, asserted."""
 
     def setUp(self):
         self.src = POC.read_text(encoding="utf-8")
         self.code = strip_comments(self.src)
-        i = self.src.index("function Get-DeviceLinkState")
-        self.fn = self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+        self.fn = function_body(self.src, "Get-DeviceLinkState")
 
     def test_detector_never_writes_a_firmware_variable(self):
         self.assertNotIn("SetFirmwareEnvironmentVariableW", self.fn,
@@ -209,8 +411,7 @@ class DeviceLinkPrivilegeTest(unittest.TestCase):
         self.src = POC.read_text(encoding="utf-8")
 
     def _fn(self, name):
-        i = self.src.index(f"function {name}")
-        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+        return function_body(self.src, name)
 
     def test_privilege_is_enabled_and_restored(self):
         self.assertIn("function Enable-SystemEnvironmentPrivilege", self.src)
@@ -282,8 +483,7 @@ class AssociationTokenReadTest(unittest.TestCase):
 
     def setUp(self):
         self.src = POC.read_text(encoding="utf-8")
-        i = self.src.index("function Read-DeviceLinkAssociationToken")
-        self.fn = self.src[i:i + self.src[i:].index("\nfunction Get-DeviceLinkState")]
+        self.fn = function_body(self.src, "Read-DeviceLinkAssociationToken")
         self.code = strip_comments(self.fn)
 
     # ---- redaction: the load-bearing property ----
@@ -409,8 +609,7 @@ class AssociationTokenReadTest(unittest.TestCase):
     def test_state_probe_calls_the_reader_with_the_reported_length(self):
         # $rc is the byte count the firmware API returned, NOT a status code.
         # Passing the buffer's fixed capacity, or a literal, would hash padding.
-        i = self.src.index("function Get-DeviceLinkState")
-        body = strip_comments(self.src[i:i + self.src[i:].index("\nfunction Get-")])
+        body = strip_comments(function_body(self.src, "Get-DeviceLinkState"))
         calls = [ln.strip() for ln in body.splitlines()
                  if "Read-DeviceLinkAssociationToken" in ln]
         self.assertEqual(len(calls), 1, f"expected exactly one call site, got {calls}")
@@ -420,8 +619,7 @@ class AssociationTokenReadTest(unittest.TestCase):
                          "wrong arguments at the call site")
 
     def test_reader_is_only_called_for_the_compressed_variable(self):
-        i = self.src.index("function Get-DeviceLinkState")
-        body = strip_comments(self.src[i:i + self.src[i:].index("\nfunction Get-")])
+        body = strip_comments(function_body(self.src, "Get-DeviceLinkState"))
         # Reading e.g. DeviceLinkId (a bare GUID) through the JWT decoder would
         # produce a DEFLATE-UNSUPPORTED verdict that looks like a fault.
         self.assertIn("$name -eq 'DeviceLinkJwtCompressed'", body)
@@ -535,8 +733,7 @@ class DfciProbeTest(unittest.TestCase):
     def setUp(self):
         self.src = POC.read_text(encoding="utf-8")
         self.code = strip_comments(self.src)
-        i = self.src.index("function Get-DfciState")
-        self.fn = self.src[i:i + self.src[i:].index("\nfunction Get-DeviceLinkState")]
+        self.fn = function_body(self.src, "Get-DfciState")
         self.fncode = strip_comments(self.fn)
         j = self.src.index("'S2' {")
         self.seg = self.src[j:self.src.index("'S5' {", j)]
@@ -681,8 +878,7 @@ class SecureBootTrustChainTest(unittest.TestCase):
     def setUp(self):
         self.src = POC.read_text(encoding="utf-8")
         self.code = strip_comments(self.src)
-        i = self.src.index("function Get-SecureBootTrustChainState")
-        self.fn = self.src[i:i + self.src[i:].index("\nfunction Get-DfciState")]
+        self.fn = function_body(self.src, "Get-SecureBootTrustChainState")
         self.fncode = strip_comments(self.fn)
         j = self.src.index("'S10' {")
         self.seg = self.src[j:self.src.index("'S5' {", j)]

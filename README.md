@@ -33,6 +33,36 @@ Containment is defense in depth, not a sandbox: a determined local administrator
 can undo DNS and firewall policy. The contract requires the residual-risk register
 to say so.
 
+### What a negative Device Link result actually means
+
+The firmware API is a name-plus-GUID lookup. It cannot answer "which variables
+exist in this namespace", so **any** fixed list of names — Microsoft's four, the
+community's three, field tooling's five, or this tool's union of six — can only
+ever fail to *find* a variable, never prove one absent (R-0031, R-0038).
+
+The detector therefore also *attempts* full-namespace enumeration through the
+undocumented ntdll export `NtEnumerateSystemEnvironmentValuesEx`. This is worth
+being precise about, because the result changes what the report may claim:
+
+- `AVAILABLE` — the list was read. A variable in the Device Link namespace that
+  no published list names is reported as a HIGH finding, and association is
+  reported present even if all six known names are absent. Only here is "not in
+  the list" meaningful.
+- `UNAVAILABLE` — this build does not expose the export, or refused the call.
+  Coverage is **partial and stated as such**. The absence verdict remains
+  `NO-KNOWN-VARIABLE-PRESENT`, which is deliberately not the same as "clean".
+- `FAILED` — the call errored or returned an untrustworthy buffer. Also unknown,
+  with the reason carried into the report.
+
+Two consequences for anyone reading a report from this tool. First, on a build
+where enumeration is unavailable, a negative result is evidence about six names
+and nothing more; the honest alternative at that point is an offline EFI-shell
+review, which requires a reboot and physical access. Second, the enumeration
+path is **undocumented**: it is not covered by any Microsoft support contract and
+can change or disappear between builds. It is used because it reads, never
+writes, and because the alternative is asserting a negative this tool cannot
+know — but it is `L0` like everything else here until it is run on hardware.
+
 ### Validation reality
 
 The sandbox is Linux. Windows PowerShell, DISM, WMI, UEFI variable access, VM,

@@ -496,6 +496,20 @@
    "pid": "PB-0096",
    "status": "PASSING",
    "where": "validate.py::V-113 - guards 1300, $isGzip, $dfciTotal; each test must assert the condition that consumes the token, not its presence; self-tested both ways (hollow test -> FAIL, repaired test -> PASS); mutation harness /tmp/mut38.py 6/6"
+  },
+  {
+   "id": "G-071",
+   "clause": "§8 S2 step 2/3",
+   "pid": "PB-0098",
+   "status": "PASSING",
+   "where": "tests/test_device_link.py::NamespaceEnumerationTest - enum status is three-valued (AVAILABLE/UNAVAILABLE/FAILED), a non-zero return is FAILED before parsing, and the unknown-variable predicate is asserted whole with its negations absent; mutation 10/10 (/tmp/mut39.py)"
+  },
+  {
+   "id": "G-072",
+   "clause": "§8 S8",
+   "pid": "PB-0097",
+   "status": "PASSING",
+   "where": "tests/test_device_link.py::BodyExtractionHygieneTest - every function-body extraction uses function_body(), which ends at the next function of ANY name; the test file is itself scanned for hand-written named boundaries"
   }
  ],
  "version": 1

@@ -139,7 +139,53 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   printing or journalling it is exfiltration (§17.2), and quoting unvalidated
   claims invites a report to state UNVERIFIED evidence as fact.
 
+### Added
+- **S2: the full-namespace enumeration attempt the contract requires (§8 S2
+  step 2/3).** The documented firmware API takes a name *and* a GUID, so no
+  documented call can answer "what exists in this namespace" — which meant the
+  detector's `NO-KNOWN-VARIABLE-PRESENT` verdict was an assertion it had not
+  earned. `Get-UefiNamespaceEnumeration` now attempts enumeration through the
+  undocumented ntdll `NtEnumerateSystemEnvironmentValuesEx` and reports one of
+  three outcomes:
+  - `AVAILABLE` — the list was read, and any variable in the Device Link
+    namespace that no published list names becomes a HIGH finding. This is the
+    only path that can *falsify* the six-name union rather than merely suspect
+    it is incomplete (R-0038).
+  - `UNAVAILABLE` — the export is missing or refused. Coverage is stated as
+    partial; it must never collapse into "namespace is clean" (PB-0079).
+  - `FAILED` — the call errored or returned an untrustworthy buffer, with the
+    reason carried forward.
+
+  A pure parser handles the class-2 record layout, where the name sits at
+  **+24** (after `NextEntryOffset`/`VendorGuid`/`Attributes`), not the +20 of the
+  name-only class. Parsing class-2 bytes at +20 reads `Attributes` as the first
+  characters of every name — no exception, no error, every variable wrong. A
+  corrupt `NextEntryOffset` chain is rejected rather than followed.
+
+  Mutation found **7/10** on the first pass, with all three survivors in the
+  predicate and branch logic: a non-zero return mapped to `AVAILABLE`, the
+  namespace clause of the unknown-variable filter dropped, and `-notcontains`
+  flipped to `-contains`. Both of the latter are silent and preserve every
+  asserted literal — PB-0096's lesson failing in code written the turn after its
+  guard landed. Now **10/10**; the repairs assert the whole predicate and the
+  absence of each negation.
+
 ### Fixed
+- **Function-body extraction in the tests was unbounded (PB-0097).** Five test
+  `setUp` methods sliced a function body up to a *named* later function. Adding
+  two functions between `Get-DfciState` and `Get-DeviceLinkState` silently
+  widened the DFCI probe test's "body" to include both — it failed only because
+  the new code happened to contain a banned token, and a differently-worded
+  insertion would have widened it invisibly and stayed green. All 13 such sites
+  now go through `function_body()`, which ends at the next function of *any*
+  name and raises on a rename; `BodyExtractionHygieneTest` scans the test file to
+  keep it that way.
+- **`HANDOFF.md` had been corrupted by the previous turn's own editing** —
+  a duplicated `next action (single):` prefix and the `metrics:` line spliced
+  into `start command`. Rewritten whole from live state; the file is rewritten,
+  never patched (§5.2), and a character-window assertion that truncated the very
+  text it was written for was replaced with statement-anchored windows.
+
 - **Three guards asserted that a literal was present, not that it decided
   anything (PB-0096, `§6.10` calibration).** A six-mutant harness was built that
   keeps each test's asserted *literal* intact while breaking the logic that

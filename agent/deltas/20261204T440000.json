@@ -1,0 +1,64 @@
+{
+ "turn": "2026-12-04T440000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0097",
+    "sig": "66fb0c08b5d52386dc469ca0bbda36f02d9835fb",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0038"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2",
+     "S8"
+    ],
+    "severity": "HIGH",
+    "trigger": "A test extracts one function's body from the PoC source by slicing from `function X` to a NAMED later function.",
+    "wrong_assumption": "`src.index(\"function Get-DeviceLinkState\")` is a reliable end boundary for the function before it, because that is where the next function currently starts.",
+    "root_cause": "Slicing to a NAMED function is not a boundary, it is a bet that nothing will ever be inserted in between. On 2026-12-04 two functions were added between Get-DfciState and Get-DeviceLinkState and the DFCI probe test silently began asserting over code it was never written for. It failed only because the inserted code happened to contain a banned token; a differently-worded insertion widens the body and stays green. Thirteen other sites used the same shape with an anchor-relative index, all equally fragile.",
+    "correction": "One helper, used everywhere: the body ends at the NEXT `function ` of any name, and a missing function raises instead of returning an empty slice. Guard the guard - a test asserts the test file itself contains no hand-written named boundary.",
+    "oracle": "bash: python3 /tmp/mut39.py -> E-08 (probe never called) killed only after unification; tests/test_device_link.py::BodyExtractionHygieneTest",
+    "guard": "tests/test_device_link.py::BodyExtractionHygieneTest + function_body()"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0098",
+    "sig": "f66f35ee4d0793a19147887dc7d029ea1ffe1855",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0038"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A test asserts a multi-clause predicate by checking that its clauses appear in the source.",
+    "wrong_assumption": "`assertIn` on `$_.Namespace -eq $script:DeviceLinkNamespace` and on `-notcontains $_.Name` proves the filter is correct, because both halves are present.",
+    "root_cause": "Three mutants survived this: dropping the namespace clause (every variable in all of NVRAM, including Secure Boot db, becomes a Device Link finding), flipping `-notcontains` to `-contains` (the filter never fires, so a genuinely unknown variable is never reported), and mapping an error status to AVAILABLE. Both directions are silent and both keep every asserted literal. This is PB-0096 recurring in code written the turn AFTER that guard was added.",
+    "correction": "Assert the whole predicate as one string, and assert the ABSENCE of each plausible negation of it. For a branch, anchor the branch keyword and assert the assignment inside a window that ends at a named statement, never at a guessed character count - a 900-char window truncated the very assertion it was written for.",
+    "oracle": "bash: python3 /tmp/mut39.py -> 7/10 before, 10/10 after",
+    "guard": "tests/test_device_link.py::NamespaceEnumerationTest::test_unknown_variable_filter_is_namespace_scoped_and_inverted_correctly + test_nonzero_status_is_failed_not_available"
+   }
+  }
+ ]
+}
