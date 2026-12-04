@@ -13,13 +13,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (52 checks, 341 tests) · S5 reviewed + runbook written, unrun ·
+  (L1) · S8 strong (52 checks, 349 tests) · S5 reviewed + runbook written, unrun ·
   S3/S10/S4/S6 not started · **S2: 4 coverage rows, 2 carrying a detector (S2-01,
-  S2-02 read-not-validated), 2 NONE by
+  S2-02 read+rendered-not-validated), 2 NONE by
   deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: S2-02 pre-removal JWT forensic read (10/10 mutation) ·
+- last 3 completed: S2-02B surface the forensic read + kill the false sig_status
+  literal (10/10 mutation) · S2-02 pre-removal JWT forensic read (10/10 mutation) ·
   S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
   S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
   S1-17 rogue-device artifacts, 15/15
@@ -31,6 +32,20 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a3. **Turn 35 made turn 34's read reach the operator (S2-02B).** Turn 34 built the
+   forensic reader, called it, stored the result — and nothing consumed it. The
+   report printed a bare verdict and the journal kept writing a hardcoded
+   `sig_status='NOT-PARSED'`, which turn 34 had turned into a FALSE statement; a
+   test was asserting that literal. The S2 phase now renders length, slice
+   SHA-256, encoding verdict, alg, segment count, documented claim NAMES and an
+   unexpected-claim COUNT behind an explicit UNVERIFIED-EVIDENCE banner, and
+   journals the reader's real status. A present-but-not-read state now exists, so
+   a coverage gap can never render as clean absence. Two entries: PB-0090 (a
+   capability is not delivered until it reaches an output, and a test asserts the
+   join) and PB-0091 (redaction guards must assert the absence of the dangerous
+   MECHANISM — property indexing, dynamic member access — not the presence of
+   permitted names). Both were found by mutation, and PB-0091 is the second
+   sighting of PB-0089's root cause in two turns.
 0a2. **Turn 34 added the pre-removal forensic read (S2-02).** `Read-DeviceLinkAssociationToken`
    reads `DeviceLinkJwtCompressed` and reports presence, byte length, the SHA-256 of
    the SLICED value, an encoding verdict, the RS256 alg, the segment count, which
@@ -168,6 +183,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 32 (2026-12-04T00s170, ADOPT): **drift 2** — advisory_debt 2
 - turn 33 (2026-12-04T00s180, ADOPT): **drift 2** — advisory_debt 2
 - turn 34 (2026-12-04T00s190, ADOPT): **drift 2** — advisory_debt 2
+- turn 35 (2026-12-04T00s200, ADOPT): **drift 2** — advisory_debt 2
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **35 claims, 34 VALID, 1 EXPIRED**. R-0001–R-0012 cover

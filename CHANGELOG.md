@@ -9,6 +9,25 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S2-02B — the forensic read now reaches the operator, and a false claim was
+  removed.** Turn 34 built `Read-DeviceLinkAssociationToken` and stored its result
+  on an object field that **nothing consumed**: the report printed a bare verdict
+  and the journal kept writing a hardcoded `sig_status = 'NOT-PARSED'`. Adding
+  the parser had turned that literal into a *false statement about work that did
+  happen*, and a test was pinning it. Now:
+  - the S2 phase renders length, slice SHA-256, encoding verdict, `alg`, segment
+    count, documented claim **names** and an unexpected-claim **count**, behind an
+    explicit `UNVERIFIED EVIDENCE … NOT signature-checked` banner;
+  - the journal carries the reader's real `sig_status`, its slice hash and length
+    (§8 S2 step 3 *requires* length + SHA-256 — a hash discloses no claim and is
+    not reversible, so the previous `$null`-only rule was stricter than the
+    contract and made "not read" look like "read and empty");
+  - `present but NOT READ` is now its own state, so a coverage gap cannot render
+    as clean absence.
+  8 new tests (349 total), 10/10 mutants killed. Mutation found one survivor
+  first: a redaction guard that allowlisted bare `$at.Name` forms let dynamic
+  claim indexing print the **tenant ID, device ID and TPM key ID** to scrollback
+  with every test green (PB-0090, PB-0091).
 - **S2-02 — the pre-removal forensic read of `DeviceLinkJwtCompressed`.**
   `Read-DeviceLinkAssociationToken` now sits behind `Get-DeviceLinkState` and
   reports, for the compressed association: presence, the *sliced* byte length, the

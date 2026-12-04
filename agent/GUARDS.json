@@ -454,6 +454,20 @@
    "pid": "PB-0089",
    "status": "PASSING",
    "where": "AssociationTokenReadTest - every assignment projecting claim names must reduce to .Count; guards the ASSIGNMENT, not the safe initialiser; mutation MT-05"
+  },
+  {
+   "clause": "§8 S2",
+   "id": "G-065",
+   "pid": "PB-0090",
+   "status": "PASSING",
+   "where": "AssociationTokenSurfacingTest - the forensic read reaches both the S2 report and the S2 journal; a field with zero readers fails the build; mutation MT-08"
+  },
+  {
+   "clause": "§17.2",
+   "id": "G-066",
+   "pid": "PB-0091",
+   "status": "PASSING",
+   "where": "AssociationTokenSurfacingTest - no Write-Output indexes or enumerates the claims object, so no claim value can reach scrollback; mutation MT-07"
   }
  ],
  "version": 1

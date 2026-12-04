@@ -153,8 +153,13 @@ class DeviceLinkSafetyTest(unittest.TestCase):
         seg = self.src[self.src.index("'S2' {"):]
         seg = seg[:seg.index("'S5' {")]
         self.assertIn("prior_value_kind = 'variable-names'", seg)
-        self.assertIn("sig_status = 'NOT-PARSED'", seg)
-        self.assertNotRegex(seg, r"value_sha256\s*=\s*\$(?!null)")
+        # The journal must NEVER state a signature status as a literal again. It
+        # read 'NOT-PARSED' as a literal until turn 34 added a parser, at which
+        # point the literal became a false statement about work that DID happen.
+        # It must come from the reader, so it is right whichever branch ran.
+        self.assertNotIn("sig_status = 'NOT-PARSED'", seg,
+                         "a hardcoded signature status is a claim about a read that may not have happened")
+        self.assertRegex(seg, r"sig_status\s*=\s*\$\(if \(\$null -ne \$at\) \{ \$at\.SigStatus \}")
 
     def test_phase_never_claims_a_removal_it_cannot_perform(self):
         # The mutation that survived the first pass: swapping the NOT RUN status
@@ -168,16 +173,24 @@ class DeviceLinkSafetyTest(unittest.TestCase):
         # And the phase must end NOT RUN, not OK, for the mutation it did not do.
         self.assertIn("Write-Status -Status 'NOT RUN' -PhaseId 'S2'", seg)
 
-    def test_journal_records_no_value_hash_or_length(self):
-        # Names only. A hash or length of a token is still derived from it, and
-        # the mutation that set value_sha256 to a literal survived a regex that
-        # only rejected $variables.
+    def test_journal_records_hash_and_length_but_only_from_the_reader(self):
+        # CORRECTED expectation. This test used to demand value_sha256/length be
+        # $null, on the reasoning that "derived from the token" is disclosure.
+        # That was wrong on two counts: §8 S2 step 3 explicitly REQUIRES name,
+        # GUID, length and SHA-256 to be journaled, and a hash discloses no claim
+        # and is not reversible. What must NOT happen is either field being a
+        # literal or being populated when nothing was read - that would make
+        # "not read" indistinguishable from "read and empty".
         seg = self.src[self.src.index("'S2' {"):]
         seg = seg[:seg.index("'S5' {")]
         for field in ("value_sha256", "value_length"):
             m = re.search(rf"{field}\s*=\s*([^;\n]+)", seg)
             self.assertIsNotNone(m, f"{field} missing from the S2 journal entry")
-            self.assertEqual(m.group(1).strip(), "$null", f"{field} must be null, got {m.group(1)!r}")
+            expr = m.group(1).strip()
+            self.assertIn("$at", expr, f"{field} must come from the reader, got {expr!r}")
+            self.assertIn("$null", expr,
+                          f"{field} must fall back to $null when nothing was read, got {expr!r}")
+            self.assertNotRegex(expr, r"'[0-9a-fA-F]{8,}'", f"{field} must not be a literal")
 
     def test_phase_is_registered_and_its_hazard_flags_survive(self):
         line = [l for l in self.src.split("\n") if "Id = 'S2'" in l][0]
@@ -403,6 +416,97 @@ class AssociationTokenReadTest(unittest.TestCase):
     def test_reader_result_is_exposed_on_the_state_object(self):
         self.assertIn("AssociationToken      = $null", self.src)
         self.assertIn("$result.AssociationToken = Read-DeviceLinkAssociationToken", self.src)
+
+
+class AssociationTokenSurfacingTest(unittest.TestCase):
+    """S2-02B: the read must reach the operator and the journal.
+
+    Turn 34 built Read-DeviceLinkAssociationToken and wired it to an object field
+    that nothing consumed, while the journal went on writing sig_status
+    'NOT-PARSED'. A forensic read that nothing renders is not evidence, and a
+    hardcoded status is a false statement about work that either did or did not
+    happen. These tests hold the join between the read and the report.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.code = strip_comments(self.src)
+        i = self.src.index("'S2' {")
+        self.seg = self.src[i:self.src.index("'S5' {", i)]
+        self.segcode = strip_comments(self.seg)
+
+    def test_phase_renders_the_forensic_read(self):
+        self.assertIn("$at = $dl.AssociationToken", self.seg)
+        for field in ("RawLength", "RawSha256", "Format", "SigStatus", "ClaimsUnexpected"):
+            self.assertIn(field, self.seg, f"{field} reached the state object but not the report")
+
+    def test_report_labels_the_claims_unverified_and_unchecked(self):
+        # The single most dangerous sentence this tool could print is claim
+        # values that look like proof. The report must say, in the output itself
+        # and not only in documentation, that no signature was checked.
+        self.assertIn("UNVERIFIED EVIDENCE", self.seg)
+        self.assertRegex(self.seg, r"NOT signature-checked")
+        self.assertIn("do NOT prove who signed it", self.seg)
+
+    def test_present_but_unread_is_its_own_state(self):
+        # Three-valued again: absent / present-and-read / present-but-not-read.
+        # The third collapsing into the first is how a coverage gap becomes a
+        # clean bill of health.
+        self.assertIn("PRESENT but NOT READ", self.seg)
+        self.assertIn("$dl.VariablesPresent) -contains 'DeviceLinkJwtCompressed'", self.segcode)
+
+    def test_report_never_prints_payload_or_claim_values(self):
+        # Only names and scalars may be formatted. A claim VALUE would name the
+        # tenant, the device or the TPM key.
+        body = self.segcode
+        for banned in ("$at.RawBytes", "$at.Payload", "$dl.RawBytes", "-join $buf"):
+            self.assertNotIn(banned, body)
+        # No expression inside a Write-Output may INDEX the claim object. The
+        # mutant that did `$at.$_` over the name list printed the tenant ID, the
+        # device ID and the TPM key ID to the terminal, and the property allowlist
+        # below still passed because it only ever saw bare `$at.Name` forms
+        # (PB-0089 again: the guard watched the shape I imagined, not the flow).
+        for ln in body.splitlines():
+            if "Write-Output" not in ln:
+                continue
+            self.assertNotRegex(ln, r"\$at\.\$_|\$at\[", f"claims indexed by name: {ln.strip()}")
+            self.assertNotRegex(ln, r"ForEach-Object[^\n]*\$at\.", f"claims enumerated into output: {ln.strip()}")
+        # ClaimsDocumented is a NAME list and is the only claims projection allowed.
+        proj = re.findall(r"\$at\.(\w+)", body)
+        self.assertEqual(sorted(set(proj)), sorted({
+            "RawLength", "RawSha256", "Format", "HeaderAlg", "SegmentCount",
+            "ClaimsDocumented", "ClaimsUnexpected", "SigStatus", "SigStatusReason",
+            "IsPartialRead", "Note",
+        }), "a property outside the reader's contract is being rendered")
+
+    def test_journal_signature_status_comes_from_the_reader(self):
+        # If this regresses to a literal, the journal reports a read that either
+        # never happened or happened differently.
+        self.assertNotIn("'NOT-PARSED';", self.segcode.replace("'NOT-PARSED' }", ""),
+                         "sig_status must not be a bare literal")
+        m = re.search(r"sig_status\s*=\s*\$\(if \(\$null -ne \$at\) \{ \$at\.SigStatus \}", self.segcode)
+        self.assertIsNotNone(m, "sig_status must derive from the reader")
+
+    def test_journal_note_records_format_and_claim_names(self):
+        self.assertIn("$at.Format", self.seg)
+        self.assertIn("'token:'", self.seg)
+        # The claim set is journaled by NAME so a later reader can compare it
+        # against the documented list without any value ever being stored.
+        self.assertIn("claims:", self.seg)
+
+    def test_journal_hashes_the_slice_not_the_buffer(self):
+        # RawSha256 came from the sliced value; the journal must not recompute a
+        # hash from anything else, and must not reach for the 8192-byte buffer.
+        self.assertIn("$at.RawSha256", self.segcode)
+        self.assertNotIn("Get-Sha256Hex", self.segcode,
+                         "the journal must use the reader's slice hash, not hash again")
+
+    def test_no_payload_disclosure_added_by_the_edit(self):
+        # Broad regression guard: the S2 branch must still contain no direct
+        # decompression or base64 decode of its own - the reader owns that.
+        for banned in ("GZipStream", "FromBase64String", "ConvertFrom-Json"):
+            self.assertNotIn(banned, self.segcode,
+                             f"{banned} belongs in the reader, not the phase branch")
 
 
 class FirmwareMarshallingTest(unittest.TestCase):

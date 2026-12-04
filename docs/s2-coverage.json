@@ -14,11 +14,11 @@
   {
    "id": "S2-02",
    "artifact": "DeviceLinkJwtCompressed (signed association token)",
-   "detector": "Read-DeviceLinkAssociationToken: presence, byte length, SHA-256 of the SLICED value, gzip/plaintext/deflate verdict, RS256 alg, JWT segment count, documented claim NAMES (never values), unexpected-claim COUNT; SigStatus always NOT-VALIDATED",
+   "detector": "Read-DeviceLinkAssociationToken + S2 phase render: presence, sliced byte length, SHA-256 of the slice, encoding verdict, RS256 alg, segment count, documented claim NAMES, unexpected-claim COUNT; rendered to the operator AND journaled; SigStatus always NOT-VALIDATED with its reason",
    "remediation": "NONE",
    "evidence": "L0",
-   "test": "tests/test_device_link.py::AssociationTokenReadTest::test_buffer_is_sliced_to_the_reported_length_before_hashing",
-   "note": "READ-BUT-NOT-VALIDATED. The token, its decompressed text and every claim VALUE stay out of every returned field (10/10 mutants killed on that property). Two corrections came from research, not design: R-0035 shows an independent implementation also tries plain UTF-8 and Deflate, so PLAINTEXT-UNSUPPORTED and DEFLATE-UNSUPPORTED are distinct verdicts rather than 'not gzip' - a readable association must not be reported unreadable. The UTF-8/Deflate decode paths are NOT implemented and are recorded as unsupported. $rc is the value byte length; the fixed 8192-byte buffer is sliced before hashing, because gzip ignores trailing bytes and the defect would be silent."
+   "test": "tests/test_device_link.py::AssociationTokenSurfacingTest::test_phase_renders_the_forensic_read",
+   "note": "READ, RENDERED, NOT VALIDATED. §8 S2 step 3 requires name/GUID/length/SHA-256 in the journal, so the journal now carries the reader's slice hash and length - a hash discloses no claim and is not reversible, while the earlier $null-only rule was stricter than the contract and made 'not read' look like 'read and empty'. The hardcoded sig_status='NOT-PARSED' is gone: it became a FALSE STATEMENT the moment turn 34 added a parser, and a test had been pinning it. 10/10 mutants killed on the surfacing path. The UTF-8/Deflate decode paths R-0035 shows are still NOT implemented and still report PLAINTEXT-/DEFLATE-UNSUPPORTED."
   },
   {
    "id": "S2-03",

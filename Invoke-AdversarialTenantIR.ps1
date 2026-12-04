@@ -3592,14 +3592,49 @@ function Invoke-Phase {
             Write-Output ("  verdict      : {0}" -f $dl.AssociationVerdict)
             Write-Output ("  {0}" -f $dl.Note)
 
+            # S2-02B: the forensic read must REACH the operator and the journal,
+            # or it did not happen. Turn 34 built it and wired it to nothing.
+            $at = $dl.AssociationToken
+            if ($null -ne $at) {
+                Write-Output ''
+                Write-Output '  -- association token (forensic read, content withheld) --'
+                Write-Output ("  length       : {0} bytes{1}" -f $at.RawLength, $(if ($at.IsPartialRead) { '  (PARTIAL)' } else { '' }))
+                Write-Output ("  sha256       : {0}" -f $at.RawSha256)
+                Write-Output ("  format       : {0}  alg: {1}  segments: {2}" -f $at.Format, $(if ($at.HeaderAlg) { $at.HeaderAlg } else { 'unknown' }), $at.SegmentCount)
+                if (@($at.ClaimsDocumented).Count -gt 0) {
+                    # NAMES only. The values name the tenant, the device and the
+                    # TPM key - printing them copies a credential into a report.
+                    Write-Output ("  claims found : {0}" -f (@($at.ClaimsDocumented) -join ', '))
+                }
+                Write-Output ("  unrecognised : {0} claim(s) counted, not named" -f $at.ClaimsUnexpected)
+                Write-Output ("  signature    : {0} ({1})" -f $at.SigStatus, $at.SigStatusReason)
+                # The distinction the whole row turns on.
+                Write-Output '  ^ UNVERIFIED EVIDENCE: the claims above are readable but NOT signature-checked.'
+                Write-Output '  ^ They describe the association; they do NOT prove who signed it.'
+                Write-Output ("  {0}" -f $at.Note)
+            }
+            elseif (@($dl.VariablesPresent) -contains 'DeviceLinkJwtCompressed') {
+                # Present but not read is a THIRD state, and a silent one.
+                Write-Output ''
+                Write-Output '  -- association token: PRESENT but NOT READ (internal inconsistency) --'
+            }
+
             Add-JournalEntry -Journal $Journal -Entry @{
                 phase = 'S2'; action = 'device-link-audit'; target = $dl.Namespace; irreversible = $false
-                value_sha256 = $null; value_length = $null
-                # Names and counts only. A device-link JWT is a signed token and
+                # §8 S2 step 3 requires length + SHA-256 in the journal, and a hash
+                # and a length of a token are not the token: neither is reversible
+                # and neither discloses a claim. They stay $null when nothing was
+                # read, so "not read" can never look like "read and empty".
+                value_sha256 = $(if ($null -ne $at) { $at.RawSha256 } else { $null })
+                value_length = $(if ($null -ne $at) { $at.RawLength } else { $null })
+                # NAMES only, plus a count. A device-link JWT is a signed token and
                 # never enters the journal (§17.2).
                 prior_value = (@($dl.VariablesPresent) -join ','); prior_value_kind = 'variable-names'; prior_value_restorable = $false
-                sig_status = 'NOT-PARSED'; error_code = $null
-                note = $dl.AssociationVerdict
+                # Was hardcoded 'NOT-PARSED' until turn 34 added a parser, at which
+                # point that literal became a false statement. Report what the
+                # reader actually did - including NOTHING, when nothing was read.
+                sig_status = $(if ($null -ne $at) { $at.SigStatus } else { 'NOT-PARSED' }); error_code = $null
+                note = $(if ($null -ne $at) { 'token:' + $at.Format + '; claims:' + (@($at.ClaimsDocumented) -join '|') } else { $dl.AssociationVerdict })
             } | Out-Null
 
             if (-not $dl.ApiAvailable) {

@@ -15,7 +15,7 @@ disagree.
 | ID | Artifact | Detector | Remediation | Test | Evidence |
 |---|---|---|---|---|---|
 | S2-01 | UEFI Device Link namespace {B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7} | logic | NONE (irreversible; gated) | `test_buffer_parameter_is_a_marshalled_array_not_an_intptr` | L0 |
-| S2-02 | DeviceLinkJwtCompressed (signed association token) | logic | NONE | `test_buffer_is_sliced_to_the_reported_length_before_hashing` | L0 |
+| S2-02 | DeviceLinkJwtCompressed (signed association token) | logic | NONE | `test_phase_renders_the_forensic_read` | L0 |
 | S2-03 | Autopilot OOBE network guard ({616e2ea6-...} / FORCED_NETWORK_FLAG / Autopilot_Marker) | **NONE** | NONE | `test_excluded_marker_namespace_never_reaches_code` | L0 |
 | S2-04 | DFCI settings / identity / permission variables | **NONE** | NONE (highest-consequence surface in the PoC) | `test_phase_is_registered_and_its_hazard_flags_survive` | L0 |
 
