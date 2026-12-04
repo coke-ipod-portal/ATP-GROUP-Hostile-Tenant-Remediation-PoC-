@@ -87,6 +87,28 @@ require a network. That is a statement about the boot experience, not about
 enrollment, and it is not evidence that the device is or was Autopilot-registered.
 Any tool that reports otherwise has confused the two.
 
+### The Secure Boot key store is two namespaces, and dbx is usually empty
+
+`PK`, `KEK`, `db` and `dbx` are the firmware root of trust, and they do not all
+live in one place (R-0040). `PK` and `KEK` are in the EFI global variable GUID
+`{8be4df61-93ca-11d2-aa0d-00e098032b8c}`; `db` and `dbx` are in
+`{d719b2cb-3d3a-4596-a3bc-dad00e67656f}`. A probe that uses one GUID for all four
+returns not-found on a healthy device and reports a confident false absence.
+
+Two things this tool refuses to do:
+
+- **Call an absent `dbx` a finding.** The revocation list is "typically zero or
+  more" entries; a device that never received a revocation update has none. It is
+  rendered as a legitimate state, with an explicit warning not to "repair" it —
+  writing `dbx` is a firmware write.
+- **Judge whether the key store is current.** That needs the UEFI Forum
+  revocation list. This tool ships no copy of it and makes no network calls, so
+  the field is `UNKNOWN` and a populated `dbx` is never treated as a current one.
+
+What it does report is presence, length, and a SHA-256 over exactly the bytes the
+firmware returned, per variable. That is enough to prove a key store *changed*
+between two runs without putting a certificate into a report.
+
 ### Validation reality
 
 The sandbox is Linux. Windows PowerShell, DISM, WMI, UEFI variable access, VM,

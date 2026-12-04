@@ -9,6 +9,26 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S2 EXIT clause 4 — read-only Secure Boot key-store audit (turn 42, R-0040).**
+  The S2 wrap audited each of the five §8 S2 EXIT clauses against the source
+  instead of assuming detector coverage exhausted them. Clause 4 was **unmet**:
+  `PK/KEK/db/dbx` occurred three times in the PoC and every hit was a *comment*.
+  The nearest detector read the servicing **registry** — the OS's account of key
+  rotation — which a hostile tenant does not have to tell the truth in.
+  `Get-SecureBootKeyStoreState` reads all four across the **two** namespaces they
+  occupy (PK/KEK `{8be4df61-…}`, db/dbx `{d719b2cb-…}`; probing db under the
+  global GUID reports a confident false absence on a healthy device), and reports
+  presence / length / SHA-256 **over exactly the bytes returned** — not over the
+  zero-padded 64 KiB buffer, which would make two different key stores hash
+  alike. Two refusals are load-bearing: an **absent `dbx` is LEGITIMATE** (it is
+  "typically zero or more" entries, and calling it a finding invites a firmware
+  write that bricks the device), and **revocation currency is `UNKNOWN` by
+  construction** because no UEFI Forum list ships and no network call is made.
+  8 tests (409 total), coverage row S2-05, guard G-075, PB-0102.
+  **Mutation: 5/10 on first pass.** K-06…K-09 all survived because the new tests
+  asserted a string *existed* rather than that a live branch *decided* — K-08
+  wrapped the call in `if ($false)` and passed. Repaired to 10/10 with **zero
+  edits to the PoC**.
 - **S10 — Secure Boot trust-chain audit, read-only, and two contract errors
   corrected (R-0037).** `Get-SecureBootTrustChainState` reads the servicing
   values and derives rotation state from `UEFICA2023Status` **only**:

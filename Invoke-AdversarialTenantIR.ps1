@@ -2454,6 +2454,21 @@ $script:UefiErrorNotFound = 203   # SRC: R-0031 (ERROR_ENVVAR_NOT_FOUND, from re
 $script:OobeGuardNamespace    = '{616e2ea6-af89-7eb3-f2ef-4e47368a657b}'  # SRC: R-0039
 $script:OobeGuardVariableName = 'FORCED_NETWORK_FLAG'                      # SRC: R-0039
 
+# S2 EXIT clause 4, "read-only Secure Boot audit" (R-0040). TWO namespaces, not
+# one: PK/KEK live in the EFI global variable GUID, db/dbx in the image security
+# database GUID. Probing db under the global GUID returns not-found on a healthy
+# device and reports a confident false absence. db/dbx are signature LISTS of
+# certificates or hashes; dbx being empty or absent is a legitimate never-revoked
+# state, not a finding.
+$script:SecureBootGlobalNamespace = '{8be4df61-93ca-11d2-aa0d-00e098032b8c}'  # SRC: R-0040
+$script:SecureBootDbNamespace     = '{d719b2cb-3d3a-4596-a3bc-dad00e67656f}'  # SRC: R-0040
+$script:SecureBootKeyStoreNames   = @(
+    [pscustomobject]@{ Name = 'PK';  Namespace = $script:SecureBootGlobalNamespace; Role = 'root-of-trust' }
+    [pscustomobject]@{ Name = 'KEK'; Namespace = $script:SecureBootGlobalNamespace; Role = 'authorises-db-dbx' }
+    [pscustomobject]@{ Name = 'db';  Namespace = $script:SecureBootDbNamespace;     Role = 'authorised-signatures' }
+    [pscustomobject]@{ Name = 'dbx'; Namespace = $script:SecureBootDbNamespace;     Role = 'forbidden-signatures' }
+)
+
 # S2-02 forensic-read constants (R-0035). The claim set below is the ONLY list of
 # claim names any source publishes for the association JWT. It is used to build a
 # per-claim PRESENCE map - "which documented claims are present" - and never to
@@ -3017,6 +3032,146 @@ function Get-DfciState {
         $result.Note = ('probed {0} names across {1} namespaces; DFCI control {2} present, {3} absent, {4} unreadable; _SPP/_IPCVN present: {5}' -f `
             $result.VariablesProbed, $result.NamespacesProbed, @($result.VariablesPresent).Count, `
             @($result.VariablesAbsent).Count, @($result.VariablesUnreadable).Count, @($result.SppPresent).Count)
+    }
+    return $result
+}
+
+function Get-SecureBootKeyStoreState {
+    <#
+      S2 EXIT clause 4: "read-only Secure Boot audit", contract §8 S2.
+
+      WHY THIS EXISTS SEPARATELY FROM Get-SecureBootTrustChainState. The S10
+      function audits KEY ROTATION as the servicing registry records it. That is
+      the operating system's opinion of the keys. This one reads the keys
+      themselves out of firmware, which is what clause 4 asks for. A hostile
+      tenant who replaced PK would leave the servicing registry saying whatever
+      it likes; only the firmware variable is authoritative (R-0040).
+
+      WHAT IS REPORTED, AND WHAT DELIBERATELY IS NOT. Presence, byte length and
+      SHA-256 per variable - enough to prove a key store was REPLACED between two
+      runs, without putting a certificate in a report. The signature lists are
+      never parsed, never decoded, never printed. A SHA-256 of a public key store
+      is a fingerprint, and a fingerprint changes when the contents change, which
+      is exactly the question an operator investigating a hostile tenant asks.
+
+      WHY "CURRENCY" IS UNKNOWN AND MUST STAY UNKNOWN. Whether a dbx is current
+      requires comparing it against the UEFI Forum / Microsoft revocation list.
+      This tool ships no copy of that list and makes no network calls by design
+      (§17), so it CANNOT answer the question. Reporting "current" because an
+      entry exists would be the exact class of error this repo keeps finding:
+      presence standing in for population. A populated dbx is stale as often as
+      not, and an ABSENT dbx is a legitimate never-updated device.
+
+      WHAT IT WILL NOT DO. No write of any kind - not to add a key, not to remove
+      one, not to re-enable anything. PK/KEK/db/dbx are the firmware's root of
+      trust; a "repair" here bricks the device. The mutating gate in §2.4 does not
+      even reach this surface, and §8 S2 keeps it read-only by construction.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        ApiAvailable     = $false
+        NamespacesProbed = 0
+        Variables        = @()      # per-variable objects: Name, Role, Presence, Length, Sha256, Win32
+        Present          = @()
+        Absent           = @()
+        Unreadable       = @()
+        KeyStoreVerdict  = 'UNKNOWN'
+        RevocationCurrency = 'UNKNOWN'
+        IsPartialRead    = $true
+        Note             = ''
+    }
+
+    if ($null -eq (Get-FirmwareApiProbe)) {
+        $result.Note = 'no firmware API on this host - Secure Boot key store UNKNOWN, which is NOT an empty key store'
+        return $result
+    }
+    $result.ApiAvailable = $true
+
+    $bufferSize = 65536   # a db can hold several certificates; 8 KiB truncates silently
+    $seenNs = @()
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try {
+        foreach ($entry in $script:SecureBootKeyStoreNames) {
+            $name = [string]$entry.Name
+            $ns   = [string]$entry.Namespace
+            if ($seenNs -notcontains $ns) { $seenNs += $ns }
+
+            $row = [pscustomobject]@{
+                Name = $name; Role = $entry.Role
+                Presence = 'UNKNOWN'; Length = $null; Sha256 = $null; Win32 = $null
+            }
+            try {
+                $buf = New-Object byte[] $bufferSize
+                $rc  = [AtpIr.FirmwareApi]::GetFirmwareEnvironmentVariableW($name, $ns, $buf, $bufferSize)
+                $win32 = [int][System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+                $row.Win32 = $win32
+
+                if ($rc -gt 0) {
+                    $row.Presence = 'PRESENT'
+                    $row.Length   = [int]$rc
+                    # Hash over exactly the bytes the firmware returned. Never the
+                    # whole buffer: the tail is zero padding and would make two
+                    # different key stores hash alike.
+                    $slice = New-Object byte[] $rc
+                    [System.Array]::Copy($buf, 0, $slice, 0, $rc)
+                    $row.Sha256 = ([System.BitConverter]::ToString($sha.ComputeHash($slice)) -replace '-', '').ToLowerInvariant()
+                    $result.Present += $name
+                }
+                elseif ($win32 -eq $script:UefiErrorNotFound) {
+                    $row.Presence = 'ABSENT'
+                    $result.Absent += $name
+                }
+                elseif ($rc -eq 0 -and $win32 -eq 0) {
+                    # rc=0 with a clean error code is the ambiguous case: it can
+                    # mean an empty variable. Do not call that ABSENT.
+                    $row.Presence = 'EMPTY-OR-UNREADABLE'
+                    $result.Unreadable += $name
+                }
+                else {
+                    $row.Presence = 'UNREADABLE'
+                    $result.Unreadable += $name
+                }
+            }
+            catch {
+                $row.Presence = 'UNREADABLE'
+                $result.Unreadable += $name
+            }
+            $result.Variables += $row
+        }
+    }
+    finally { $sha.Dispose() }
+
+    $result.NamespacesProbed = $seenNs.Count
+
+    if ($result.Present.Count -eq 0 -and $result.Unreadable.Count -gt 0) {
+        # Nothing readable at all: a blind spot, not an empty firmware.
+        $result.KeyStoreVerdict = 'UNKNOWN'
+    }
+    elseif ($result.Present.Count -eq 0) {
+        # All four said not-found. On real hardware that is not a normal state -
+        # Secure Boot without any key store does not boot Windows. Report what was
+        # searched rather than asserting the impossible.
+        $result.IsPartialRead = $false
+        $result.KeyStoreVerdict = 'NO-KEY-STORE-VARIABLE-FOUND'
+    }
+    elseif ($result.Unreadable.Count -gt 0) {
+        $result.KeyStoreVerdict = 'PARTIAL'
+    }
+    else {
+        $result.IsPartialRead = $false
+        # PK present means the platform is in USER mode, not Setup Mode. That is a
+        # security state, not a finding: a device with an OEM PK is normal.
+        $result.KeyStoreVerdict = 'KEY-STORE-PRESENT'
+    }
+
+    # Always UNKNOWN. See the header: no revocation list ships with this tool.
+    $result.RevocationCurrency = 'UNKNOWN'
+
+    if (-not $result.Note) {
+        $result.Note = ('probed 4 key-store variables across {0} namespaces (PK/KEK in the EFI global GUID, db/dbx in the image security database GUID); present {1}, absent {2}, unreadable {3}; revocation currency is UNKNOWN by construction, not by oversight' -f `
+            $result.NamespacesProbed, $result.Present.Count, $result.Absent.Count, $result.Unreadable.Count)
     }
     return $result
 }
@@ -4321,6 +4476,38 @@ function Invoke-Phase {
                 Write-Output '  ^ changes, then letting the device check in. Companion action 6, order 0.'
             }
             Write-Output ("  {0}" -f $dfci.Note)
+
+            # S2 EXIT clause 4: read-only Secure Boot KEY STORE audit. Separate
+            # from the S10 rotation audit on purpose - that reads the servicing
+            # registry (the OS's opinion), this reads the firmware variables.
+            $ks = Get-SecureBootKeyStoreState
+            Write-Output ''
+            Write-Output '=== S2 SECURE BOOT KEY STORE (read-only, never written) ==='
+            Write-Output ("  api available: {0}" -f $ks.ApiAvailable)
+            Write-Output ("  probed {0} variable(s) across {1} namespace(s): present {2} / absent {3} / unreadable {4}" -f `
+                @($ks.Variables).Count, $ks.NamespacesProbed, @($ks.Present).Count, @($ks.Absent).Count, @($ks.Unreadable).Count)
+            foreach ($row in $ks.Variables) {
+                Write-Output ("  {0,-4} {1,-11} len={2}  sha256={3}  ({4})" -f `
+                    $row.Name, $row.Presence, $(if ($null -ne $row.Length) { $row.Length } else { '-' }), `
+                    $(if ($row.Sha256) { $row.Sha256 } else { '-' }), $row.Role)
+            }
+            Write-Output ("  verdict      : {0}" -f $ks.KeyStoreVerdict)
+            Write-Output ("  dbx currency : {0}  (this tool ships no revocation list and makes no network calls)" -f $ks.RevocationCurrency)
+            if (@($ks.Absent) -contains 'dbx') {
+                # The trap: an absent dbx is normal on a device never given a
+                # revocation update. It is not evidence of tampering.
+                Write-Output '  ^ dbx absent is a LEGITIMATE state, not a revocation gap finding.'
+                Write-Output '  ^ Do not "repair" it by writing dbx: that is a firmware write and is out of scope.'
+            }
+            Write-Output '  ^ PK/KEK/db/dbx are NEVER written, erased or reset by this tool. A key-store'
+            Write-Output '  ^ "repair" bricks the device; rotation is OEM/vendor work with physical access.'
+            Write-Output ("  {0}" -f $ks.Note)
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S2'; action = 'secure-boot-keystore-audit'; target = 'PK,KEK,db,dbx'; irreversible = $false
+                prior_value_kind = 'sha256-of-key-store'; prior_value_restorable = $false
+                prior_value = (($ks.Variables | ForEach-Object { '{0}:{1}' -f $_.Name, $(if ($_.Sha256) { $_.Sha256 } else { $_.Presence }) }) -join ';')
+            }
 
             Add-JournalEntry -Journal $Journal -Entry @{
                 phase = 'S2'; action = 'device-link-audit'; target = $dl.Namespace; irreversible = $false

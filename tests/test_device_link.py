@@ -1308,5 +1308,162 @@ class DeviceLinkResearchTest(unittest.TestCase):
         self.fail("R-0033 missing: the reason the marker namespace is absent must be recorded")
 
 
+
+class SecureBootKeyStoreTest(unittest.TestCase):
+    """S2 EXIT clause 4: "read-only Secure Boot audit", contract §8 S2.
+
+    Turn 42 audited the five S2 EXIT clauses against the source instead of
+    assuming detector coverage exhausted them, and found clause 4 unmet: PK, KEK,
+    db and dbx appeared in three places in the PoC and every one was a COMMENT.
+    The S10 trust-chain function reads the servicing REGISTRY - the operating
+    system's record of rotation - which is not the key store itself. A hostile
+    tenant who replaced PK leaves that registry saying whatever it likes.
+
+    What these tests defend is not "the function exists" but the four decisions
+    that make an audit honest: two namespaces, never a write, an absent dbx that
+    is not called a finding, and a currency field that refuses to guess.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-SecureBootKeyStoreState")
+        cls.code = strip_comments(cls.fn)
+
+    def test_key_store_spans_two_namespaces_not_one(self):
+        """PK/KEK are in EFI_GLOBAL_VARIABLE_GUID, db/dbx in the image DB GUID.
+
+        The failure this prevents is precise and silent: probing db under the
+        global GUID returns ERROR_ENVVAR_NOT_FOUND on a perfectly healthy device,
+        and the audit reports a confident false absence (R-0040).
+        """
+        whole = strip_comments(self.src)
+        rows = whole[whole.index("$script:SecureBootKeyStoreNames"):]
+        rows = rows[:rows.index("\n)")]
+        glob = [m for m in ("PK", "KEK") if f"'{m}'" in rows]
+        imgs = [m for m in ("db", "dbx") if f"'{m}'" in rows]
+        self.assertEqual(len(glob), 2, "PK/KEK must be probed")
+        self.assertEqual(len(imgs), 2, "db/dbx must be probed")
+        # And each row must bind to a DIFFERENT namespace constant.
+        pk_line = [l for l in rows.splitlines() if "'PK'" in l][0]
+        db_line = [l for l in rows.splitlines() if "'db'" in l][0]
+        self.assertIn("SecureBootGlobalNamespace", pk_line)
+        self.assertIn("SecureBootDbNamespace", db_line)
+        self.assertNotIn("SecureBootGlobalNamespace", db_line,
+                         "db read under the EFI global GUID reports a false absence")
+
+    def test_detector_acquires_no_write_path(self):
+        """§8 S2 keeps this read-only by construction, not by convention."""
+        for banned in ("SetFirmwareEnvironmentVariable", "Set-SecureBootUEFI",
+                       "bcdedit", "reg add", "New-ItemProperty", "Remove-Item"):
+            self.assertNotIn(banned, self.code,
+                             f"{banned} in a key-store audit means a brick risk")
+
+    def test_absent_dbx_is_rendered_as_legitimate_not_as_a_gap(self):
+        """dbx is 'typically zero or more' entries (R-0040).
+
+        A device that never received a revocation update has an absent dbx. If
+        the report calls that a finding, every clean machine looks compromised and
+        the operator's next instinct is to "repair" it - a firmware write.
+        """
+        # This branch is in the S2 RENDER block, not the detector body.
+        s2 = self.src[self.src.index("'S2' {"):]
+        s2 = s2[:s2.index("'S10' {")]
+        seg = s2[s2.index("if (@($ks.Absent) -contains 'dbx')"):]
+        seg = seg[:seg.index("}")]
+        self.assertIn("LEGITIMATE", seg)
+        self.assertIn("not a revocation gap", seg)
+        # The warning must also forbid the repair, not merely note the state.
+        self.assertIn("Do not", seg)
+        self.assertIn("out of scope", seg)
+
+    def test_revocation_currency_is_unknown_by_construction(self):
+        """No revocation list ships and no network call is made, so it cannot be judged.
+
+        This is the turn-38..41 defect class inverted: the function must NOT let a
+        populated dbx stand in for a current one.
+        """
+        self.assertIn("$result.RevocationCurrency = 'UNKNOWN'", self.code)
+        # Two assignments exist and both must say UNKNOWN: the field initialiser
+        # and the deliberate restatement after the probes. What must NOT exist is
+        # any assignment of a judged value - a "CURRENT" would turn a refusal to
+        # guess into a guess.
+        assigned = re.findall(r"RevocationCurrency\s*=\s*([^\n]+)", self.code)
+        self.assertEqual(len(assigned), 2, "the refusal must be stated, not implied")
+        for value in assigned:
+            self.assertIn("'UNKNOWN'", value,
+                          "a judged dbx currency requires a revocation list this tool does not ship")
+
+    def test_unreadable_is_never_reported_as_absent(self):
+        """rc=0 with a clean error code can mean EMPTY; that is not not-found.
+
+        Asserted on the PREDICATE, not on the literal. K-07 turned the
+        EMPTY-OR-UNREADABLE branch into `elseif ($false)` and the first version of
+        this test still passed, because it only asked whether the string appeared
+        somewhere in the body - which a dead branch keeps. That is O-09 again.
+        """
+        # The not-found branch must be gated on the error code, not on rc <= 0.
+        absent = re.search(r"elseif \(\$win32 -eq \$script:UefiErrorNotFound\) \{\s*"
+                           r"\$row\.Presence = 'ABSENT'", self.code)
+        self.assertIsNotNone(absent, "not-found must test the win32 code, not rc<=0")
+        # And the empty/ambiguous branch must test a live predicate before naming
+        # the third state, not merely mention it.
+        empty = re.search(r"elseif \(\$rc -eq 0 -and \$win32 -eq 0\) \{\s*"
+                          r"[^}]*?'EMPTY-OR-UNREADABLE'", self.code)
+        self.assertIsNotNone(empty, "an rc=0 read with a clean code is EMPTY-OR-UNREADABLE "
+                                    "and must be reached by a live condition")
+
+    def test_a_blind_spot_is_never_reported_as_an_empty_key_store(self):
+        """Every probe unreadable is UNKNOWN, not "no key store".
+
+        K-06 disabled this gate and nothing failed, because the verdict strings
+        were only ever checked for existence. On a host where the firmware API
+        answers but every read throws, reporting NO-KEY-STORE-VARIABLE-FOUND
+        asserts the impossible - Secure Boot without a key store does not boot
+        Windows - and buries the blind spot under a confident negative.
+        """
+        # Tolerate any number of comment/blank lines between the condition and
+        # the assignment: the rationale lives there and will be edited.
+        gate = re.search(r"if \(\$result\.Present\.Count -eq 0 -and "
+                         r"\$result\.Unreadable\.Count -gt 0\) \{"
+                         r"(?:\s*#[^\n]*)*\s*"
+                         r"\$result\.KeyStoreVerdict = 'UNKNOWN'", self.code)
+        self.assertIsNotNone(gate, "an all-unreadable read must resolve to UNKNOWN")
+        # And the UNKNOWN gate must be checked BEFORE the all-absent branch, or it
+        # is unreachable whenever both counts are zero-ish.
+        body = self.code
+        i_unknown = body.index("$result.Present.Count -eq 0 -and")
+        i_absent = body.index("NO-KEY-STORE-VARIABLE-FOUND")
+        self.assertLess(i_unknown, i_absent,
+                        "the blind-spot gate must precede the clean-negative verdict")
+
+    def test_hash_covers_exactly_the_returned_bytes(self):
+        """Hashing the whole 64 KiB buffer would make two key stores hash alike."""
+        self.assertIn("[System.Array]::Copy($buf, 0, $slice, 0, $rc)", self.code)
+        self.assertIn("ComputeHash($slice)", self.code)
+        self.assertNotIn("ComputeHash($buf)", self.code)
+
+    def test_key_store_variables_are_rendered_and_journalled(self):
+        """A capability is not delivered until it reaches an output (PB-0090)."""
+        s2 = self.src[self.src.index("'S2' {"):]
+        # The next branch after S2 is S10, not S4 - the switch declares S2, S10,
+        # S5, S7. Slicing to a branch that does not exist is an IndexError; slicing
+        # to a NAMED one is a bet that nothing gets inserted (PB-0097).
+        s2 = s2[:s2.index("'S10' {")]
+        # K-08 wrapped the call in `if ($false)` and the first version of this
+        # test passed - the name was still there. The call must be a statement.
+        self.assertNotRegex(s2, r"if \(\$false\) \{[^}]*Get-SecureBootKeyStoreState")
+        self.assertRegex(s2, r"\$ks = Get-SecureBootKeyStoreState\s*\n")
+        self.assertIn("SECURE BOOT KEY STORE", s2)
+        self.assertIn("secure-boot-keystore-audit", s2)
+        # K-09 replaced the rendered fingerprint with the word 'present' and the
+        # test passed, because "$row.Sha256" still appeared in the CONDITION. What
+        # must reach the operator is the value in both arms of the expression.
+        rendered = re.search(r"\$\(if \(\$row\.Sha256\) \{ (\S+) \} else \{ (\S+) \}\)", s2)
+        self.assertIsNotNone(rendered, "the row must render presence-or-hash explicitly")
+        self.assertEqual(rendered.group(1), "$row.Sha256",
+                         "the fingerprint itself must be printed, not a stand-in")
+
+
 if __name__ == "__main__":
     unittest.main()

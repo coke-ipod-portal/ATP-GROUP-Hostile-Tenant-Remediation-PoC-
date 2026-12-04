@@ -524,6 +524,13 @@
    "pid": "PB-0100",
    "status": "PASSING",
    "where": "tests/test_device_link.py::OobeNetworkGuardTest (10 tests) - FORCED_NETWORK_FLAG probed three-valued from byte 0 with a >=4-byte gate; only 0/1 are documented so other bytes are UNKNOWN; AUTOPILOT_MARKER never used as an enrollment oracle; mutation 10/10 (/tmp/mut41.py)"
+  },
+  {
+   "id": "G-075",
+   "clause": "§8 S2 EXIT clause 4 (S2-05)",
+   "pid": "PB-0102",
+   "status": "PASSING",
+   "where": "tests/test_device_link.py::SecureBootKeyStoreTest (8 tests) - PK/KEK/db/dbx read from TWO namespaces, hash over returned bytes only, no write path, absent dbx rendered legitimate, revocation currency UNKNOWN by construction; mutation 10/10 (/tmp/mut42.py)"
   }
  ],
  "version": 1

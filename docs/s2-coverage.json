@@ -46,6 +46,15 @@
    "evidence": "L0",
    "test": "tests/test_device_link.py::SecureBootTrustChainTest::test_capable_never_drives_the_verdict",
    "note": "READ-ONLY AUDIT, and the contract's S10 text needed two corrections (R-0037). It presents the four servicing values as interchangeable, but Microsoft disqualifies WindowsUEFICA2023Capable from status use - and branching on it produces a false NEGATIVE, because value 1 means the certificate IS in the DB while Status may still read NotStarted. Second: UEFICA2023Status is a REG_SZ with exactly three values and NO failure member - on failure it stays InProgress with a non-zero UEFICA2023Error, so a detector looking for a 'Failed' status never matches and reports a blocked device as 'in progress, wait'. Both are pinned by mutation (12/12). Absent values and unreadable keys resolve to UNKNOWN, never to a green verdict: VMs and Secure-Boot-disabled devices lack these keys legitimately."
+  },
+  {
+   "id": "S2-05",
+   "artifact": "Secure Boot key store: PK, KEK {8BE4DF61-...}, db, dbx {D719B2CB-...}",
+   "detector": "Get-SecureBootKeyStoreState reads FOUR firmware variables across TWO namespaces (PK/KEK in the EFI global GUID, db/dbx in EFI_IMAGE_SECURITY_DATABASE_GUID) and reports per-variable Presence / Length / SHA-256 plus a key-store verdict and an explicitly UNKNOWN revocation-currency field. Never parses or prints a signature list; never writes",
+   "remediation": "NONE BY CONSTRUCTION (a key-store write bricks the device; rotation is OEM/vendor physical work)",
+   "evidence": "L0",
+   "test": "tests/test_device_link.py::SecureBootKeyStoreTest::test_key_store_spans_two_namespaces_not_one",
+   "note": "S2 EXIT clause 4, added turn 42. THE GAP THIS CLOSES: the wrap audit checked each of the five §8 S2 EXIT clauses against the source rather than assuming detector coverage satisfied them, and clause 4 was UNMET - 'PK/KEK/db/dbx' appeared three times in the PoC and every occurrence was a COMMENT (lines 45, 2404, 4193). Get-SecureBootTrustChainState audits the SERVICING REGISTRY, which is the operating system's record of key rotation, not the key store; a hostile tenant who replaced PK leaves that registry saying whatever it likes (R-0040). TWO namespaces, not one: probing db under the EFI global GUID returns ERROR_ENVVAR_NOT_FOUND on a healthy device and reports a confident false absence. An ABSENT or empty dbx is a LEGITIMATE never-revoked state and is rendered as such, with an explicit warning not to 'repair' it. Revocation CURRENCY is UNKNOWN by construction - this tool ships no UEFI Forum revocation list and makes no network calls - and the test forbids any assignment of a judged value. Mutation 10/10 after K-06..K-09 were found surviving on first pass; all four were tests asserting that a string EXISTED rather than that a live branch decided, the same defect class as turns 38-41."
   }
  ]
 }

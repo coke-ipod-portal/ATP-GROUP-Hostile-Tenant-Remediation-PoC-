@@ -48,6 +48,38 @@ def render(doc):
         a(f"| {r['id']} | {r['artifact']} | {det_short} | {r.get('remediation', 'NONE')} "
           f"| `{t.split('::')[-1]}` | {r.get('evidence', 'L0')} |")
     a("")
+    a("## \u00a78 S2 EXIT audit (turn 42)")
+    a("")
+    a("The wrap audit re-read the five EXIT clauses in the contract against the")
+    a("source, clause by clause, instead of inferring that coverage implied exit.")
+    a("One clause was unmet and is now closed.")
+    a("")
+    a("| # | EXIT clause | State | Evidence |")
+    a("|---|---|---|---|")
+    a("| 1 | union probe + enumeration attempt implemented | MET (turn 39/40) | "
+      "S2-01; `test_unavailable_does_NOT_render_like_a_complete_enumeration` |")
+    a("| 2 | JWT forensic read with explicit signature-status field | MET (turn 34/35) | "
+      "S2-02; `test_phase_renders_the_forensic_read` |")
+    a("| 3 | DFCI lock-out warning before any DFCI-adjacent action | MET (turn 37) | "
+      "S2-04; warning renders with the verdict, ahead of the journal entry |")
+    a("| 4 | read-only Secure Boot audit, never writing PK/KEK/db/dbx | "
+      "**WAS UNMET, closed turn 42** | S2-05; `SecureBootKeyStoreTest` (8 tests) |")
+    a("| 5 | VM-vs-physical validation split documented | MET | the section below (R-0032) |")
+    a("")
+    a("**Why clause 4 needed a detector and not a note.** `PK/KEK/db/dbx` appeared")
+    a("three times in the PoC and all three were comments. The existing S10 audit")
+    a("reads `HKLM\\SYSTEM\\CurrentControlSet\\Control\\SecureBoot\\Servicing` - the")
+    a("operating system's own record of key rotation. That answers a different")
+    a("question: a hostile tenant who replaced the platform key leaves the registry")
+    a("reporting whatever they want it to report, and only the firmware variable is")
+    a("authoritative (R-0040). Detector coverage did not exhaust the EXIT list - one")
+    a("of the five clauses had no code behind it at all.")
+    a("")
+    a("**Clause 4 remains L0.** Nothing here has run against firmware. What is")
+    a("established is that the audit reads the right two namespaces, hashes exactly")
+    a("the bytes the firmware returned, acquires no write path, refuses to call an")
+    a("absent `dbx` a finding, and refuses to judge revocation currency.")
+    a("")
     a("## Why rows are deliberately empty")
     a("")
     for r in none_rows:

@@ -12,16 +12,17 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 ## STATE-INDEX
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (53 checks, 401 tests) · S5 reviewed + runbook written, unrun ·
-  S3/S4/S6 not started · **S10 now IMPLEMENTED (read-only trust-chain audit, 5 coverage
-  rows total) · S2: 4 rows, 3 carrying a detector (S2-01, S2-02 read+rendered-not-validated,
-  S2-04 DFCI presence), 1 NONE by
-  deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
+- surface status: **S2 EXIT READY (turn 42)** - 6 coverage rows, **0 lacking a
+  detector**, all five §8 S2 EXIT clauses now evidenced in
+  `docs/S2-COVERAGE.md` · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
+  (L1) · S8 strong (53 checks, 409 tests) · S5 reviewed + runbook written, unrun ·
+  S3/S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: S2-03 OOBE network guard, contract conflation corrected
-  (10/10, G-074; R-0039) · S2-05b enumeration surfaced (8/8; G-073; PB-0090) ·
+- last 3 completed: S2-05 Secure Boot KEY STORE audit, S2 EXIT clause 4 closed
+  (10/10, G-075; R-0040; PB-0102) · S2-03 OOBE network guard, contract
+  conflation corrected (10/10, G-074; R-0039) · S2-05b enumeration surfaced
+  (8/8; G-073; PB-0090) ·
   S2-05 namespace-enumeration attempt (10/10; G-071/G-072) ·
   S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
   S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
@@ -34,6 +35,22 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a10. **Turn 42 was the S2 WRAP, and it found a clause with no code behind it.**
+   The instruction was to audit the five §8 S2 EXIT clauses against evidence
+   rather than assume detector coverage exhausted them. Four were met. Clause 4,
+   "read-only Secure Boot audit", was not: `PK/KEK/db/dbx` occurred three times in
+   the PoC and every hit was a COMMENT saying they are never written. The nearest
+   real detector read `HKLM\...\SecureBoot\Servicing` - the OS's account of key
+   rotation - which a hostile tenant does not control the truth of (R-0040).
+   Now `Get-SecureBootKeyStoreState` reads all four variables across the TWO
+   namespaces they actually live in, hashes exactly the bytes returned, and takes
+   no write path. `dbx` absent is rendered as LEGITIMATE, and revocation currency
+   is pinned to UNKNOWN because no revocation list ships and no network call is
+   made. Mutation 5/10 on first pass - K-06..K-09 all asserted that a string
+   EXISTED rather than that a live branch decided, the same defect class as turns
+   38-41 - repaired to 10/10 with no PoC edits. PB-0102 records the class.
+   **NEXT TURN: advance the cursor S2 -> S3** (WPBT forensics, firmware CVEs, OEM
+   persistence, WinRE). Do not start S3 in this turn; the wrap had to land first.
 0a9. **Turn 41 built S2-03 and had to correct the contract to do it.** S2-03 was the
    last S2 row with no detector, held at NONE since turn 32 because R-0033 was L1.
    Research settled it the other way: the contract's line
@@ -196,9 +213,11 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 41 (2026-12-04T00s260, ADOPT): **drift 1** — advisory_debt 1
 - turn 41b (2026-12-04T00s261, ADOPT): **drift 1** — advisory_debt 1 (stale mutation
   harness diagnosed as PATTERN BROKEN, not a guard regression; PB-0101)
+- turn 42 (2026-12-04T00s262, ADOPT): **drift 1** — advisory_debt 1 (S2 WRAP: clause 4
+  of five had no detector, closed with S2-05; mutation 5/10 then 10/10; PB-0102)
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **37 claims, 36 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **40 claims, 39 VALID, 1 EXPIRED**. R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and
