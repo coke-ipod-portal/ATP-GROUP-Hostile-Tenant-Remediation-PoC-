@@ -1,0 +1,110 @@
+{
+ "version": 1,
+ "guards": [
+  {
+   "id": "G-001",
+   "clause": "\u00a74.4",
+   "status": "PLANNED",
+   "where": "validate.py::V-025 / V-042",
+   "pid": null
+  },
+  {
+   "id": "G-002",
+   "clause": "\u00a76.3",
+   "status": "PLANNED",
+   "where": "validate.py::V-090",
+   "pid": null
+  },
+  {
+   "id": "G-003",
+   "clause": "\u00a76.3",
+   "status": "PLANNED",
+   "where": "playbook.py::refuse-high-retire",
+   "pid": null
+  },
+  {
+   "id": "G-004",
+   "clause": "\u00a76.6",
+   "status": "PLANNED",
+   "where": "tools/retrieve.py",
+   "pid": null
+  },
+  {
+   "id": "G-005",
+   "clause": "\u00a717.2",
+   "status": "FAILING",
+   "where": "tests/test_redaction.py::test_secret_scan_two_sided_matrix (PB-0001)",
+   "pid": null
+  },
+  {
+   "id": "G-006",
+   "clause": "S7",
+   "status": "PLANNED",
+   "where": "tests/test_whatif.py",
+   "pid": null
+  },
+  {
+   "id": "G-007",
+   "clause": "S7",
+   "status": "PLANNED",
+   "where": "tests/test_rollback.py",
+   "pid": null
+  },
+  {
+   "id": "G-008",
+   "clause": "S7",
+   "status": "PLANNED",
+   "where": "validate.py::V-022",
+   "pid": null
+  },
+  {
+   "id": "G-009",
+   "clause": "S2",
+   "status": "PLANNED",
+   "where": "tests/test_dfci_warning.py",
+   "pid": null
+  },
+  {
+   "id": "G-010",
+   "clause": "S3",
+   "status": "PLANNED",
+   "where": "validate.py::V-024",
+   "pid": null
+  },
+  {
+   "id": "G-011",
+   "clause": "S2",
+   "status": "PLANNED",
+   "where": "validate.py::V-023",
+   "pid": null
+  },
+  {
+   "id": "G-012",
+   "clause": "S5",
+   "status": "PLANNED",
+   "where": "tests/test_block_rules.py",
+   "pid": null
+  },
+  {
+   "id": "G-013",
+   "clause": "\u00a75.4",
+   "status": "PLANNED",
+   "where": "validate.py::V-072",
+   "pid": null
+  },
+  {
+   "id": "G-014",
+   "clause": "PC-017",
+   "status": "PLANNED",
+   "where": "validate.py::V-002",
+   "pid": null
+  },
+  {
+   "id": "G-015",
+   "clause": "S8",
+   "status": "PLANNED",
+   "where": "validate.py::V-061",
+   "pid": null
+  }
+ ]
+}

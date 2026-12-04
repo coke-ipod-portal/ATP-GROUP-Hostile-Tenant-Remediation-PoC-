@@ -1,0 +1,47 @@
+{
+ "schema": "1",
+ "generated": "2026-12-04",
+ "contract": {
+  "version": "3.0.0",
+  "sha256": "3ba5da659717f94d804c901d5559bb2eccc7290a8c186d27bc6e4ea4b4da8071"
+ },
+ "runtime": {
+  "po_c_file": null,
+  "po_c_sha256": null,
+  "check_count": 29,
+  "check_split": {
+   "pass": 21,
+   "fail": 0,
+   "not_run": 8
+  },
+  "oracle_tier": "none (pwsh absent; text-level checks only)",
+  "validator_sha256": "64068305da91b27dc29da72ac21d40cf93c35a09d040340941dbae354031811d",
+  "validator_exit": 0
+ },
+ "domains": {
+  "linux_sandbox": "OBSERVED",
+  "windows_powershell": "NOT RUN",
+  "hosted_ci": "NOT RUN",
+  "vm": "NOT RUN",
+  "hardware_uefi": "NOT RUN",
+  "reboot_winre": "NOT RUN"
+ },
+ "guards": {
+  "G-005": "FAILING",
+  "others": "PLANNED"
+ },
+ "evidence_levels": {
+  "S1": "L0",
+  "S2": "L0",
+  "S3": "L0",
+  "S4": "L0",
+  "S5": "L0",
+  "S6": "L0",
+  "S7": "L0",
+  "S8": "L1",
+  "S9": "L1",
+  "S10": "L0"
+ },
+ "lab_attestation": null,
+ "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them."
+}

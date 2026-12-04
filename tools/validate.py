@@ -1,0 +1,443 @@
+#!/usr/bin/env python3
+"""Canonical validator for the Adversarial-Tenant IR PoC (contract §8 S8).
+
+Design rules:
+  * Deterministic, dependency-free, offline. No network, ever.
+  * Every check has an ID, prints PASS/FAIL, and maps to a contract clause.
+  * Exit 0 only when every check passes.
+  * Checks degrade to NOT RUN (never PASS) when their input is absent, so a
+    missing harness cannot masquerade as a green build.
+  * Oracle honesty: PowerShell parsing runs only if `pwsh` exists; otherwise
+    PowerShell syntax checking is reported NOT RUN, never PASS.
+"""
+from __future__ import annotations
+
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from dataclasses import dataclass, field
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+POC = ROOT / "Invoke-AdversarialTenantIR.ps1"
+CONTRACT = ROOT / "STANDING-CONTRACT-v3.md"
+POC_NAMES = ("Invoke-AdversarialTenantIR.ps1",)
+
+# Secret-shaped / token-shaped patterns. Intentionally broad: a false positive
+# in a fixture is cheap, a leaked credential is not.
+SECRET_PATTERNS = [
+    (re.compile(r"eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}"), "JWT"),
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----"), "PRIVATE KEY"),
+    # NOTE: a generic base64-shape rule was DELIBERATELY REMOVED here on
+    # 2026-12-04. A 40+ character alphanumeric run matched legitimate camelCase
+    # identifiers (`isMdmEnrollmentDuringRegistrationDisabled`) and slash-joined
+    # registry paths, producing a FAIL on correct contract text. Requiring `+/=`
+    # reduced false positives but would let an unpadded 32-byte base64 asset
+    # through, i.e. it traded a loud false positive for a silent false negative.
+    # In a redaction check a false negative is the unsafe direction. Generic blob
+    # detection is therefore NOT claimed; only decodable-format secrets are
+    # matched, and any future generic rule must first show a fixture matrix
+    # (planted real blob -> FAIL, planted identifier -> PASS) in tests/.
+    # Tracked as PB-0001 / G-005b.
+    (re.compile(r"\b(AKIA|ASIA)[0-9A-Z]{16}\b"), "AWS KEY"),
+    (re.compile(r"\bgh[pousr]_[A-Za-z0-9]{36,}\b"), "GITHUB TOKEN"),
+    (re.compile(r"\b\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}-\d{6}\b"), "BITLOCKER RECOVERY KEY"),
+]
+SECRET_ALLOW_MARKERS = ("fixture", "tests/", "«REDACTED:", "example", "redaction test")
+SCAN_SUFFIXES = {".ps1", ".psm1", ".py", ".json", ".jsonl", ".md", ".yml", ".yaml", ".sh"}
+SCAN_SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "archive"}
+
+
+@dataclass
+class Result:
+    cid: str
+    clause: str
+    status: str  # PASS | FAIL | NOT RUN
+    detail: str = ""
+
+    def line(self) -> str:
+        tail = f"  {self.detail}" if self.detail else ""
+        return f"[{self.status:^7}] {self.cid} ({self.clause}){tail}"
+
+
+@dataclass
+class Report:
+    results: list[Result] = field(default_factory=list)
+    counts: dict = field(default_factory=lambda: {"PASS": 0, "FAIL": 0, "NOT RUN": 0})
+
+    def add(self, r: Result) -> None:
+        self.results.append(r)
+        self.counts[r.status] = self.counts.get(r.status, 0) + 1
+
+    @property
+    def ok(self) -> bool:
+        return self.counts["FAIL"] == 0
+
+
+def rel(p: Path) -> str:
+    try:
+        return str(p.relative_to(ROOT))
+    except ValueError:
+        return str(p)
+
+
+def iter_text_files():
+    for dirpath, dirnames, filenames in os.walk(ROOT):
+        dirnames[:] = [d for d in dirnames if d not in SCAN_SKIP_DIRS]
+        for name in filenames:
+            p = Path(dirpath) / name
+            if p.suffix.lower() in SCAN_SUFFIXES or name.endswith(".jsonl"):
+                yield p
+
+
+def read_text(p: Path) -> str | None:
+    try:
+        return p.read_text(encoding="utf-8")
+    except (UnicodeDecodeError, OSError):
+        return None
+
+
+def parse_jsonl(p: Path):
+    """Return (entries, errors). Blank lines are ignored."""
+    entries, errors = [], []
+    text = read_text(p)
+    if text is None:
+        return None, [f"{rel(p)}: unreadable"]
+    for i, line in enumerate(text.splitlines(), 1):
+        if not line.strip():
+            continue
+        try:
+            entries.append(json.loads(line))
+        except json.JSONDecodeError as e:
+            errors.append(f"{rel(p)}:{i}: {e.msg}")
+    return entries, errors
+
+
+# ─────────────────────────────────────────────────────────────────────────────
+# Checks
+# ─────────────────────────────────────────────────────────────────────────────
+def check_contract(report: Report) -> None:
+    if not CONTRACT.exists():
+        report.add(Result("V-001", "PC-017", "FAIL", "contract file missing"))
+        return
+    digest = __import__("hashlib").sha256(CONTRACT.read_bytes()).hexdigest()
+    report.add(Result("V-001", "PC-017", "PASS", f"contract sha256 {digest[:16]}…"))
+
+    text = CONTRACT.read_text(encoding="utf-8")
+    stored = ROOT / "agent" / "CONTRACT.sha256"
+    if stored.exists():
+        recorded = stored.read_text(encoding="utf-8").strip().split()[0]
+        status = "PASS" if recorded == digest else "FAIL"
+        report.add(Result("V-002", "PC-017", status,
+                          f"recorded {recorded[:16]}… vs live {digest[:16]}…"))
+    else:
+        report.add(Result("V-002", "PC-017", "NOT RUN", "agent/CONTRACT.sha256 absent"))
+
+    m = re.search(r"CONTRACT_VERSION:\s*(\S+)", text)
+    report.add(Result(
+        "V-003", "§5.1",
+        "PASS" if m else "FAIL",
+        f"version {m.group(1)}" if m else "CONTRACT_VERSION not found"))
+
+
+def check_encoding(report: Report) -> None:
+    targets = list(iter_text_files())
+    bad_enc, bad_eol, bad_bom = [], [], []
+    for p in targets:
+        raw = p.read_bytes()
+        if raw.startswith(b"\xef\xbb\xbf"):
+            bad_bom.append(rel(p))
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            bad_enc.append(rel(p))
+            continue
+        if "\r\n" in text:
+            bad_eol.append(rel(p))
+
+    report.add(Result("V-010", "§8 S8", "FAIL" if bad_enc else "PASS",
+                      f"non-UTF-8: {bad_enc}" if bad_enc else f"{len(targets)} files UTF-8"))
+    # Markdown/JSON may legitimately carry CRLF from web tools; only the PoC and
+    # tooling are held to LF.
+    strict_eol = [f for f in bad_eol if not f.endswith(".md")]
+    report.add(Result("V-011", "§8 S8", "FAIL" if strict_eol else "PASS",
+                      f"CRLF in: {strict_eol}" if strict_eol else "LF in code/tooling"))
+    report.add(Result("V-012", "§8 S8", "FAIL" if bad_bom else "PASS",
+                      f"BOM in: {bad_bom}" if bad_bom else "no BOM"))
+
+
+def check_poc(report: Report) -> None:
+    if not POC.exists():
+        for cid, clause, why in (
+            ("V-020", "§9.2", "PoC file absent"),
+            ("V-021", "§8 S8", "PoC file absent"),
+            ("V-022", "S7, §2.4", "PoC file absent"),
+            ("V-023", "S2, §2.4", "PoC file absent"),
+            ("V-024", "S3", "PoC file absent"),
+            ("V-025", "§2.4", "PoC file absent"),
+        ):
+            report.add(Result(cid, clause, "NOT RUN", why))
+        return
+
+    text = POC.read_text(encoding="utf-8")
+
+    required = {
+        "#Requires -Version 5.1": "PS 5.1 floor",
+        "Set-StrictMode -Version Latest": "strict mode",
+        "SupportsShouldProcess": "ShouldProcess",
+    }
+    missing = [label for token, label in required.items() if token not in text]
+    report.add(Result("V-020", "§9.2", "FAIL" if missing else "PASS",
+                      f"missing: {missing}" if missing else "header contract present"))
+
+    # Elevation / privilege gate must be explicit.
+    priv = "SeSystemEnvironmentPrivilege" in text
+    report.add(Result("V-021", "S2", "PASS" if priv else "FAIL",
+                      "privilege gate referenced" if priv else "no privilege gate"))
+
+    # WhatIf / irreversible separation.
+    irr = "IRREVERSIBLE" in text
+    report.add(Result("V-022", "S7", "PASS" if irr else "FAIL",
+                      "irreversible labelling present" if irr else "no IRREVERSIBLE labelling"))
+
+    # Secure Boot writes are forbidden.
+    sb_write = re.search(
+        r"(SetFirmwareEnvironmentVariable\w*\s*\([^)]*(dbx|KEK|PK)\b)", text, re.I)
+    report.add(Result("V-023", "S2, §2.4", "FAIL" if sb_write else "PASS",
+                      f"key-store write: {sb_write.group(0)}" if sb_write else "no key-store writes"))
+
+    wmic = re.search(r"\bwmic(\.exe)?\b", text, re.I)
+    report.add(Result("V-024", "S3", "FAIL" if wmic else "PASS",
+                      f"wmic referenced: {wmic.group(0)}" if wmic else "no wmic dependency"))
+
+    # SRC traceability: any quoted GUID constant must carry a SRC marker.
+    guids = re.findall(r"['\"]([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})['\"]", text)
+    if not guids:
+        report.add(Result("V-025", "§4.4", "NOT RUN", "no GUID constants yet"))
+    else:
+        unsourced = []
+        for line in text.splitlines():
+            if re.search(r"['\"][0-9a-fA-F]{8}-[0-9a-fA-F]{4}-", line) and "# SRC:" not in line:
+                unsourced.append(line.strip()[:60])
+        report.add(Result("V-025", "§4.4", "FAIL" if unsourced else "PASS",
+                          f"{len(unsourced)} unsourced constant(s): {unsourced[:3]}" if unsourced
+                          else f"{len(guids)} GUID constants sourced"))
+
+
+def check_parse(report: Report) -> None:
+    """PowerShell parse — the only real oracle available for .ps1 syntax."""
+    if not POC.exists():
+        report.add(Result("V-030", "§8 S8", "NOT RUN", "no PoC to parse"))
+        return
+    pwsh = shutil.which("pwsh") or shutil.which("powershell")
+    if not pwsh:
+        report.add(Result("V-030", "§8 S8", "NOT RUN", "pwsh ABSENT — PS syntax unverified"))
+        return
+    cmd = (
+        "$e=$null;$t=$null;"
+        f"[System.Management.Automation.Language.Parser]::ParseFile('{POC}',"
+        "[ref]$t,[ref]$e)|Out-Null;"
+        "if($e.Count){$e|ForEach-Object{$_.Message};exit 1}else{exit 0}"
+    )
+    proc = subprocess.run([pwsh, "-NoProfile", "-NonInteractive", "-Command", cmd],
+                          capture_output=True, text=True, timeout=120)
+    report.add(Result("V-030", "§8 S8", "PASS" if proc.returncode == 0 else "FAIL",
+                      (proc.stdout or "").strip()[:200] or "parsed clean"))
+
+
+def check_research(report: Report) -> None:
+    p = ROOT / "agent" / "RESEARCH.jsonl"
+    if not p.exists():
+        report.add(Result("V-040", "§4.4", "NOT RUN", "agent/RESEARCH.jsonl absent"))
+        return
+    entries, errors = parse_jsonl(p)
+    if errors:
+        report.add(Result("V-040", "§4.4", "FAIL", errors[0]))
+        return
+    ids = [e.get("id") for e in entries]
+    dupes = {i for i in ids if ids.count(i) > 1}
+    report.add(Result("V-040", "§4.4", "FAIL" if dupes else "PASS",
+                      f"duplicate ids: {sorted(dupes)}" if dupes else f"{len(entries)} claims, ids unique"))
+
+    required = {"id", "claim", "class", "confidence", "sources", "verified_on", "expires_on", "status"}
+    malformed = [e.get("id", "?") for e in entries if not required <= set(e)]
+    report.add(Result("V-041", "§7.3", "FAIL" if malformed else "PASS",
+                      f"missing fields: {malformed[:5]}" if malformed else "schema ok"))
+
+    # A constant's SRC must resolve to a VALID entry.
+    text = POC.read_text(encoding="utf-8") if POC.exists() else ""
+    refs = set(re.findall(r"# SRC:\s*(R-\d{4})", text))
+    by_id = {e.get("id"): e for e in entries}
+    dead = sorted(r for r in refs if r not in by_id or by_id[r].get("status") != "VALID")
+    report.add(Result("V-042", "§4.4", "FAIL" if dead else "PASS",
+                      f"unresolved SRC: {dead}" if dead else f"{len(refs)} SRC refs resolve"))
+
+
+def check_playbook(report: Report) -> None:
+    p = ROOT / "agent" / "PLAYBOOK.jsonl"
+    if not p.exists():
+        for cid in ("V-050", "V-051", "V-052"):
+            report.add(Result(cid, "§6", "NOT RUN", "agent/PLAYBOOK.jsonl absent"))
+        return
+    entries, errors = parse_jsonl(p)
+    if errors:
+        report.add(Result("V-050", "§6.2", "FAIL", errors[0]))
+        return
+    pids = [e.get("pid") for e in entries]
+    dupes = {i for i in pids if pids.count(i) > 1}
+    sigs = [e.get("sig") for e in entries]
+    dupe_sigs = {s for s in sigs if s and sigs.count(s) > 1}
+    report.add(Result("V-050", "§6.2, §6.4",
+                      "FAIL" if (dupes or dupe_sigs) else "PASS",
+                      f"dupe pids {sorted(dupes)} sigs {len(dupe_sigs)}"
+                      if (dupes or dupe_sigs) else f"{len(entries)} entries unique"))
+
+    required = {"pid", "sig", "kind", "scope", "severity", "status", "trigger",
+                "wrong_assumption", "root_cause", "correction", "oracle", "guard"}
+    malformed = [e.get("pid", "?") for e in entries if not required <= set(e)]
+    report.add(Result("V-051", "§6.2", "FAIL" if malformed else "PASS",
+                      f"missing fields: {malformed[:5]}" if malformed else "schema ok"))
+
+    # HIGH entries may not be ACTIVE without an oracle (anti-Goodhart, §6.8).
+    bad = [e.get("pid") for e in entries
+           if e.get("severity") == "HIGH" and e.get("status") == "ACTIVE"
+           and not (e.get("oracle") or "").strip()]
+    report.add(Result("V-052", "§6.8", "FAIL" if bad else "PASS",
+                      f"HIGH without oracle: {bad}" if bad else "HIGH entries carry oracles"))
+
+
+def check_guards(report: Report) -> None:
+    p = ROOT / "agent" / "GUARDS.json"
+    if not p.exists():
+        report.add(Result("V-060", "§6.6, S8", "NOT RUN", "agent/GUARDS.json absent"))
+        return
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as e:
+        report.add(Result("V-060", "S8", "FAIL", f"invalid JSON: {e.msg}"))
+        return
+    guards = data.get("guards", [])
+    ids = [g.get("id") for g in guards]
+    dupes = {i for i in ids if ids.count(i) > 1}
+    report.add(Result("V-060", "S8", "FAIL" if dupes else "PASS",
+                      f"dupe guard ids {sorted(dupes)}" if dupes else f"{len(guards)} guards"))
+
+    contract_text = CONTRACT.read_text(encoding="utf-8") if CONTRACT.exists() else ""
+    orphan = [g.get("id") for g in guards
+              if not (g.get("clause") and (g["clause"] in contract_text or g.get("pid")))]
+    report.add(Result("V-061", "S8, G-015", "FAIL" if orphan else "PASS",
+                      f"orphan guards: {orphan}" if orphan else "every guard resolves"))
+
+    planned = [g.get("id") for g in guards if g.get("status") == "PLANNED"]
+    report.add(Result("V-062", "§6.11", "PASS", f"{len(planned)} planned (learning debt)"))
+
+
+def check_documentation(report: Report) -> None:
+    maint = ROOT / "MAINTENANCE.md"
+    if maint.exists():
+        lines = len(maint.read_text(encoding="utf-8").splitlines())
+        report.add(Result("V-070", "§5", "PASS" if lines <= 250 else "FAIL",
+                          f"MAINTENANCE.md {lines}/250 lines"))
+        allowed_host = maint.read_text(encoding="utf-8")
+        report.add(Result("V-071", "§5.4", "FAIL" if "HANDOFF.md" not in allowed_host else "PASS",
+                          "handoff referenced" if "HANDOFF.md" in allowed_host else "handoff unreferenced"))
+    else:
+        report.add(Result("V-070", "§5", "NOT RUN", "MAINTENANCE.md absent"))
+        report.add(Result("V-071", "§5.4", "NOT RUN", "MAINTENANCE.md absent"))
+
+    handoff = ROOT / "HANDOFF.md"
+    if handoff.exists():
+        text = handoff.read_text(encoding="utf-8")
+        keys = ("cursor:", "next action", "start command:")
+        missing = [k for k in keys if k not in text]
+        report.add(Result("V-072", "§5.4, G-013", "FAIL" if missing else "PASS",
+                          f"missing: {missing}" if missing else "handoff schema ok"))
+    else:
+        report.add(Result("V-072", "§5.4, G-013", "NOT RUN", "HANDOFF.md absent"))
+
+    changelog = ROOT / "CHANGELOG.md"
+    report.add(Result("V-073", "S9",
+                      "PASS" if changelog.exists() and "Unreleased" in changelog.read_text(encoding="utf-8")
+                      else ("FAIL" if changelog.exists() else "NOT RUN"),
+                      "Keep a Changelog Unreleased" if changelog.exists() else "CHANGELOG.md absent"))
+
+    rec = ROOT / "validation" / "records.json"
+    if rec.exists():
+        try:
+            json.loads(rec.read_text(encoding="utf-8"))
+            report.add(Result("V-074", "§11", "PASS", "records.json parses"))
+        except json.JSONDecodeError as e:
+            report.add(Result("V-074", "§11", "FAIL", f"invalid JSON: {e.msg}"))
+    else:
+        report.add(Result("V-074", "§11", "NOT RUN", "validation/records.json absent"))
+
+
+def check_secrets(report: Report) -> None:
+    hits = []
+    for p in iter_text_files():
+        text = read_text(p)
+        if text is None:
+            continue
+        for i, line in enumerate(text.splitlines(), 1):
+            low = line.lower()
+            if any(m in low for m in SECRET_ALLOW_MARKERS):
+                continue
+            for pat, label in SECRET_PATTERNS:
+                if pat.search(line):
+                    hits.append(f"{rel(p)}:{i}:{label}")
+    report.add(Result("V-080", "§17.2, G-005", "FAIL" if hits else "PASS",
+                      f"{len(hits)} hit(s): {hits[:3]}" if hits else "no secret-shaped strings"))
+
+
+def check_delta_determinism(report: Report) -> None:
+    merger = ROOT / "tools" / "playbook.py"
+    deltas = sorted((ROOT / "agent" / "deltas").glob("*.json")) if (ROOT / "agent" / "deltas").exists() else []
+    if not merger.exists():
+        report.add(Result("V-090", "§6.3, G-002", "NOT RUN", "tools/playbook.py absent"))
+        return
+    if not deltas:
+        report.add(Result("V-090", "§6.3, G-002", "NOT RUN", f"merger present, no deltas ({len(deltas)})"))
+        return
+    before = (ROOT / "agent" / "PLAYBOOK.jsonl").read_bytes() if (ROOT / "agent" / "PLAYBOOK.jsonl").exists() else b""
+    for d in deltas:
+        subprocess.run([sys.executable, str(merger), "apply", str(d)], capture_output=True, timeout=60)
+    after_once = (ROOT / "agent" / "PLAYBOOK.jsonl").read_bytes() if (ROOT / "agent" / "PLAYBOOK.jsonl").exists() else b""
+    for d in deltas:
+        subprocess.run([sys.executable, str(merger), "apply", str(d)], capture_output=True, timeout=60)
+    after_twice = (ROOT / "agent" / "PLAYBOOK.jsonl").read_bytes() if (ROOT / "agent" / "PLAYBOOK.jsonl").exists() else b""
+    report.add(Result("V-090", "§6.3, G-002",
+                      "PASS" if after_once == after_twice else "FAIL",
+                      "re-apply is a no-op" if after_once == after_twice else "delta merge NOT idempotent"))
+    _ = before
+
+
+def main() -> int:
+    report = Report()
+    for fn in (check_contract, check_encoding, check_poc, check_parse, check_research,
+               check_playbook, check_guards, check_documentation, check_secrets,
+               check_delta_determinism):
+        try:
+            fn(report)
+        except Exception as exc:  # a crashing check is a FAIL, never a pass
+            report.add(Result("V-999", str(fn.__name__), "FAIL", f"check crashed: {exc}"))
+
+    print("── VALIDATOR ─────────────────────────────────────────────────────────────")
+    for r in report.results:
+        print(r.line())
+    c = report.counts
+    total = sum(c.values())
+    print("─" * 74)
+    print(f"RESULT: {c['PASS']} pass, {c['FAIL']} fail, {c['NOT RUN']} not run — {total} checks")
+    print(f"VERDICT: {'GREEN' if report.ok else 'RED'}")
+    if not (ROOT / "Invoke-AdversarialTenantIR.ps1").exists():
+        print("NOTE: PoC absent (bootstrap in progress); PowerShell behaviour is NOT RUN.")
+    print("Linux sandbox results do not establish Windows PowerShell, DISM, firmware,")
+    print("UEFI variable, hardware, or boot behavior.")
+    return 0 if report.ok else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
