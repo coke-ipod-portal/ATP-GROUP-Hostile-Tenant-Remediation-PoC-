@@ -2271,7 +2271,7 @@ $script:PhaseRegistry = @(
     # never sets. Firmware=$true because WPBT IS firmware-sourced - the hazard
     # banner must fire for an operator planning a firmware step, not stay silent
     # because the current code happens to be read-only.
-    [pscustomobject]@{ Id = 'S3';  Name = 'WPBT forensics (read-only); firmware CVEs, WinRE pending'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
+    [pscustomobject]@{ Id = 'S3';  Name = 'WPBT forensics, firmware CVEs, WDAC coverage, WinRE (all read-only)'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
     # S10 is Implemented=$true and READ-ONLY: it reads servicing values and the
     # Secure Boot ban on key-store writes (CI-5) means there is no mutating path.
     [pscustomobject]@{ Id = 'S10'; Name = 'Secure Boot trust-chain currency'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
@@ -2386,7 +2386,16 @@ $script:WdacRuleOptionUmci      = 0    # SRC: R-0055  - 'Enabled:UMCI'; kernel-m
 $script:WdacRuleOptionAuditMode = 3    # SRC: R-0055  - 'Enabled:Audit Mode (Default)'; delete to enforce
 $script:WdacPolicyDir           = 'C:\Windows\System32\CodeIntegrity'          # SRC: R-0056
 $script:WdacSinglePolicyFile    = 'C:\Windows\System32\CodeIntegrity\SiPolicy.p7b'  # SRC: R-0056
-$script:WdacCiEventIds          = @(3076, 3077, 3099)  # SRC: R-0056  audit / blocked / loaded  # SRC: R-0054
+$script:WdacCiEventIds          = @(3076, 3077, 3099)  # SRC: R-0056  audit / blocked / loaded
+# S3-09: WinRE / recovery-partition artifacts (R-0058, R-0059). The recovery
+# environment is the ONLY rollback path a remediated device has, so this block
+# audits it and never touches it - `reagentc /disable` is a remediation step that
+# removes the owner's ability to recover, which is worse than the finding.
+$script:WinReTypeGuid          = 'de94bba4-06d1-4d40-a16a-bfd50179d6ac'  # SRC: R-0058  GPT recovery type GUID
+$script:WinReGptAttributes     = 0x8000000000000001                      # SRC: R-0058  hidden+required
+$script:WinReConfigPath        = 'C:\Windows\System32\Recovery\ReAgent.xml'  # SRC: R-0059
+$script:WinReStagedImagePath   = 'C:\Windows\System32\Recovery\Winre.wim'    # SRC: R-0058
+$script:WinReServicingEventId  = 4502   # SRC: R-0058  'Windows Recovery Environment servicing failed'   # SRC: R-0054
 $script:DriverHubDefaultPort     = 53000              # SRC: R-0052  (127.0.0.1:53000 RPC)
 # Candidate install locations. DriverHub has NO GUI and is installed by the BIOS
 # via WPBT, so there is no Start Menu shortcut to resolve and the install path is
@@ -3548,6 +3557,304 @@ function Resolve-WdacPolicyPosture {
     }
 
     return $out
+}
+
+function Read-ReAgentXmlState {
+    <#
+      S3-09 (part 1): parse ReAgent.xml, PURELY, and report it as a CLAIM (R-0059).
+
+      THE TRAP THIS FUNCTION EXISTS FOR. ReAgent.xml records the LAST USED WinRE
+      location. It is written by an enable and is NOT removed by a disable, and
+      sources that repair WinRE say the same thing in different words: the value
+      "exists regardless of whether the recovery partition is enabled or
+      WinRE.wim is present". So a parser that reports WinreLocation as THE
+      location is reporting history as current state - and this repository has
+      that defect on record more than once.
+
+      Therefore every field it returns is labelled a HISTORICAL CLAIM, and the
+      function deliberately does not decide whether the location still exists.
+      Existence is a different question, answered by the partition probe, and the
+      two answers disagreeing is itself the finding.
+
+      Absent file is NOT an empty claim: no ReAgent.xml at all means WinRE was
+      never configured on this image (or the file was removed), which is a
+      different fact from a file whose fields are blank. Both are reported.
+
+      Takes the XML text as a string so it can be exercised on Linux; reads no
+      file, calls no cmdlet, never writes.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $false)] [string] $XmlText
+    )
+
+    $out = [pscustomobject]@{
+        XmlPresent       = $false
+        IsParsed         = $false
+        WinreLocation    = $null    # HISTORICAL claim, never "the current location"
+        ImageLocation    = $null
+        WinreBcdId       = $null
+        WinREStaged      = $null    # $true / $false / $null = not stated
+        InstallState     = $null
+        HasCustomImage   = $null
+        ClaimsAreCurrent = $false   # ALWAYS false - the file cannot know
+        Reason           = ''
+    }
+
+    if ([string]::IsNullOrWhiteSpace($XmlText)) {
+        $out.Reason = 'no ReAgent.xml was read - WinRE claims UNKNOWN, which is not "no WinRE"'
+        return $out
+    }
+
+    $out.XmlPresent = $true
+    try {
+        # [xml] on malformed input throws; a malformed ReAgent.xml is a finding in
+        # its own right because reagentc reads the same file.
+        [xml] $doc = $XmlText
+    }
+    catch {
+        $out.Reason = 'ReAgent.xml is present but not well-formed XML - claims UNKNOWN'
+        return $out
+    }
+
+    try {
+        $root = $doc.WindowsRE
+        if ($null -eq $root) { $out.Reason = 'no WindowsRE root element'; return $out }
+        $out.IsParsed = $true
+
+        $loc = $root.WinreLocation
+        if ($null -ne $loc) { $out.WinreLocation = [string]$loc.path }
+        $img = $root.ImageLocation
+        if ($null -ne $img) { $out.ImageLocation = [string]$img.path }
+        $bcd = $root.WinreBCD
+        if ($null -ne $bcd) { $out.WinreBcdId = [string]$bcd.id }
+        # state attribute is '0'/'1'; anything else is UNKNOWN rather than False.
+        $staged = $root.WinREStaged
+        if ($null -ne $staged) {
+            switch ([string]$staged.state) {
+                '0' { $out.WinREStaged = $false }
+                '1' { $out.WinREStaged = $true }
+                default { $out.WinREStaged = $null }
+            }
+        }
+        $ist = $root.InstallState
+        if ($null -ne $ist) { $out.InstallState = [string]$ist.state }
+        $cust = $root.CustomImageAvailable
+        if ($null -ne $cust) { $out.HasCustomImage = ([string]$cust.state -eq '1') }
+
+        # A zero GUID is not an identifier: fresh/uninitialized files carry it.
+        if ($out.WinreBcdId -eq '{00000000-0000-0000-0000-000000000000}') {  # SRC: R-0059  zero GUID = uninitialized
+            $out.Reason = 'ReAgent.xml is present but uninitialized (zero BCD GUID) - WinRE was never registered here'
+        }
+        else {
+            $out.Reason = 'ReAgent.xml read as a HISTORICAL claim (R-0059) - it records the last used location and survives a disable'
+        }
+    }
+    catch {
+        $out.Reason = ('ReAgent.xml parse threw: {0}' -f $_.Exception.Message)
+    }
+
+    $out.ClaimsAreCurrent = $false
+    return $out
+}
+
+function Get-WinReArtifactState {
+    <#
+      S3-09 (part 2): WinRE / recovery-partition audit, read-only, contract §8 S3.
+
+      THE LAST S3 ARTIFACT. WPBT (S3-01) is how firmware delivers code; this is
+      the environment the owner uses to undo anything. It matters MORE after
+      remediation than before: a device whose management plane is hostile has
+      exactly one reliable recovery path left, and a tool that quietly removes it
+      - `reagentc /disable`, deleting the partition, resetting the GPT type - has
+      destroyed the rollback the whole PoC depends on.
+
+      THREE FACTS, KEPT APART (R-0058):
+        1. REGISTRATION - what `reagentc /info` says. Read-only, and LOCALIZED:
+           the parse is English-label-only and an unparsed output yields UNKNOWN,
+           never Disabled.
+        2. PARTITION IDENTITY - GPT type de94bba4-... and attributes
+           0x8000000000000001 (MBR id 27). A partition that exists, is NTFS and is
+           labelled "Windows RE tools" can still be unusable.
+        3. IMAGE PRESENCE - and this one INVERTS: on an ENABLED device WinRE.wim is
+           MOVED off C:\Windows\System32\Recovery onto the partition, so the
+           "missing" staged image is the healthy state there and its presence
+           means WinRE is staged but not on a partition.
+
+      STATES, never collapsed:
+        HEALTHY-ON-PARTITION  registered, location parsed, staged image NOT on C:
+        STAGED-NOT-ON-PARTITION registered but the image is still on the system
+                              volume - the enable never completed
+        DISABLED-WITH-IMAGE   WinRE off and the image still recoverable
+        DISABLED-NO-IMAGE     WinRE off with NO image anywhere visible: the owner
+                              has lost the recovery path (companion action needed)
+        UNKNOWN               registration unreadable or output unparsed
+
+      WHAT IT WILL NOT DO. No `reagentc /enable|disable|setreimage`, no diskpart,
+      no partition/GPT edit, no image extraction. `reagentc /info` is a read and
+      the only reagentc verb this file is allowed to name - a test enforces it.
+      Repair of any DISABLED-NO-IMAGE finding is a human step with install media.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        RegistrationState  = 'UNKNOWN'  # ENABLED / DISABLED / UNKNOWN
+        WinReLocation      = $null
+        LocationDisk       = $null
+        LocationPartition  = $null
+        BcdId              = $null
+        OutputIsLocalized  = $null      # $true when labels did not parse
+        StagedImageOnSystemVolume = $null
+        StagedImageLength  = $null
+        PartitionIdentity  = 'UNKNOWN'  # VALID / INVALID / NOT-FOUND / UNKNOWN
+        PartitionNote      = ''
+        ReAgent            = $null
+        ServicingFailedRecently = $null  # event 4502
+        CoverageState      = 'UNKNOWN'  # HEALTHY-ON-PARTITION / STAGED-NOT-ON-PARTITION / DISABLED-WITH-IMAGE / DISABLED-NO-IMAGE / UNKNOWN
+        RecoveryPathOpen   = $false     # only HEALTHY-ON-PARTITION
+        IsPartialRead      = $true
+        ProbeErrors        = @()
+        Note               = ''
+    }
+
+    # ---- 1. registration. READ ONLY: /info is the only verb allowed here.
+    try {
+        $raw = & reagentc.exe /info 2>$null
+        $exit = $LASTEXITCODE
+        $text = (@($raw) | ForEach-Object { [string]$_ }) -join "`n"
+        if ($exit -ne 0 -or [string]::IsNullOrWhiteSpace($text)) {
+            $result.ProbeErrors += ('reagentc /info returned nothing (exit {0})' -f $exit)
+            $result.RegistrationState = 'UNKNOWN'
+        }
+        elseif ($text -match 'Windows RE status:\s*(Enabled|Disabled)') {
+            # English labels only. A localized OS yields neither, which is the
+            # next branch - guessing from a word we cannot read is how a disabled
+            # device gets reported as enabled.
+            $result.OutputIsLocalized = $false
+            $result.RegistrationState = $(if ($matches[1] -eq 'Enabled') { 'ENABLED' } else { 'DISABLED' })
+            $result.IsPartialRead = $false
+        }
+        else {
+            $result.OutputIsLocalized = $true
+            $result.RegistrationState = 'UNKNOWN'
+            $result.ProbeErrors += 'reagentc /info output did not match English labels - state UNKNOWN (R-0059)'
+        }
+
+        if ($text -match 'Windows RE location:\s*(\S+)') {
+            $result.WinReLocation = $matches[1].Trim()
+            if ($result.WinReLocation -match 'harddisk(\d+)\\partition(\d+)') {
+                $result.LocationDisk = [int]$matches[1]
+                $result.LocationPartition = [int]$matches[2]
+            }
+        }
+        if ($text -match 'Boot Configuration Data \(BCD\) identifier:\s*(\{[^}]+\})') {
+            $result.BcdId = $matches[1]
+        }
+    }
+    catch {
+        $result.ProbeErrors += ('reagentc /info threw: {0}' -f $_.Exception.Message)
+        $result.RegistrationState = 'UNKNOWN'
+    }
+
+    # ---- 2. partition identity, from the Win32 storage classes. Read-only and
+    #      privilege-free compared with diskpart; a GUID mismatch is the finding.
+    try {
+        $parts = @()
+        if ($null -ne $result.LocationPartition -and $null -ne $result.LocationDisk) {
+            $parts = @(Get-CimInstance -ClassName Win32_DiskPartition -ErrorAction Stop |
+                Where-Object { $_.DiskIndex -eq $result.LocationDisk -and $_.Index -eq $result.LocationPartition })
+        }
+        if ($parts.Count -gt 0) {
+            # Win32_DiskPartition surfaces the GPT type as a GUID on the
+            # association class in newer builds; when it cannot be read the
+            # answer is UNKNOWN, not INVALID - an unreadable type is not a wrong one.
+            $ptype = ([string]$parts[0].Type)
+            if ($ptype -match [regex]::Escape($script:WinReTypeGuid)) { $result.PartitionIdentity = 'VALID' }
+            elseif ([string]::IsNullOrWhiteSpace($ptype)) {
+                $result.PartitionIdentity = 'UNKNOWN'
+                $result.PartitionNote = 'partition Type unreadable - identity UNKNOWN, not INVALID'
+            }
+            else {
+                $result.PartitionIdentity = 'INVALID'
+                $result.PartitionNote = ('partition exists with type {0}, not the recovery GUID' -f $ptype)
+            }
+        }
+        elseif ($null -ne $result.LocationPartition) {
+            $result.PartitionIdentity = 'NOT-FOUND'
+            $result.PartitionNote = 'the location names a partition that no storage class reports'
+        }
+        else {
+            $result.PartitionIdentity = 'UNKNOWN'
+            $result.PartitionNote = 'no location was parsed, so no partition could be checked'
+        }
+    }
+    catch {
+        $result.PartitionIdentity = 'UNKNOWN'
+        $result.ProbeErrors += ('partition probe threw: {0}' -f $_.Exception.Message)
+    }
+
+    # ---- 3. the staged image, whose absence is HEALTHY when the device is
+    #      registered on a partition (R-0058) - the inversion is the point.
+    try {
+        if (Test-Path -LiteralPath $script:WinReStagedImagePath -PathType Leaf) {
+            $result.StagedImageOnSystemVolume = $true
+            $result.StagedImageLength = (Get-Item -LiteralPath $script:WinReStagedImagePath -Force).Length
+        }
+        else {
+            $result.StagedImageOnSystemVolume = $false
+        }
+    }
+    catch {
+        # Permission denied on the Recovery folder is common and is NOT absence.
+        $result.StagedImageOnSystemVolume = $null
+        $result.ProbeErrors += ('staged image probe threw: {0}' -f $_.Exception.Message)
+    }
+
+    # ---- ReAgent.xml as a HISTORICAL claim, never as the current location.
+    try {
+        if (Test-Path -LiteralPath $script:WinReConfigPath -PathType Leaf) {
+            $result.ReAgent = Read-ReAgentXmlState -XmlText (Get-Content -LiteralPath $script:WinReConfigPath -Raw -ErrorAction Stop)
+        }
+        else {
+            $result.ReAgent = Read-ReAgentXmlState -XmlText $null
+        }
+    }
+    catch {
+        $result.ProbeErrors += ('ReAgent.xml read threw: {0}' -f $_.Exception.Message)
+    }
+
+    # ---- 4. WinRE servicing failures (event 4502), which explain a DISABLED
+    #      state as a space problem rather than an attacker action.
+    try {
+        $evt = @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; Id = $script:WinReServicingEventId } -MaxEvents 5 -ErrorAction Stop)
+        $result.ServicingFailedRecently = ($evt.Count -gt 0)
+    }
+    catch {
+        # Distinguish "no such events" from "no such log" by the exception, never
+        # by an empty array (PB-0079).
+        if ($_.Exception.Message -match 'No events were found') { $result.ServicingFailedRecently = $false }
+        else { $result.ProbeErrors += ('WinRE servicing event probe threw: {0}' -f $_.Exception.Message) }
+    }
+
+    # ---- the reduction. ONE mapping, every state reachable.
+    if ($result.RegistrationState -eq 'ENABLED') {
+        if ($result.StagedImageOnSystemVolume -eq $true) { $result.CoverageState = 'STAGED-NOT-ON-PARTITION' }
+        elseif ($result.StagedImageOnSystemVolume -eq $false) { $result.CoverageState = 'HEALTHY-ON-PARTITION' }
+        else { $result.CoverageState = 'UNKNOWN' }
+    }
+    elseif ($result.RegistrationState -eq 'DISABLED') {
+        $result.CoverageState = $(if ($result.StagedImageOnSystemVolume -eq $true) { 'DISABLED-WITH-IMAGE' } else { 'DISABLED-NO-IMAGE' })
+    }
+    else {
+        $result.CoverageState = 'UNKNOWN'
+    }
+    $result.RecoveryPathOpen = ($result.CoverageState -eq 'HEALTHY-ON-PARTITION')
+    $result.IsPartialRead = ($result.CoverageState -eq 'UNKNOWN' -or @($result.ProbeErrors).Count -gt 0)
+    $result.Note = ('registration {0}; location {1}; partition {2}; staged image on system volume {3}; coverage {4} (audit only - repair is a human step with install media)' -f `
+        $result.RegistrationState, $(if ($null -eq $result.WinReLocation) { 'not read' } else { $result.WinReLocation }), $result.PartitionIdentity, $result.StagedImageOnSystemVolume, $result.CoverageState)
+
+    return $result
 }
 
 function Get-WdacWpbtCoverageState {
@@ -6575,6 +6882,71 @@ function Invoke-Phase {
                 # Only ENFORCED-UMCI is coverage. Everything else - including a loaded
                 # audit policy, which LOOKS configured - is reported as not-clean.
                 Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message ('WPBT has no User Mode Code Integrity policy: {0} - not a clean result' -f $wd.CoverageState)
+            }
+
+            # S3-09: WinRE / recovery-partition artifacts (R-0058, R-0059). Last
+            # S3 artifact. Placed with the other firmware-side audits and BEFORE
+            # the CVE blocks, because it reports the one capability the whole
+            # remediation depends on: the ability to undo.
+            $wr = Get-WinReArtifactState
+            Write-Output ''
+            Write-Output '=== S3 WinRE / RECOVERY PARTITION (read-only) ==='
+            Write-Output ("  coverage     : {0}" -f $wr.CoverageState)
+            $wrReg = $wr.RegistrationState
+            $wrLoc = if ($null -eq $wr.WinReLocation) { 'not read' } else { $wr.WinReLocation }
+            Write-Output ("  registration : {0}   ({1})" -f $wrReg, $wrLoc)
+            $wrStaged = if ($null -eq $wr.StagedImageOnSystemVolume) { 'UNKNOWN' } elseif ($wr.StagedImageOnSystemVolume) { 'PRESENT (still on C:)' } else { 'absent from C: (normal when on the partition)' }
+            Write-Output ("  staged image : {0}" -f $wrStaged)
+            Write-Output ("  partition    : {0}  {1}" -f $wr.PartitionIdentity, $wr.PartitionNote)
+            if ($null -ne $wr.BcdId) { Write-Output ("  bcd id       : {0}" -f $wr.BcdId) }
+            if ($null -ne $wr.ReAgent -and $wr.ReAgent.IsParsed) {
+                Write-Output ("  reagent claim: winreLocation={0} staged={1}  (HISTORICAL - the file survives a disable)" -f $wr.ReAgent.WinreLocation, $wr.ReAgent.WinREStaged)
+            }
+            if ($wr.OutputIsLocalized -eq $true) {
+                Write-Output '  ^ reagentc labels are LOCALIZED and this output did not parse, so the'
+                Write-Output '  ^ state is UNKNOWN - not Disabled. Guessing from text this tool cannot'
+                Write-Output '  ^ read is how a working recovery environment gets reported as broken.'
+            }
+            if ($wr.CoverageState -eq 'STAGED-NOT-ON-PARTITION') {
+                Write-Output '  ^ WinRE is registered but Winre.wim is STILL on the system volume, so the'
+                Write-Output '  ^ move onto the recovery partition never completed. This device may fail'
+                Write-Output '  ^ to start the recovery environment when it is actually needed.'
+            }
+            if ($wr.CoverageState -eq 'DISABLED-NO-IMAGE') {
+                Write-Output '  ^ THE ROLLBACK PATH IS GONE. WinRE is disabled and no image is visible on'
+                Write-Output '  ^ the system volume, so Advanced startup will not reach a recovery'
+                Write-Output '  ^ environment. This is NOT fixed by disabling anything else - the repair is'
+                Write-Output '  ^ a human step with matching install media (reagentc /setreimage, /enable).'
+                if ($wr.ServicingFailedRecently -eq $true) {
+                    Write-Output '  ^ Event 4502 is present: a WinRE servicing update failed, which usually'
+                    Write-Output '  ^ means the recovery partition is too small (Microsoft KB5028997).'
+                }
+            }
+            if ($wr.CoverageState -eq 'DISABLED-WITH-IMAGE') {
+                Write-Output '  ^ WinRE is disabled but the image is still present, so it is re-enableable.'
+                Write-Output '  ^ Recorded as a state: a disabled WinRE is sometimes deliberate.'
+            }
+            if (@($wr.ProbeErrors).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($wr.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  {0}" -f $wr.Note)
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S3'; action = 'winre-recovery-partition-audit'; target = 'WINRE:ReAgent'; irreversible = $false
+                value_sha256 = $null
+                value_length = $wr.StagedImageLength
+                prior_value = $wr.CoverageState; prior_value_kind = 'winre-coverage-state'; prior_value_restorable = $false
+                sig_status = 'not-applicable'; error_code = $null
+                note = ('{0}; registration={1}; partition={2}; staged_on_system={3}' -f $wr.CoverageState, $wr.RegistrationState, $wr.PartitionIdentity, $wr.StagedImageOnSystemVolume)
+            } | Out-Null
+
+            if ($wr.CoverageState -eq 'HEALTHY-ON-PARTITION') {
+                Write-Status -Status 'OK' -PhaseId 'S3' -Message 'WinRE registered on its recovery partition - the rollback path is intact'
+            }
+            else {
+                # Everything else, including a disabled-but-recoverable device, is
+                # not reported as OK: an OK here would claim a recovery capability
+                # this audit has not established.
+                Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message ('WinRE recovery path: {0} - not a clean result' -f $wr.CoverageState)
             }
 
             # S3-06: ASUS DriverHub CVE-2025-3462 / CVE-2025-3463 (R-0051, R-0052).

@@ -6,8 +6,8 @@ disagree.
 
 ## Totals
 
-- Rows: **8**
-- Detected: **8**
+- Rows: **9**
+- Detected: **9**
 - No detector: **0** — each one a stated decision, not an
   omission. See the section below for why each is empty.
 - Executed on Windows: **0** — no S3 row has run on firmware.
@@ -22,12 +22,16 @@ disagree.
 | S3-06 | ASUS DriverHub version gate (CVE-2025-3462 / CVE-2025-3463) | logic | NONE performed by the PoC: update DriverHub, and disable its BIOS auto-install so a WPBT reinstall cannot undo the update. Not a removal - DriverHub is delivered from firmware via WPBT, so an uninstall returns on the next boot | `test_patch_ten_is_newer_than_patch_six` | L0 |
 | S3-07 | Boot-chain revocation state for CVE-2022-21894 ('Baton Drop') / BlackLotus: the Secure-Boot dbx revocation of the Windows Production PCA 2011 signing chain | logic | NONE performed by the PoC, deliberately. The mitigation is applied by an administrator, cannot be reverted while Secure Boot is on, survives a disk reformat, and breaks PXE boot and some recovery media - so the prerequisite is a backed-up BitLocker recovery key and a built recovery drive, not a command this script should type. The script reports the state and the enabling step; it never runs Set-SecureBootUEFI, Start-ScheduledTask or Set-ItemProperty. | `test_absent_is_distinguishable_per_flag_not_just_in_aggregate` | L0 |
 | S3-08 | App Control for Business (WDAC) coverage of WPBT-delivered user-mode code - the contract's 'WDAC-based WPBT blocking policy' countermeasure | logic | NONE performed by the PoC: emitting a candidate policy is the artifact, deploying it is not. No ConvertFrom-CIPolicy, no CiTool, no PS_UpdateAndCompareCIPolicy, no file copy - asserted by test. A wrongly deployed WDAC policy can prevent boot, so deployment belongs to a human with recovery media in hand. | `test_audit_mode_outranks_umci` | L0 |
+| S3-09 | WinRE / recovery-partition artifacts - the recovery environment the whole remediation depends on | logic | NONE performed by the PoC, and deliberately so: `reagentc /disable` is the most tempting cleanup step here and it is the one that destroys the owner's only rollback path. No reagentc mutating verb, no diskpart, no partition or GPT edit, no image extraction - each asserted absent by test. Repair of a DISABLED-NO-IMAGE finding is a human step with matching install media. | `test_absent_staged_image_on_an_enabled_device_is_healthy` | L0 |
 
-## §8 S3 EXIT status (as of turn 51)
+## §8 S3 EXIT status (as of turn 52)
 
 S3 has FOUR artifacts in the contract - WPBT/OEM persistence, firmware CVEs,
-recovery/WinRE audit, and the WDAC countermeasure. S3 is NOT at its EXIT and the cursor does not advance past it.
-Open S3 artifacts: **1** - WinRE / recovery-partition artifacts.
+recovery/WinRE audit, and the WDAC countermeasure. ALL FOUR contract artifacts now have a read-only detector or audit, so the artifact count is zero - but the S3 EXIT is a DIFFERENT test and it has not been run.
+Open S3 artifacts: **0** - none.
+Artifacts complete: **True** · §8 S3 EXIT met: **False**
+- The §8 S3 EXIT criterion is not 'artifacts shipped' - it is 'every CVE represented as a parameterized check driven by live research entries, each degrading gracefully when SMBIOS is unavailable, with advisory-lifecycle dates stored separately'.
+- That audit has not been performed. It is the S3 WRAP turn's job, and it must be done by reading the code against the clause rather than by counting rows.
 
 This table is DATA in `docs/s3-coverage.json` (`exit_status`), not prose in
 this renderer: it was hard-coded here from turn 44 to turn 49 and went stale
@@ -43,7 +47,7 @@ the moment S3-03..S3-06 landed, still claiming five CVEs were unimplemented.
 | ASUS DriverHub version gate (CVE-2025-3462 / CVE-2025-3463) | DETECTED (S3-06, read-only) |
 | Boot-chain revocation state (CVE-2022-21894 / BlackLotus) | DETECTED (S3-07, read-only) |
 | WDAC-based WPBT blocking policy | DETECTED (S3-08, read-only audit) - the policy itself is a human-deployed artifact; the detector reports UMCI/enforcement posture and never deploys |
-| WinRE / recovery-partition artifacts | NOT IMPLEMENTED |
+| WinRE / recovery-partition artifacts | DETECTED (S3-09, read-only) - three facts kept apart, and image absence is the HEALTHY state on a registered device |
 
 **What S3-01 establishes.** That a published WPBT table is detected and
 reported with a fingerprint, that an unreadable enumeration never renders like

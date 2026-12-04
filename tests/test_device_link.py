@@ -13,6 +13,7 @@ structurally incapable of the specific mistakes this artifact invites:
 """
 import re
 import unittest
+import xml.etree.ElementTree as ET
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -3040,3 +3041,269 @@ class WdacWpbtCoverageTest(unittest.TestCase):
         self.assertNotRegex(self.segcode, r"\(\s*\$false\s*\)", "")
         self.assertNotIn("if ($false)", self.segcode,
                          "a disabled branch keeps the text and removes the warning")
+
+
+def reduce_winre_coverage(registration, staged_on_system):
+    """Python reference implementation of Get-WinReArtifactState's reduction (R-0058).
+
+    The inversion is the whole contract: on an ENABLED device, Winre.wim being
+    ABSENT from C:\\Windows\\System32\\Recovery is the HEALTHY state, because an
+    enable MOVES it onto the recovery partition. A naive check that treats the
+    missing file as the finding inverts the answer for every healthy machine.
+    """
+    if registration == "ENABLED":
+        if staged_on_system is True:
+            return {"state": "STAGED-NOT-ON-PARTITION", "open": False}
+        if staged_on_system is False:
+            return {"state": "HEALTHY-ON-PARTITION", "open": True}
+        return {"state": "UNKNOWN", "open": False}
+    if registration == "DISABLED":
+        if staged_on_system is True:
+            return {"state": "DISABLED-WITH-IMAGE", "open": False}
+        # No image visible is the only state where the owner has lost recovery.
+        return {"state": "DISABLED-NO-IMAGE", "open": False}
+    return {"state": "UNKNOWN", "open": False}
+
+
+def parse_reagent_claims(xml_text):
+    """Python reference for Read-ReAgentXmlState: a parse, never a currency claim."""
+    if not xml_text or not xml_text.strip():
+        return {"parsed": False, "claims_are_current": False, "winre_location": None}
+    try:
+        root = ET.fromstring(xml_text)
+    except ET.ParseError:
+        return {"parsed": False, "claims_are_current": False, "winre_location": None}
+    loc = root.find("WinreLocation")
+    bcd = root.find("WinreBCD")
+    staged = root.find("WinREStaged")
+    path = loc.get("path") if loc is not None else None
+    bcd_id = bcd.get("id") if bcd is not None else None
+    return {
+        "parsed": True,
+        "claims_are_current": False,   # ALWAYS: the file records the last used location
+        "winre_location": path,
+        "bcd_id": bcd_id,
+        "uninitialized": bcd_id == "{00000000-0000-0000-0000-000000000000}",
+        "staged": (staged.get("state") == "1") if staged is not None else None,
+    }
+
+
+class WinReCoverageReductionTest(unittest.TestCase):
+    """S3-09: the WinRE state machine, where absence means healthy."""
+
+    def test_absent_staged_image_on_an_enabled_device_is_healthy(self):
+        r = reduce_winre_coverage("ENABLED", False)
+        self.assertEqual(r["state"], "HEALTHY-ON-PARTITION")
+        self.assertTrue(r["open"])
+
+    def test_present_staged_image_on_an_enabled_device_is_a_stalled_move(self):
+        r = reduce_winre_coverage("ENABLED", True)
+        self.assertEqual(r["state"], "STAGED-NOT-ON-PARTITION")
+        self.assertFalse(r["open"])
+
+    def test_disabled_with_image_is_recoverable_but_not_open(self):
+        r = reduce_winre_coverage("DISABLED", True)
+        self.assertEqual(r["state"], "DISABLED-WITH-IMAGE")
+        self.assertFalse(r["open"], "disabled is never an open recovery path")
+
+    def test_disabled_without_image_is_the_lost_rollback_path(self):
+        r = reduce_winre_coverage("DISABLED", False)
+        self.assertEqual(r["state"], "DISABLED-NO-IMAGE")
+        self.assertFalse(r["open"])
+
+    def test_unreadable_registration_is_never_disabled(self):
+        for reg in ("UNKNOWN", None, "", "Disabled-ish"):
+            self.assertEqual(reduce_winre_coverage(reg, False)["state"], "UNKNOWN",
+                             "an unparsed reagentc must not be read as Disabled")
+
+    def test_unknown_staged_image_does_not_resolve_to_healthy(self):
+        self.assertEqual(reduce_winre_coverage("ENABLED", None)["state"], "UNKNOWN")
+
+    def test_only_healthy_on_partition_opens_the_recovery_path(self):
+        states = [reduce_winre_coverage(a, b) for a in ("ENABLED", "DISABLED", "UNKNOWN")
+                  for b in (True, False, None)]
+        open_states = [s["state"] for s in states if s["open"]]
+        self.assertEqual(open_states, ["HEALTHY-ON-PARTITION"])
+
+    def test_every_state_is_reachable(self):
+        seen = {reduce_winre_coverage(a, b)["state"]
+                for a in ("ENABLED", "DISABLED", "UNKNOWN") for b in (True, False, None)}
+        self.assertEqual(seen, {"HEALTHY-ON-PARTITION", "STAGED-NOT-ON-PARTITION",
+                                "DISABLED-WITH-IMAGE", "DISABLED-NO-IMAGE", "UNKNOWN"})
+
+
+class ReAgentXmlClaimTest(unittest.TestCase):
+    """S3-09: ReAgent.xml is history, and the parser must say so (R-0059)."""
+
+    XML = ('<WindowsRE version="2.0">'
+           '<WinreBCD id="{3a52b83e-3f9f-11eb-ae34-a85ed707b296}"/>'
+           '<WinreLocation path="\\Recovery\\WindowsRE" id="0" offset="255011586048" guid="{b72e899f-f8c4-4940-9f5e-5188620fc8c3}"/>'
+           '<ImageLocation path="\\Recovery\\WindowsRE" id="0" offset="1048576"/>'
+           '<WinREStaged state="1"/>'
+           '</WindowsRE>')
+
+    def test_a_parsed_location_is_still_only_a_claim(self):
+        r = parse_reagent_claims(self.XML)
+        self.assertTrue(r["parsed"])
+        self.assertEqual(r["winre_location"], "\\Recovery\\WindowsRE")
+        self.assertFalse(r["claims_are_current"],
+                         "the file records the LAST USED location and survives a disable")
+
+    def test_absent_and_malformed_are_both_unparsed_but_not_silent(self):
+        for bad in (None, "", "   ", "<WindowsRE><WinreBCD"):
+            self.assertFalse(parse_reagent_claims(bad)["parsed"])
+
+    def test_zero_guid_marks_an_uninitialized_file(self):
+        xml = self.XML.replace("{3a52b83e-3f9f-11eb-ae34-a85ed707b296}",
+                               "{00000000-0000-0000-0000-000000000000}")
+        self.assertTrue(parse_reagent_claims(xml)["uninitialized"])
+
+    def test_staged_state_is_three_valued(self):
+        self.assertTrue(parse_reagent_claims(self.XML)["staged"])
+        self.assertIsNone(parse_reagent_claims("<WindowsRE></WindowsRE>")["staged"])
+
+
+class WinReArtifactStateTest(unittest.TestCase):
+    """S3-09: the detector binds to the reference contract and stays read-only."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-WinReArtifactState")
+        cls.code = strip_comments(cls.fn)
+        cls.parser = strip_comments(function_body(cls.src, "Read-ReAgentXmlState"))
+        k = cls.src.index("=== S3 WinRE / RECOVERY PARTITION")
+        end = cls.src.index("=== S3 CVE-2025-3462 / CVE-2025-3463 ASUS DRIVERHUB", k)
+        cls.seg = cls.src[k - 400:end]
+        cls.segcode = strip_comments(cls.seg)
+
+    def test_documented_constants(self):
+        guid = re.search(r"\$script:WinReTypeGuid\s*=\s*'([^']+)'", self.src)
+        self.assertEqual(guid.group(1), "de94bba4-06d1-4d40-a16a-bfd50179d6ac")
+        attrs = re.search(r"\$script:WinReGptAttributes\s*=\s*(0x[0-9a-fA-F]+)", self.src)
+        self.assertEqual(int(attrs.group(1), 16), 0x8000000000000001)
+        evt = re.search(r"\$script:WinReServicingEventId\s*=\s*(\d+)", self.src)
+        self.assertEqual(evt.group(1), "4502", "KB5028997 documents event 4502 for WinRE servicing")
+
+    def test_reagentc_is_invoked_with_info_only(self):
+        """The single most dangerous mutation in this block.
+
+        `reagentc /disable` on a device whose image is only on the partition
+        destroys the recovery path. Pin the verb: every reagentc call site must
+        pass /info, and no mutating verb may appear anywhere in the file.
+        """
+        # Comments STRIPPED first (PB-0054): the function header names the verbs
+        # it refuses to run, and a raw-source scan fired on that very sentence -
+        # the same defect this repository has recorded twice before.
+        code_all = strip_comments(self.src)
+        # Anchor on INVOCATION syntax (`& reagentc.exe /info`), not on the bare
+        # word: prose in a Write-Output string and in a ProbeErrors message also
+        # reads "reagentc /info ...", and both fired here. A ban that matches
+        # descriptions is banned by PB-0054 for the same reason.
+        calls = re.findall(r"&\s*reagentc(?:\.exe)?\s+(/\w+)", code_all)
+        self.assertEqual(calls, ["/info"], "the only reagentc invocation must be /info")
+        # And the mutating verbs must be absent from CODE. String LITERALS are
+        # stripped first, because the render block tells the operator which
+        # reagentc command repairs a lost image ("...reagentc /setreimage,
+        # /enable") - operator guidance, not an invocation. This is the FOURTH
+        # sighting of PB-0054/PB-0110 in this repo: a ban over raw source matches
+        # the text that explains the ban.
+        code_only = re.sub(r"'(?:[^']|'')*'", "''", code_all)
+        code_only = re.sub(r'"(?:[^"]|"")*"', '""', code_only).lower().replace(" ", "")
+        for banned in ("/disable", "/enable", "/setreimage", "/boottore", "/setbootshelllink"):
+            self.assertFalse("reagentc" + banned in code_only,
+                             f"reagentc{banned} appears in executable code - audit only")
+
+    def test_no_storage_mutation_cmdlets(self):
+        for banned in ("Remove-Partition", "Resize-Partition", "New-Partition",
+                       "Set-Partition", "Format-Volume", "diskpart", "Clear-Disk",
+                       "Initialize-Disk", "Set-Disk"):
+            self.assertNotIn(banned, self.code, f"{banned} would edit the recovery layout")
+
+    def test_localized_output_is_unknown_not_disabled(self):
+        """The English-only match must fall through to UNKNOWN."""
+        i = self.code.index("Windows RE status:")
+        window = self.code[i:i + 500]
+        self.assertIn("OutputIsLocalized = $true", window)
+        self.assertRegex(window, r"RegistrationState\s*=\s*'UNKNOWN'")
+
+    def test_unreadable_partition_type_is_unknown_not_invalid(self):
+        i = self.code.index("IsNullOrWhiteSpace($ptype)")
+        self.assertIn("'UNKNOWN'", self.code[i:i + 200])
+        self.assertNotIn("'INVALID'", self.code[i:i + 200])
+
+    def test_coverage_reduction_is_one_mapping_over_registration(self):
+        # Property: each registration branch produces its documented states.
+        self.assertIn("'STAGED-NOT-ON-PARTITION'", self.code)
+        self.assertIn("'HEALTHY-ON-PARTITION'", self.code)
+        self.assertIn("'DISABLED-WITH-IMAGE'", self.code)
+        self.assertIn("'DISABLED-NO-IMAGE'", self.code)
+        # and the open-path flag is derived, not literal
+        # Scan every assignment, not the first: the pscustomobject initializer
+        # sets $false and the reduction later OVERWRITES it. Taking the first
+        # match measured the default instead of the mapping.
+        assigns = re.findall(r"RecoveryPathOpen\s*=\s*(.+)$", self.code, re.MULTILINE)
+        self.assertGreaterEqual(len(assigns), 2, "a default plus a derived assignment")
+        self.assertTrue(any("HEALTHY-ON-PARTITION" in a for a in assigns),
+                        "the open-path flag must be DERIVED from the coverage state")
+
+    def test_parser_never_claims_currency(self):
+        assigns = re.findall(r"ClaimsAreCurrent\s*=\s*(\S+)", self.parser)
+        self.assertTrue(assigns, "the parser must set the claim flag explicitly")
+        self.assertEqual(set(assigns), {"$false"},
+                         "no code path may mark ReAgent.xml claims as current")
+
+    def test_unknown_registration_never_yields_a_disabled_state(self):
+        """A false 'rollback path is gone' is as bad as a false 'healthy'.
+
+        The reduction's second branch must be gated on the REGISTRATION being
+        DISABLED. Mutating that gate to `StagedImageOnSystemVolume -eq $false`
+        reports an unreadable reagentc as DISABLED-NO-IMAGE - i.e. it accuses a
+        device of having lost recovery because the probe failed. Every other
+        test still passed, because ENABLED is caught by the first branch.
+        """
+        i = self.code.index("elseif ($result.RegistrationState -eq 'DISABLED')")
+        # Bound the branch at its CLOSING line, not at the next "else {": the
+        # disabled branch contains a nested inline $(if(...)) and my first bound
+        # cut the block in half, so the assertion failed on correct code (PB-0114).
+        j = self.code.index("$result.RecoveryPathOpen =", i)
+        branch = self.code[i:j]
+        self.assertIn("DISABLED-WITH-IMAGE", branch)
+        self.assertIn("DISABLED-NO-IMAGE", branch)
+        # the gate itself
+        self.assertNotIn("StagedImageOnSystemVolume -eq", branch.split("$result.CoverageState")[0],
+                         "the disabled branches must be gated on registration, not the image")
+
+    def test_uninitialized_reagent_file_is_reported_as_uninitialized(self):
+        """A zero BCD GUID is not an identifier, and silently ignoring it makes a
+        never-registered image look like a registered one."""
+        i = self.parser.index("'{00000000-0000-0000-0000-000000000000}'")
+        window = self.parser[i:i + 300]
+        self.assertIn("uninitialized", window.lower(),
+                      "the zero-GUID branch must say so in its reason")
+        self.assertNotIn("Reason = ''", window)
+
+    def test_event_probe_distinguishes_no_events_from_no_log(self):
+        """PB-0079 again: an empty event set and an unreadable log are different.
+
+        Mutating the failure branch to `ServicingFailedRecently = $false` passes
+        every other test, because the field's normal value is $false anyway - the
+        error simply becomes indistinguishable from good news.
+        """
+        i = self.code.index("WinRE servicing event probe threw")
+        self.assertIn("ProbeErrors +=", self.code[i - 200:i + 60])
+        j = self.code.index("No events were found")
+        self.assertLess(j, i, "the no-events case must be decided BEFORE the failure branch")
+
+    def test_render_only_healthy_is_ok(self):
+        code = self.segcode
+        i = code.index("$wr.CoverageState -eq 'HEALTHY-ON-PARTITION'")
+        self.assertIn("'OK'", code[i:i + 500])
+        j = code.index("else", i)
+        self.assertIn("'NOT RUN'", code[j:j + 500])
+
+    def test_render_names_the_lost_rollback_path(self):
+        low = strip_comments(self.seg).lower()
+        self.assertIn("rollback path is gone", low)
+        self.assertIn("install media", low,
+                      "the repair is a human step and must be named as one")

@@ -10,6 +10,47 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 52 — S3-09 WinRE / recovery partition, the last S3 artifact)
+- **The obvious check answers backwards, and that is the finding.** `reagentc
+  /enable` does not only register WinRE — it **MOVES** `Winre.wim` off
+  `C:\Windows\System32\Recovery` onto the recovery partition (R-0058). So on a
+  healthy device the image is **ABSENT** from its documented default location,
+  and its **PRESENCE** means the move never completed. A detector written on the
+  natural instinct reports every healthy machine as having lost its recovery
+  image and every stalled one as fine.
+- `Get-WinReArtifactState` — three facts kept apart, five coverage states:
+  **REGISTRATION** (`reagentc /info`; English labels only, so an unparsed
+  localized output is `UNKNOWN` — never `Disabled`), **PARTITION IDENTITY** (GPT
+  type `de94bba4-06d1-4d40-a16a-bfd50179d6ac`, attributes `0x8000000000000001`;
+  an unreadable type is `UNKNOWN`, not `INVALID`), and **IMAGE PRESENCE**
+  (inverted, above). States: `HEALTHY-ON-PARTITION`, `STAGED-NOT-ON-PARTITION`,
+  `DISABLED-WITH-IMAGE`, `DISABLED-NO-IMAGE`, `UNKNOWN`. Only
+  `HEALTHY-ON-PARTITION` renders `OK`.
+- `Read-ReAgentXmlState` — parses `ReAgent.xml` and reports **every field as a
+  HISTORICAL claim**, with `ClaimsAreCurrent = $false` on every path, because the
+  file records the last used location and survives a disable (R-0059). A
+  zero-GUID file is reported as uninitialized rather than as registered.
+- WinRE servicing failures (system event **4502**, Microsoft KB5028997) are read
+  so that a disabled state can be explained as a space problem instead of being
+  silently attributed to tampering.
+- `docs/s3-coverage.json` now carries `artifacts_complete`, `exit_met` and
+  `exit_blockers` as **data**, and the renderer projects them. The artifact count
+  reaching zero is not the EXIT, and the generated page previously said "NOT at
+  its EXIT" directly above a line reading "Open S3 artifacts: 0".
+
+### Deliberately not added (turn 52)
+- **No mutating `reagentc` verb of any kind.** `reagentc /disable` is the step a
+  cleanup-minded operator reaches for and it removes the only rollback path a
+  hostile-tenant remediation leaves behind. The file may name `/info` and nothing
+  else, enforced by an **allowed-set** test rather than a denylist.
+- **No `diskpart`, no partition create/resize/delete, no GPT attribute write, no
+  image extraction.** Repair of a `DISABLED-NO-IMAGE` finding is a human step
+  with matching install media, and the detector says so where the operator reads
+  it.
+- **No "recovery is intact" claim.** `HEALTHY-ON-PARTITION` means the image is not
+  on the system volume — it does not establish that the partition's copy is
+  undamaged, and the row states that limitation rather than implying more.
+
 ### Added (turn 51 — S3-08 App Control coverage of WPBT code, the last S3 countermeasure)
 - **The contract asked for "a WDAC-based WPBT blocking policy". The shipped
   artifact is a COVERAGE AUDIT, and the difference is the finding.** On

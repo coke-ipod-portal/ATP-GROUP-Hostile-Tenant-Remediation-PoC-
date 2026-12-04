@@ -73,11 +73,20 @@
       "evidence": "L0",
       "test": "tests/test_device_link.py::WdacPolicyPostureTest::test_audit_mode_outranks_umci",
       "note": "S3-08, turn 51, and it CLOSES the last S3 countermeasure - but not the way the queue item was written. The gap was framed as 'ship a WDAC policy that blocks WPBT'. The honest finding, from Microsoft's own rule-option table (R-0055), is that the interesting question is not whether a policy exists but whether it has UMCI and is ENFORCED IN A DEFAULT-CONFIGURED STATE THE ANSWER IS NO TWICE OVER: option 0 is absent by default (kernel-mode only) and option 3 is present by default (audit). So a device can show a deployed, loaded, healthy-looking App Control policy and still run whatever firmware pushes through wpbbin.exe. THREE THINGS THIS ROW DOES NOT DO. (a) It does not claim the device is unprotected: an enforced UMCI policy IS reported as OK, and that is a real mitigation. (b) It does not read rule options out of the binary policy - they are not text in a .p7b/.cip without CiTool, so coverage stays UNKNOWN rather than defaulting to the reassuring answer, and that limitation is printed. (c) It does not settle whether DisableWpbtExecution or WDAC is the stronger lever: the sources disagree (R-0057), the registry value is undocumented (L1, read-only here), and neither answer is asserted."
+    },
+    {
+      "id": "S3-09",
+      "artifact": "WinRE / recovery-partition artifacts - the recovery environment the whole remediation depends on",
+      "detector": "Get-WinReArtifactState keeps three facts apart: REGISTRATION (reagentc /info, English labels only - an unparsed localized output is UNKNOWN, never Disabled), PARTITION IDENTITY (GPT type de94bba4-06d1-4d40-a16a-bfd50179d6ac with attributes 0x8000000000000001; an unreadable type is UNKNOWN, not INVALID), and IMAGE PRESENCE - where absence INVERTS: on a registered device Winre.wim is MOVED onto the partition, so a missing C:\\Windows\\System32\\Recovery\\Winre.wim is the HEALTHY state and its presence means the enable never completed. Five coverage states: HEALTHY-ON-PARTITION, STAGED-NOT-ON-PARTITION, DISABLED-WITH-IMAGE, DISABLED-NO-IMAGE, UNKNOWN. Read-ReAgentXmlState parses ReAgent.xml and reports every field as a HISTORICAL claim, because the file records the last used location and survives a disable.",
+      "remediation": "NONE performed by the PoC, and deliberately so: `reagentc /disable` is the most tempting cleanup step here and it is the one that destroys the owner's only rollback path. No reagentc mutating verb, no diskpart, no partition or GPT edit, no image extraction - each asserted absent by test. Repair of a DISABLED-NO-IMAGE finding is a human step with matching install media.",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::WinReCoverageReductionTest::test_absent_staged_image_on_an_enabled_device_is_healthy",
+      "note": "S3-09, turn 52, and it CLOSES the last open S3 artifact. THE FINDING IS AN INVERSION: the obvious check - 'is Winre.wim in C:\\Windows\\System32\\Recovery?' - answers backwards, because a successful enable MOVES the image to the partition, so its absence is what a healthy device looks like and its presence means the move stalled. A detector written on the naive reading would report every healthy device as missing its recovery image and every stalled one as fine. THREE THINGS THIS ROW DOES NOT DO. (a) It does not claim the recovery image is intact: a HEALTHY-ON-PARTITION verdict means the image is not on the system volume, not that the partition's copy is undamaged. (b) It does not read partition attributes - Win32_DiskPartition exposes the type but not the GPT attribute bit, so the attribute constant is documented and NOT asserted as verified. (c) It does not call a disabled WinRE a finding: DISABLED-WITH-IMAGE is a legitimate state (some fleets disable it deliberately), and only DISABLED-NO-IMAGE means the rollback path is gone."
     }
   ],
   "exit_status": {
-    "as_of_turn": 51,
-    "verdict": "S3 is NOT at its EXIT and the cursor does not advance past it.",
+    "as_of_turn": 52,
+    "verdict": "ALL FOUR contract artifacts now have a read-only detector or audit, so the artifact count is zero - but the S3 EXIT is a DIFFERENT test and it has not been run.",
     "artifacts": [
       {
         "artifact": "WPBT table + wpbbin.exe (OEM persistence)",
@@ -113,8 +122,14 @@
       },
       {
         "artifact": "WinRE / recovery-partition artifacts",
-        "state": "NOT IMPLEMENTED"
+        "state": "DETECTED (S3-09, read-only) - three facts kept apart, and image absence is the HEALTHY state on a registered device"
       }
+    ],
+    "artifacts_complete": true,
+    "exit_met": false,
+    "exit_blockers": [
+      "The §8 S3 EXIT criterion is not 'artifacts shipped' - it is 'every CVE represented as a parameterized check driven by live research entries, each degrading gracefully when SMBIOS is unavailable, with advisory-lifecycle dates stored separately'.",
+      "That audit has not been performed. It is the S3 WRAP turn's job, and it must be done by reading the code against the clause rather than by counting rows."
     ]
   }
 }

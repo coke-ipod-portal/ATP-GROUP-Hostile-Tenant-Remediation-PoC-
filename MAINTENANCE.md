@@ -35,15 +35,20 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   (`docs/S3-COVERAGE.md`) · **WDAC WPBT countermeasure: AUDITED, not deployed
   (S3-08, turn 51)** - an App Control policy can only block wpbbin.exe with
   rule option 0 (UMCI) AND enforcement, and BOTH defaults point the other way,
-  so a deployed, loaded, healthy-looking policy proves nothing. STILL NOT
-  IMPLEMENTED: **WinRE/recovery artifacts - the single open S3 artifact** · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
+  so a deployed, loaded, healthy-looking policy proves nothing. **WinRE/recovery
+  artifacts: DETECTED (S3-09, turn 52)** - three facts kept apart, and image
+  absence is the HEALTHY state on a registered device (R-0058). **ALL FOUR §8 S3
+  artifacts now ship - open artifact count 0** - but the S3 EXIT is a different
+  test and it has NOT been run: see `docs/S3-COVERAGE.md` · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
   EXIT clauses evidenced) · S1 **15 detectors, 0 executed** (never on Windows) ·
-  S7 complete (L1) · S8 strong (54 checks, 583 tests) · S5 reviewed + runbook
+  S7 complete (L1) · S8 strong (54 checks, 607 tests) · S5 reviewed + runbook
   written, unrun · S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain
   audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row has a detector** - §8
   S1 EXIT criterion MET as of turn 31, though 1 row (S1-07) is deliberately
   PARTIAL because half its artifact is unsourced.
-- last 3 completed: S3-08 App Control / WPBT coverage audit (13/20 -> **20/20**
+- last 3 completed: S3-09 WinRE / recovery-partition audit (16/19 -> **19/19**
+  after three real-gap tests; G-092/G-093; R-0058/R-0059; PB-0118/PB-0119) ·
+  S3-08 App Control / WPBT coverage audit (13/20 -> **20/20**
   after seven test revisions, one of them a bad mutant; G-090/G-091;
   R-0055..R-0057; PB-0116/PB-0117) · S3-07 boot-chain revocation state
   (16/18 -> **18/18** after
@@ -63,32 +68,16 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
 
-## TURN 51 — S3-08 App Control coverage: installed is not enforcing
-- **the queue item said "ship a WDAC policy that blocks WPBT". That was the wrong
-  artifact**, and the research is what showed it. Microsoft's rule-option table
-  (R-0055): option 0 `Enabled:UMCI` is ABSENT by default - "by default, only
-  kernel-mode binaries are restricted" - and option 3 `Enabled:Audit Mode` is
-  PRESENT by default, logging what "would have been blocked". wpbbin.exe is a
-  user-mode native binary. **The default configuration cannot block it, and a
-  device can show a deployed .cip plus a 3099 "policy loaded" event and still be
-  wide open.** The deliverable is a COVERAGE AUDIT, not a deployment.
-- **four postures, and audit outranks UMCI**: a policy may set BOTH 0 and 3, and
-  that blocks nothing, so `AUDIT-MODE` wins. Only `ENFORCED-UMCI` renders OK; a
-  loaded audit policy - which LOOKS configured - renders NOT RUN.
-- **three observables kept apart** (R-0056): policy binary on disk (weakest), the
-  3099 load events, and the 3076/3077 would-have-blocked vs blocked split. Rule
-  options are not text-readable from a .p7b/.cip without CiTool, so coverage
-  stays **UNKNOWN rather than defaulting to the reassuring answer**.
-- **nothing is deployed, pinned by test**: no `ConvertFrom-CIPolicy`, no CiTool,
-  no `PS_UpdateAndCompareCIPolicy`, no file copy, no service control.
-- **a source disagreement carried, not flattened** (R-0057): Microsoft's WPBT spec
-  shows Code Integrity DOES gate the binary (status 3 on CI failure), while the
-  operator write-ups present `DisableWpbtExecution` as the universal switch - and
-  both note it is undocumented (L1, read-only, already reported by S3-01).
-- **mutation 13/20 -> 20/20.** Six survivors were real and all one shape - a
-  presence assertion satisfied by a switch LABEL whose arm wrote something else
-  (PB-0117); one was a bad mutant. The fix was to assert the MAPPING.
-- **next**: WinRE/recovery artifacts, the single open S3 artifact, then S3 WRAP.
+## TURN 52 — S3-09 WinRE: the last artifact, and its check runs backwards
+
+- **the naive check answers backwards**: `reagentc /enable` MOVES `Winre.wim` onto
+  the partition, so on a healthy device the file is ABSENT from its default
+  location and PRESENCE means the move stalled (R-0058). Three facts kept apart
+  (registration / partition identity / image presence); localized `reagentc`
+  output is UNKNOWN, never Disabled; `ReAgent.xml` is history, not state
+  (R-0059). `reagentc /disable` is the tempting cleanup and the destructive one,
+  pinned by an ALLOWED-SET test. Mutation 16/19 -> 19/19. **Artifact count 0;
+  §8 S3 EXIT NOT met** - and `exit_status` now carries those as separate DATA.
 
 ## ARCHIVE
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
@@ -96,6 +85,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   turn 43 when this file reached 248/250.
 - `archive/MAINTENANCE-lap-3-plan-history.md` — PLAN entries 0a12–0a6, rolled at
   turn 46 when this file reached 236/250.
+- `archive/MAINTENANCE-lap-3-turn51-detail.md` — the TURN 51 (S3-08 WDAC) and
+  TURN 50 narratives, plus the turn 50 DRIFT roll, rolled at turn 52.
 - `archive/MAINTENANCE-lap-3-turn50-detail.md` — the TURN 50 (S3-07 Baton Drop)
   narrative.
 - `archive/MAINTENANCE-lap-3-turn49-detail.md` — the TURN 49 (S3-06 DriverHub)
@@ -108,6 +99,12 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   way this turn - the first name had no "drift" in it and the roll read as a drop.
 
 ## PLAN-THIS-LAP
+0a16. **S3's artifacts are complete; its EXIT is not, and those are different
+   sentences.** Four artifacts ship as read-only audits. The §8 S3 EXIT clause is
+   "every CVE represented as a parameterized check driven by live research
+   entries, each degrading gracefully when SMBIOS is unavailable, with
+   advisory-lifecycle dates stored separately" - that audit has to be READ
+   against the code, not counted from rows. NEXT TURN: **S3 WRAP**, then S9.
 0a15. **S3-08 changed the artifact, and the research is why.** "Ship a WDAC
    policy" became "audit whether any deployed policy could block anything",
    because UMCI and enforcement both default OFF. NEXT TURN: **WinRE/recovery
@@ -188,6 +185,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   against primaries; mutation 127/127 across 12 harnesses; PB-0109/PB-0110;
   G-082..G-085)
 
+- turn 52 (2026-12-04Taa0000, ADOPT): **drift 0** — all components zero (S3-09
+  WinRE; the check inverts because a successful enable MOVES the image; mutation
+  16/19 -> 19/19; R-0058/R-0059; PB-0118/PB-0119; G-092/G-093; all four §8 S3
+  artifacts now ship, EXIT still not met)
 - turn 51 (2026-12-04T990000, ADOPT): **drift 0** — all components zero (S3-08 App
   Control coverage; the artifact changed from "deploy a policy" to "audit whether
   one could block anything"; mutation 13/20 -> 20/20 with six presence-assertion
@@ -203,7 +204,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   PB-0111/PB-0112/PB-0113; G-086/G-087)
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **57 claims, 56 VALID, 1 EXPIRED** (R-0004, expired
+- `agent/RESEARCH.jsonl`: **59 claims, 58 VALID, 1 EXPIRED** (R-0004, expired
   2026-03-04, documented, backs no `# SRC:` constant). R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.

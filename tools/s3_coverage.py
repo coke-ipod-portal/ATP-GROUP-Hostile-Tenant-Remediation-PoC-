@@ -57,6 +57,12 @@ def render(doc):
     # Derived, not typed: this sentence claimed the WDAC policy was open for a turn
     # after it shipped, because the count was prose in a renderer (PB-0115).
     a(f"Open S3 artifacts: **{len(open_items)}** - " + ("; ".join(open_items) if open_items else "none") + ".")
+    # Derived, not typed: the artifact count reaching zero is NOT the EXIT, and
+    # saying so in prose is how a reader concludes the surface is finished.
+    a(f"Artifacts complete: **{ex['artifacts_complete']}** · "
+      f"§8 S3 EXIT met: **{ex['exit_met']}**")
+    for b in ex.get("exit_blockers", []):
+        a(f"- {b}")
     a("")
     a("This table is DATA in `docs/s3-coverage.json` (`exit_status`), not prose in")
     a("this renderer: it was hard-coded here from turn 44 to turn 49 and went stale")
