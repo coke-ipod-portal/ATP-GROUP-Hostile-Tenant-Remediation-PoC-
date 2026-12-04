@@ -538,6 +538,13 @@
    "pid": "PB-0103",
    "status": "PASSING",
    "where": "tests/test_device_link.py::WpbtForensicsTest (10 tests) - WPBT detected from the ACPI enumeration with the count taken from EnumSystemFirmwareTables (never the single-table read), the size probe treated as a required-size not a failure, NOT-SEEN and UNKNOWN rendered differently, an absent wpbbin.exe rendered as proving nothing, DisableWpbtExecution read and never set; mutation 10/10 on first pass (/tmp/mut43.py)"
+  },
+  {
+   "id": "G-077",
+   "clause": "§8 S3 (S3-02)",
+   "pid": "PB-0104",
+   "status": "PASSING",
+   "where": "tests/test_device_link.py::PxeExposureTest (11 tests) - CVE-2026-97631 exposure assessed from firmware boot-order POSITION (network entry before disk entry) while PatchState stays UNKNOWN by construction; unreadable boot order is UNKNOWN, missing displayorder is a coverage gap, hint miss is a non-detection, no invented BootOrder property on Win32_BIOS, no bcdedit write; mutation 11/11 on first pass (/tmp/mut44.py)"
   }
  ],
  "version": 1

@@ -133,6 +133,34 @@ that describes it. This tool reads and reports it and never sets it. The
 supported lever is firmware — a vendor option or update — or DFCI, which is the
 controlling tenant's setting rather than the owner's.
 
+### Pre-boot RCE: check the window, not the patch level
+
+CVE-2026-97631 lets an unauthenticated attacker overflow a fixed 504-byte ICMP
+field in EDK II's PXE driver and run code in the DXE phase — before Secure Boot or
+measured boot has verified anything. It is reachable **only while the machine is
+PXE-booting**.
+
+This tool therefore does not report "vulnerable" or "patched". It cannot: the
+advisory scopes the flaw to an upstream revision, and no complete public
+vendor-affected list exists, so a firmware build date is not a patch statement.
+That field is `UNKNOWN` by construction.
+
+What it does report is whether the exposure window opens on *this* endpoint —
+which is a local, checkable fact, and the difference between two machines with
+identical vulnerable firmware:
+
+- Does a firmware boot entry for network boot exist?
+- Does it come **before** the disk entry? A network entry that follows the disk
+  entry does not open the window on a normal boot.
+
+Two cautions in the output are deliberate. An unreadable boot order is `UNKNOWN`,
+not "no network boot". And a failure to recognise a network entry is a
+**non-detection**, because entry descriptions are vendor free text — confirm it in
+the firmware setup screen before recording network boot as disabled.
+
+Mitigation is an OEM firmware update, or disabling PXE / isolating the
+provisioning VLAN. All are companion actions; this tool changes no boot setting.
+
 ### Validation reality
 
 The sandbox is Linux. Windows PowerShell, DISM, WMI, UEFI variable access, VM,

@@ -6,8 +6,8 @@ disagree.
 
 ## Totals
 
-- Rows: **1**
-- Detected: **1**
+- Rows: **2**
+- Detected: **2**
 - No detector: **0** — each one a stated decision, not an
   omission. See the section below for why each is empty.
 - Executed on Windows: **0** — no S3 row has run on firmware.
@@ -15,19 +15,21 @@ disagree.
 | ID | Artifact | Detector | Remediation | Test | Evidence |
 |---|---|---|---|---|---|
 | S3-01 | WPBT ACPI table ('WPBT' signature) and C:\Windows\System32\wpbbin.exe | logic | NONE BY CONSTRUCTION (user-mode code cannot write an ACPI table; the only local blocker is undocumented and is never set) | `test_size_probe_is_not_read_as_absence` | L0 |
+| S3-02 | CVE-2026-97631 (EDK II NetworkPkg/UefiPxeBcDxe pre-boot RCE) exposure window | logic | NONE (OEM firmware update, PXE disable and provisioning-VLAN isolation are companion actions) | `test_patch_state_is_always_unknown_and_never_derived` | L0 |
 
-## §8 S3 EXIT status (turn 43, one of four artifacts)
+## §8 S3 EXIT status (turn 44, two of four artifacts)
 
 S3 has FOUR artifacts in the contract - WPBT/OEM persistence, firmware CVEs,
-recovery/WinRE audit, and the WDAC countermeasure - and ONE is implemented.
+recovery/WinRE audit, and the WDAC countermeasure - and TWO are implemented.
 This is the honest position: S3 is NOT at its EXIT and the cursor does not
 advance past it.
 
 | Artifact | State | Note |
 |---|---|---|
 | WPBT table + wpbbin.exe | **DETECTED (S3-01, read-only)** | this row |
+| CVE-2026-97631 PXE exposure window | **DETECTED (S3-02, read-only)** | this row |
 | WDAC-based WPBT blocking policy | NOT IMPLEMENTED | deployment is a management action; the local lever is firmware |
-| Firmware CVEs (4 named in §8 S3) | NOT IMPLEMENTED | each needs a parameterized check driven by a live claim, not a vendor literal |
+| CVE-2025-4275 / CVE-2025-3052 / CVE-2022-21894 | NOT IMPLEMENTED | each needs its own parameterized check driven by a live claim |
 | WinRE / recovery-partition artifacts | NOT IMPLEMENTED | |
 
 **What S3-01 establishes.** That a published WPBT table is detected and
@@ -36,6 +38,15 @@ an empty one, that a NOT-SEEN table is not called absent, that an absent
 wpbbin.exe asserts nothing, and that the undocumented blocker is reported and
 never set. It does NOT establish that the table was found on real firmware -
 the phase is L0 and has never run.
+
+**What S3-02 establishes.** That the exposure WINDOW is assessed locally -
+whether a network-boot entry exists and whether it precedes the disk entry -
+while the PATCH STATE is left explicitly UNKNOWN, because the installed
+firmware cannot be matched to the upstream fix from inside Windows. It does
+NOT establish that any firmware is or is not vulnerable. Three negatives are
+deliberately not collapsed: an unreadable boot order is UNKNOWN, a missing
+displayorder is a coverage gap, and a hint miss is a NON-DETECTION because
+entry descriptions are vendor free text.
 
 ## Why rows are deliberately empty
 

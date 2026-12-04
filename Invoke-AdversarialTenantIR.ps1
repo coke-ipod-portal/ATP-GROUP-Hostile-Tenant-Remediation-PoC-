@@ -2350,6 +2350,22 @@ $script:WpbtAcpiSignature   = 0x54504257            # SRC: R-0041  ('WPBT' littl
 $script:AcpiProviderSignature = 0x49504341          # SRC: R-0042  ('ACPI')
 $script:WpbtBinPath         = 'C:\Windows\System32\wpbbin.exe'   # SRC: R-0041
 $script:WpbtSessionManagerKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'  # SRC: R-0042
+# S3-02: CVE-2026-97631 exposure. The vulnerability lives in EDK II's PXE driver
+# and is reachable ONLY while the machine is PXE-booting, so the local question is
+# not "is the firmware patched" - that cannot be answered from inside Windows
+# (no complete public vendor-affected list exists) - but "is the exposure window
+# open on this endpoint": does a network-boot entry exist, and does it precede
+# the disk entry. (R-0043, R-0044)
+$script:PxeExposureCve       = 'CVE-2026-97631'   # SRC: R-0043
+$script:PxeIcmpFieldBytes    = 504                # SRC: R-0043  (Mode.IcmpError size)
+$script:BiosIdentityClass    = 'Win32_BIOS'       # SRC: R-0044  (no boot-order property exists)
+$script:FirmwareBootMgrId    = '{fwbootmgr}'      # SRC: R-0044  (displayorder == UEFI BootOrder)
+# Descriptions firmware uses for a network-boot entry. Matched case-insensitively
+# against Boot#### descriptions because the exact wording is vendor-specific
+# ('Network Boot', 'IPV4 Network - Intel(R) Ethernet...', 'UEFI: PXE IPv4 ...').
+# A miss here is reported as NOT-DETECTED, never as 'no network boot'.
+$script:PxeBootDescriptionHints = @('Network Boot', 'PXE', 'IPV4 Network', 'IPV6 Network', 'Onboard LAN')  # SRC: R-0044
+
 
 function Get-FirmwareApiProbe {
     <#
@@ -3252,6 +3268,181 @@ function Get-WpbtState {
             $(if ($null -ne $result.TableCount) { $result.TableCount } else { '?' }), $result.TableEnumerated, `
             $(if ($true -eq $result.BinPresent) { 'present' } elseif ($false -eq $result.BinPresent) { 'not present - proves nothing' } else { 'unchecked' }), `
             $result.BlockerState)
+    }
+    return $result
+}
+
+function Get-PxeExposureState {
+    <#
+      S3-02: CVE-2026-97631 exposure window, read-only, contract §8 S3.
+
+      WHAT THE VULNERABILITY ACTUALLY IS. An unauthenticated attacker who can send
+      a unicast ICMP error to a machine WHILE IT IS PXE-BOOTING overflows the
+      fixed 504-byte Mode.IcmpError field in NetworkPkg/UefiPxeBcDxe and writes
+      attacker-chosen bytes into DXE memory, before Secure Boot or measured boot
+      has verified anything (R-0043). Two outcomes: a deterministic DXE exception
+      that hangs the boot, or, against a known firmware build, a counterfeit event
+      that CoreSignalEvent() dispatches at ring 0 with no OS present.
+
+      WHY THIS FUNCTION ASKS ABOUT EXPOSURE AND NOT ABOUT PATCH STATE. A Windows
+      process cannot determine whether the installed firmware contains the fix.
+      The advisory scopes the flaw as "EDK II master as of 2026-09-14" - an
+      UPSTREAM statement, not a list of affected hardware - and no complete public
+      vendor-affected list exists. So PatchState is ALWAYS 'UNKNOWN' here, by
+      construction, and a test forbids any other assignment. Reporting "vulnerable"
+      would assert a fact about firmware this tool cannot read; reporting "patched"
+      would be worse, because it would retire an exposure the owner still has.
+
+      WHAT IT CAN ANSWER, AND WHY THAT IS THE USEFUL QUESTION. The exposure needs
+      the PXE boot window to be open. That window is a local configuration fact:
+      is there a firmware boot entry for network boot, and does it come before the
+      disk entry. A machine that boots from disk only has no listener and is
+      outside the window entirely - that is a real, checkable difference between
+      two endpoints with identical vulnerable firmware.
+
+      WHAT IT WILL NOT DO. No `bcdedit /set` and no boot-order change: reordering
+      firmware boot entries is a hardware-state change a tenant can also make, and
+      it is a recovery risk in its own right. `bcdedit /enum` is a read. No PXE
+      disable, no VLAN change, no firmware flash - all are companion actions.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        Cve                  = $script:PxeExposureCve
+        IcmpFieldBytes       = $script:PxeIcmpFieldBytes
+        PatchState           = 'UNKNOWN'   # ALWAYS - see the header
+        FirmwareVendor       = $null
+        FirmwareVersion      = $null
+        FirmwareReleaseDate  = $null
+        SmbiosAvailable      = $null        # $true / $false / $null = never determined
+        BootOrderAvailable   = $null
+        NetworkBootEntrySeen = $null        # $true / $false / $null = could not read
+        NetworkEntries       = @()
+        NetworkBeforeDisk    = $null
+        ExposureVerdict      = 'UNKNOWN'    # NETWORK-FIRST / NETWORK-NOT-FIRST / NO-NETWORK-ENTRY / UNKNOWN
+        IsPartialRead        = $true
+        ProbeErrors          = @()
+        Note                 = ''
+    }
+
+    # ---- 1. firmware identity. Win32_BIOS carries identity only; it has NO
+    # boot-order property, so the boot order is a separate read below (R-0044).
+    try {
+        $bios = Get-CimInstance -ClassName $script:BiosIdentityClass -ErrorAction Stop
+        if ($null -ne $bios) {
+            $result.SmbiosAvailable = $true
+            $result.FirmwareVendor  = [string]$bios.Manufacturer
+            # SMBIOSBIOSVersion is the field OEMs actually populate; Version is the
+            # fallback and is frequently a generic build string.
+            $result.FirmwareVersion = $(if ($bios.SMBIOSBIOSVersion) { [string]$bios.SMBIOSBIOSVersion } else { [string]$bios.Version })
+            if ($null -ne $bios.ReleaseDate) {
+                try { $result.FirmwareReleaseDate = ([datetime]$bios.ReleaseDate).ToString('yyyy-MM-dd') }
+                catch { $result.FirmwareReleaseDate = [string]$bios.ReleaseDate }
+            }
+        }
+        else {
+            # A null result is not "no firmware"; it is an unanswered question.
+            $result.SmbiosAvailable = $false
+            $result.ProbeErrors += 'Win32_BIOS returned nothing'
+        }
+    }
+    catch {
+        $result.SmbiosAvailable = $false
+        $result.ProbeErrors += 'Win32_BIOS probe threw'
+    }
+
+    # ---- 2. the firmware boot order. displayorder on {fwbootmgr} is Windows'
+    # copy of the UEFI BootOrder variable, and each entry carries a description.
+    # READ ONLY - bcdedit /set is deliberately absent from this file.
+    try {
+        $raw = & bcdedit /enum $script:FirmwareBootMgrId 2>$null
+        if ($LASTEXITCODE -ne 0 -or $null -eq $raw) {
+            $result.BootOrderAvailable = $false
+            $result.ProbeErrors += ('bcdedit /enum returned nothing (exit {0})' -f $LASTEXITCODE)
+        }
+        else {
+            $result.BootOrderAvailable = $true
+            $lines = @($raw | ForEach-Object { [string]$_ })
+            # Parse blocks: an "identifier <guid>" line opens a block, a
+            # "description <text>" line names it, "displayorder ..." records order.
+            $order = @()
+            $descById = @{}
+            $curId = $null
+            foreach ($line in $lines) {
+                $t = $line.Trim()
+                if ($t -match '^identifier\s+(\S+)') { $curId = $matches[1]; continue }
+                if ($t -match '^description\s+(.+)$' -and $null -ne $curId) {
+                    $descById[$curId] = $matches[1].Trim(); continue
+                }
+                if ($t -match '^displayorder\s+(.+)$') {
+                    $order = @($matches[1] -split '\s+' | Where-Object { $_ })
+                }
+            }
+            if ($order.Count -eq 0) {
+                # No order is a coverage gap, not an empty boot list.
+                $result.IsPartialRead = $true
+                $result.ProbeErrors += 'displayorder not present in bcdedit output'
+            }
+
+            # Walk the order and find the first network entry and the first
+            # non-network (disk) entry. Position, not mere presence, is the
+            # risk amplifier.
+            $firstNetworkAt = -1
+            $firstOtherAt   = -1
+            for ($i = 0; $i -lt $order.Count; $i++) {
+                $id = $order[$i]
+                $d  = $descById[$id]
+                if (-not $d) { continue }
+                $isNet = $false
+                foreach ($hint in $script:PxeBootDescriptionHints) {
+                    if ($d -like ('*' + $hint + '*')) { $isNet = $true; break }
+                }
+                if ($isNet) {
+                    $result.NetworkEntries += $d
+                    if ($firstNetworkAt -lt 0) { $firstNetworkAt = $i }
+                }
+                elseif ($firstOtherAt -lt 0) { $firstOtherAt = $i }
+            }
+
+            $result.NetworkBootEntrySeen = ($result.NetworkEntries.Count -gt 0)
+            if ($firstNetworkAt -ge 0) {
+                # Only claim ordering when a competing entry was actually seen;
+                # a network entry alone with no other entry cannot be "first"
+                # in any meaningful sense.
+                if ($firstOtherAt -ge 0) {
+                    $result.NetworkBeforeDisk = ($firstNetworkAt -lt $firstOtherAt)
+                    $result.ExposureVerdict = $(if ($result.NetworkBeforeDisk) { 'NETWORK-FIRST' } else { 'NETWORK-NOT-FIRST' })
+                }
+                else {
+                    $result.NetworkBeforeDisk = $null
+                    $result.ExposureVerdict = 'NETWORK-NOT-FIRST'
+                }
+            }
+            else {
+                # NOT-DETECTED, not "no network boot": the descriptions are
+                # vendor-specific free text and the hint list is a heuristic.
+                $result.ExposureVerdict = 'NO-NETWORK-ENTRY'
+            }
+        }
+    }
+    catch {
+        $result.BootOrderAvailable = $false
+        $result.ProbeErrors += 'bcdedit enumeration threw'
+    }
+
+    # Both unknowns collapse to UNKNOWN, never to a clean verdict.
+    if ($result.ExposureVerdict -ne 'UNKNOWN') { $result.IsPartialRead = $false }
+    else { $result.IsPartialRead = $true }
+
+    # PatchState is never derived from anything above. See the header.
+    $result.PatchState = 'UNKNOWN'
+
+    if (-not $result.Note) {
+        $result.Note = ('{0}: exposure verdict {1}; patch state UNKNOWN - the installed firmware build cannot be matched to the fix from inside Windows; network entries {2}; firmware {3} {4}' -f `
+            $result.Cve, $result.ExposureVerdict, @($result.NetworkEntries).Count, `
+            $(if ($result.FirmwareVendor) { $result.FirmwareVendor } else { '?' }), `
+            $(if ($result.FirmwareVersion) { $result.FirmwareVersion } else { '?' }))
     }
     return $result
 }
@@ -4871,6 +5062,64 @@ function Invoke-Phase {
             }
             # No write path exists: user-mode code cannot modify an ACPI table, and
             # the only local blocker is undocumented and deliberately unset.
+            # S3-02: CVE-2026-97631 exposure window. Separate from WPBT above:
+            # WPBT is persistence already installed, this is a pre-boot attack
+            # surface that may or may not be reachable on this endpoint (R-0043).
+            $px = Get-PxeExposureState
+            Write-Output ''
+            Write-Output '=== S3 CVE-2026-97631 PXE EXPOSURE WINDOW (read-only) ==='
+            Write-Output ("  firmware     : {0} {1} ({2})" -f `
+                $(if ($px.FirmwareVendor) { $px.FirmwareVendor } else { '?' }), `
+                $(if ($px.FirmwareVersion) { $px.FirmwareVersion } else { '?' }), `
+                $(if ($px.FirmwareReleaseDate) { $px.FirmwareReleaseDate } else { '?' }))
+            Write-Output ("  boot order   : {0} network entry(ies) seen; verdict {1}" -f `
+                @($px.NetworkEntries).Count, $px.ExposureVerdict)
+            if (@($px.NetworkEntries).Count -gt 0) {
+                Write-Output ("  ^ network    : {0}" -f (@($px.NetworkEntries) -join '; '))
+            }
+            if ($px.ExposureVerdict -eq 'NETWORK-FIRST') {
+                # The window is open: this is the risk amplifier the CVE needs.
+                Write-Output '  ^ THIS ENDPOINT ENTERS A PXE BOOT BEFORE DISK. CVE-2026-97631 is'
+                Write-Output '  ^ reachable by an unauthenticated attacker sending a unicast ICMP error'
+                Write-Output '  ^ during that window - before Secure Boot or measured boot has verified'
+                Write-Output '  ^ anything. Mitigation: OEM firmware update, or disable PXE / isolate the'
+                Write-Output '  ^ provisioning VLAN. Both are companion actions, not this tool''s.'
+            }
+            elseif ($px.ExposureVerdict -eq 'NO-NETWORK-ENTRY') {
+                # The honest form: the hint list is heuristic, so this is a
+                # non-detection, not proof that network boot is off.
+                Write-Output '  ^ NO network-boot entry was DETECTED. Entry descriptions are vendor free'
+                Write-Output '  ^ text, so this is a non-detection, not proof that network boot is off.'
+                Write-Output '  ^ Confirm in the firmware setup screen before recording it as disabled.'
+            }
+            elseif ($px.ExposureVerdict -eq 'NETWORK-NOT-FIRST') {
+                Write-Output '  ^ A network entry exists but does not precede the disk entry, so a normal'
+                Write-Output '  ^ boot does not open the window. A manual boot-menu selection still would.'
+            }
+            else {
+                Write-Output '  ^ verdict UNKNOWN - the firmware boot order could not be read. This is NOT'
+                Write-Output '  ^ "no network boot": an unreadable list and an empty one are different facts.'
+            }
+            # The single most important line in this block.
+            Write-Output ("  patch state  : {0}" -f $px.PatchState)
+            Write-Output '  ^ UNKNOWN BY CONSTRUCTION. The installed firmware build cannot be matched to'
+            Write-Output '  ^ the fix from inside Windows: the advisory scopes the flaw to an UPSTREAM'
+            Write-Output '  ^ revision and no complete public vendor-affected list exists. Verify with the'
+            Write-Output '  ^ OEM, and never record this device as patched on the strength of a build date.'
+            if (@($px.ProbeErrors).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($px.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  {0}" -f $px.Note)
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S3'; action = 'cve-2026-97631-pxe-exposure'; target = $px.Cve; irreversible = $false
+                value_sha256 = $null; value_length = $px.IcmpFieldBytes
+                prior_value = $px.ExposureVerdict; prior_value_kind = 'exposure-verdict'; prior_value_restorable = $false
+                sig_status = 'not-applicable'; error_code = $null
+                note = ('patch={0}; network-entries={1}; before-disk={2}; fw={3}' -f `
+                    $px.PatchState, @($px.NetworkEntries).Count, $px.NetworkBeforeDisk, $px.FirmwareVersion)
+            } | Out-Null
+
             Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message 'WPBT removal not implemented - firmware-side only; this phase is detection'
         }
         'S10' {

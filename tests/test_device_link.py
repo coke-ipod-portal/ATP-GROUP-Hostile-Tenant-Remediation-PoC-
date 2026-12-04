@@ -1595,5 +1595,110 @@ class WpbtForensicsTest(unittest.TestCase):
         self.assertNotRegex(self.s3.lower(), r"wpbt removed|removal complete|cleared successfully")
 
 
+
+class PxeExposureTest(unittest.TestCase):
+    """S3-02: CVE-2026-97631 exposure window, read-only.
+
+    The vulnerability is reachable only while the machine is PXE-booting, so the
+    only useful local question is whether that window opens on this endpoint. The
+    patch state is NOT answerable from inside Windows and must stay UNKNOWN.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-PxeExposureState")
+        cls.code = strip_comments(cls.fn)
+        cls.s3 = cls.src[cls.src.index("'S3' {"):]
+        cls.s3 = cls.s3[:cls.s3.index("'S10' {")]
+
+    # ---- patch state must never be judged.
+    def test_patch_state_is_always_unknown_and_never_derived(self):
+        """A build date is not a patch statement.
+
+        The advisory scopes the flaw to an upstream revision; no complete public
+        vendor-affected list exists. Any other value here asserts a fact about
+        firmware this tool cannot read.
+        """
+        assigned = re.findall(r"PatchState\s*=\s*([^\n]+)", self.code)
+        self.assertGreaterEqual(len(assigned), 2,
+                                "the refusal must be stated in the initialiser and after the probes")
+        for value in assigned:
+            self.assertIn("'UNKNOWN'", value,
+                          "a judged patch state is a claim about firmware that cannot be read")
+
+    # ---- SMBIOS absence must not become a clean verdict.
+    def test_unavailable_smbios_is_unknown_not_not_exposed(self):
+        self.assertIn("SmbiosAvailable = $false", self.code)
+        self.assertIn("'Win32_BIOS probe threw'", self.code)
+        # The catch branch must set the flag, not leave it null and continue.
+        catch = self.code[self.code.index("catch {\n        $result.SmbiosAvailable"):]
+        self.assertIn("SmbiosAvailable = $false", catch[:80])
+
+    def test_no_boot_order_property_is_invented_on_the_bios_class(self):
+        """Win32_BIOS has identity fields only - it carries no BootOrder (R-0044)."""
+        # The RESULT may legitimately carry a BootOrderAvailable field; what must
+        # not exist is a property ACCESS on the CIM object that does not exist.
+        self.assertNotRegex(self.code, r"\$bios\.\w*[Bb]oot",
+                            "Win32_BIOS has no boot-order property; the order is a separate read")
+        self.assertNotRegex(self.code, r"\$bios\.BootOrder")
+        self.assertIn("bcdedit /enum", self.code, "the order must come from the firmware boot manager")
+
+    # ---- ordering logic: position, not presence.
+    def test_network_before_disk_compares_positions(self):
+        self.assertIn("$firstNetworkAt", self.code)
+        self.assertIn("$firstOtherAt", self.code)
+        self.assertIn("$result.NetworkBeforeDisk = ($firstNetworkAt -lt $firstOtherAt)", self.code)
+
+    def test_a_network_entry_alone_does_not_claim_first(self):
+        """With no competing entry seen, 'first' is not a meaningful claim."""
+        # Slice to the LAST branch of the block, not the first `else {`: the inner
+        # else belongs to `if ($firstOtherAt -ge 0)`.
+        seg = self.code[self.code.index("if ($firstNetworkAt -ge 0) {"):]
+        # The block ends where the else-branch of the OUTER if begins.
+        seg = seg[:seg.index("$result.ExposureVerdict = 'NO-NETWORK-ENTRY'")]
+        self.assertIn("if ($firstOtherAt -ge 0)", seg)
+        self.assertIn("$result.NetworkBeforeDisk = $null", seg)
+
+    def test_missing_displayorder_is_a_coverage_gap_not_an_empty_boot_list(self):
+        self.assertIn("displayorder not present", self.code)
+        # And the verdict must not be set to NO-NETWORK-ENTRY from that path
+        gap = self.code[self.code.index("if ($order.Count -eq 0) {"):]
+        self.assertIn("IsPartialRead = $true", gap[:200])
+
+    def test_hint_miss_is_reported_as_non_detection(self):
+        """Descriptions are vendor free text, so a miss is not proof."""
+        seg = self.s3[self.s3.index("elseif ($px.ExposureVerdict -eq 'NO-NETWORK-ENTRY')"):]
+        seg = seg[:seg.index("elseif ($px.ExposureVerdict -eq 'NETWORK-NOT-FIRST')")]
+        self.assertIn("non-detection", seg)
+        self.assertIn("not proof that network boot is off", seg)
+        self.assertIn("firmware setup screen", seg)
+
+    # ---- no write path into boot configuration.
+    def test_detector_never_writes_boot_configuration(self):
+        for banned in ("bcdedit /set", "bcdedit /delete", "bcdedit /create",
+                       "Set-CimInstance", "Remove-CimInstance", "New-CimInstance"):
+            self.assertNotIn(banned, self.code,
+                             f"{banned} changes hardware boot state from an audit phase")
+        self.assertIn("bcdedit /enum", self.code, "the read must still happen")
+
+    # ---- capability delivery.
+    def test_exposure_result_reaches_the_operator_and_the_journal(self):
+        self.assertRegex(self.s3, r"\$px = Get-PxeExposureState\s*\n")
+        self.assertNotRegex(self.s3, r"if \(\$false\) \{[^}]*Get-PxeExposureState")
+        self.assertIn("PXE EXPOSURE WINDOW", self.s3)
+        self.assertIn("cve-2026-97631-pxe-exposure", self.s3)
+        rendered = re.search(r"patch state  : \{0\}\" -f \$px\.(\w+)", self.s3)
+        self.assertIsNotNone(rendered, "the patch-state refusal must be printed")
+        self.assertEqual(rendered.group(1), "PatchState")
+
+    def test_network_first_renders_the_mitigation_before_the_operator_acts(self):
+        seg = self.s3[self.s3.index("if ($px.ExposureVerdict -eq 'NETWORK-FIRST')"):]
+        seg = seg[:seg.index("elseif ($px.ExposureVerdict -eq 'NO-NETWORK-ENTRY')")]
+        self.assertIn("BEFORE DISK", seg)
+        self.assertIn("OEM firmware update", seg)
+        self.assertIn("provisioning VLAN", seg)
+
+
 if __name__ == "__main__":
     unittest.main()

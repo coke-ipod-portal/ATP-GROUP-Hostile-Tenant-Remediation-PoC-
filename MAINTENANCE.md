@@ -12,19 +12,19 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 ## STATE-INDEX
 - cursor: **S3 / Lap 3** (S1 EXIT turn 31; S2 EXIT turn 42; advanced to S3 turn 43).
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: **S3 IN PROGRESS, 1 of 4 artifacts (turn 43)** - WPBT detected
-  read-only (`docs/S3-COVERAGE.md`), firmware CVEs / WDAC countermeasure / WinRE
-  all NOT IMPLEMENTED · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
+- surface status: **S3 IN PROGRESS, 2 of 4 artifacts (turn 44)** - WPBT and the
+  CVE-2026-97631 PXE exposure window detected read-only (`docs/S3-COVERAGE.md`);
+  CVE-2025-4275/3052/21894, WDAC countermeasure and WinRE NOT IMPLEMENTED · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
   EXIT clauses evidenced) · S1 **15 detectors, 0 executed** (never on Windows) ·
-  S7 complete (L1) · S8 strong (53 checks, 419 tests) · S5 reviewed + runbook
+  S7 complete (L1) · S8 strong (53 checks, 429 tests) · S5 reviewed + runbook
   written, unrun · S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain
   audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row has a detector** - §8
   S1 EXIT criterion MET as of turn 31, though 1 row (S1-07) is deliberately
   PARTIAL because half its artifact is unsourced.
-- last 3 completed: S3-01 WPBT forensics, first S3 artifact (10/10 on FIRST
+- last 3 completed: S3-02 CVE-2026-97631 PXE exposure window (11/11 on FIRST
+  PASS, G-077; R-0043/R-0044; PB-0104) · S3-01 WPBT forensics (10/10 on FIRST
   PASS, G-076; R-0041/R-0042; PB-0103) · S2-05 Secure Boot KEY STORE audit, S2
-  EXIT clause 4 closed (10/10; G-075; R-0040; PB-0102) · S2-03 OOBE network
-  guard, contract conflation corrected (10/10; G-074; R-0039) ·
+  EXIT clause 4 closed (10/10; G-075; R-0040; PB-0102) ·
   S2-05b enumeration surfaced (8/8; G-073) · S2-05 namespace enumeration
   (10/10; G-071/G-072) · S2 P/Invoke marshalling repair (4/4)
 - open P1/P2: 1/3 · drift 1 (normal work)
@@ -37,6 +37,22 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   turn 43 when this file reached 248/250.
 
 ## PLAN-THIS-LAP
+0a12. **Turn 44 shipped S3-02 and refused to answer the question it could not see.**
+   CVE-2026-97631 is an EDK II PXE driver overflow reachable ONLY during a PXE
+   boot, so the local question is not "is this firmware patched" - the advisory
+   scopes the flaw to an upstream revision and no complete public vendor-affected
+   list exists - but "is the exposure window open on this endpoint" (R-0043,
+   R-0044). `Get-PxeExposureState` reads firmware identity from `Win32_BIOS` (which
+   has NO boot-order property - a test forbids inventing one) and the boot order
+   from `bcdedit /enum {fwbootmgr}`, then ranks exposure by POSITION: a network
+   entry that follows the disk entry does not open the window on a normal boot, and
+   a network entry seen alone cannot claim "first" because no competing entry was
+   observed. `PatchState` is pinned to `UNKNOWN` with a test forbidding any other
+   assignment. Life-cycle dates are kept separate per §4.3. **Mutation 11/11 on the
+   first pass** - second turn running. **NEXT TURN: S3-03**, the remaining CVEs as
+   ONE more parameterized check (CVE-2025-4275 Hydroph0bia: Insyde H2O detection via
+   SMBIOS plus a read-only probe for the SecureFlash variable pair), reusing this
+   turn's SMBIOS-with-graceful-degradation pattern rather than rebuilding it.
 0a11. **Turn 43 advanced the cursor to S3 and shipped ONE of its four artifacts.**
    WPBT is the right first choice because it is the only S3 persistence a disk
    wipe does not touch: firmware publishes a PE image, Windows rewrites it to
@@ -178,9 +194,13 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   of five had no detector, closed with S2-05; mutation 5/10 then 10/10; PB-0102)
 - turn 43 (2026-12-04T00s263, ADOPT): **drift 1** — advisory_debt 1 (S3-01 WPBT;
   cursor advanced; mutation 10/10 FIRST PASS; R-0041/R-0042; PB-0103; G-076)
+- turn 44 (2026-12-04T00s264, ADOPT): **drift 1** — advisory_debt 1 (S3-02 PXE
+  exposure; mutation 11/11 FIRST PASS; R-0043/R-0044; PB-0104; G-077)
+- turn 44b (2026-12-04T00s265, ADOPT): **drift 1** — advisory_debt 1 (ledger +
+  docs sync for the same turn; no code change)
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **42 claims, 41 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **44 claims, 43 VALID, 1 EXPIRED**. R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and

@@ -9,6 +9,34 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S3-02 — CVE-2026-97631 PXE exposure window, read-only (turn 44, R-0043/R-0044).**
+  The flaw is an overflow of the fixed 504-byte `Mode.IcmpError` field in EDK II's
+  `NetworkPkg/UefiPxeBcDxe`, reachable by an unauthenticated attacker sending a
+  unicast ICMP error **only while the machine is PXE-booting** — before Secure
+  Boot or measured boot has verified anything.
+  The design turn is that this function **refuses to answer the question it cannot
+  see**. Whether the installed firmware contains the fix is not knowable from
+  inside Windows: the advisory scopes the flaw to an *upstream* revision and no
+  complete public vendor-affected list exists. So `PatchState` is `UNKNOWN` **by
+  construction**, with a test forbidding any other assignment. A build date is not
+  a patch statement.
+  What *is* answerable locally is whether the window opens on this endpoint:
+  - firmware identity from `Win32_BIOS` — which carries identity fields only, and
+    **no boot-order property**; a test forbids inventing one.
+  - the boot order from `bcdedit /enum {fwbootmgr}`, whose `displayorder` is
+    Windows' copy of the UEFI `BootOrder` variable. Read only: no `bcdedit /set`.
+  - exposure ranked by **position**, not presence. A network entry that follows
+    the disk entry does not open the window on a normal boot, and a network entry
+    seen *alone* cannot claim "first" because no competing entry was observed.
+  Three negatives stay distinct: an unreadable boot order is `UNKNOWN` (not "no
+  network boot"), a missing `displayorder` is a coverage gap (not an empty list),
+  and a hint miss is a **non-detection** because entry descriptions are vendor free
+  text — the render says to confirm in the firmware setup screen.
+  Life-cycle dates are kept separate per §4.3: advisory 2026-10-22 still reads
+  "Not patched currently", upstream fix merged 2026-10-15, shipped in
+  `edk2-stable202611` on 2026-11-23, OEM delivery separate again.
+  11 tests (429 total), coverage row S3-02, guard G-077, PB-0104.
+  **Mutation: 11/11 on the first pass** — second turn running.
 - **S3-01 — WPBT forensics, read-only (turn 43, R-0041/R-0042).** The first S3
   artifact, and the right one to start with: WPBT is the only S3 persistence a
   disk wipe does not touch. Firmware publishes a signed PE image in physical
