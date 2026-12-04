@@ -489,6 +489,13 @@
    "pid": "PB-0095",
    "status": "PASSING",
    "where": "SecureBootTrustChainTest - failure is InProgress + non-zero UEFICA2023Error, with the event id carried into the reason; no 'Failed' status exists; mutation MT-02/MT-12"
+  },
+  {
+   "id": "G-070",
+   "clause": "§6.10, §8 S2",
+   "pid": "PB-0096",
+   "status": "PASSING",
+   "where": "validate.py::V-113 - guards 1300, $isGzip, $dfciTotal; each test must assert the condition that consumes the token, not its presence; self-tested both ways (hollow test -> FAIL, repaired test -> PASS); mutation harness /tmp/mut38.py 6/6"
   }
  ],
  "version": 1

@@ -1,0 +1,39 @@
+{
+ "turn": "2026-12-04T430000",
+ "ops": [
+  {
+   "op": "BUMP",
+   "pid": "PB-0089",
+   "field": "helpful"
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0096",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0035"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A test pins a branch-guard token (an error code, a computed flag, a count) by asserting that the literal appears somewhere in the source.",
+    "wrong_assumption": "`assertIn('1300', fn)` proves the partial-privilege branch still needs 1300, because the literal is still there.",
+    "root_cause": "A substring assertion pins PRESENCE, not CAUSALITY. Three mutants kept every asserted literal and still killed the logic: `if ($false -and $lastErr -eq 1300)` short-circuits the 1300 test; `$isGzip = (...)` left in place next to `if ($false)` means the magic is computed and then ignored; and moving the all-failed branch to report NO-KNOWN-DFCI-VARIABLE-PRESENT keeps 'UNKNOWN' elsewhere in the file. All three survived a full green suite. This is the same hollow-assertion class as PB-0089, but the hollow part is the CONDITION rather than the assignment.",
+    "correction": "When a test pins a branch-guard token, assert the CONDITION that consumes it: regex the `if (...)` clause out and reject `$false -and` / `$true -or` short-circuits; or anchor on the assigning statement with `index(...)` and assert the verdict inside a bounded window, rejecting the wrong verdict with `assertNotIn`. Then prove the guard by mutating the condition while preserving the literal.",
+    "oracle": "bash: python3 /tmp/mut38.py -> 3/6 killed before the repair, 6/6 after",
+    "guard": "tools/validate.py::V-113 + tests/test_device_link.py (test_partial_adjust_success_is_detected, test_not_gzip_is_not_silently_decompressed_anyway, test_all_probes_failing_is_unknown_not_absent)",
+    "sig": "ecf4f32ef3fdc7ae6f14c3a80f44d7b74985869f"
+   }
+  }
+ ]
+}

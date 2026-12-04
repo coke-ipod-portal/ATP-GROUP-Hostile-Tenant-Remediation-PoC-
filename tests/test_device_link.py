@@ -245,6 +245,15 @@ class DeviceLinkPrivilegeTest(unittest.TestCase):
         fn = self._fn("Enable-SystemEnvironmentPrivilege")
         self.assertIn("1300", fn)
         self.assertIn("GetLastWin32Error", fn)
+        # PRESENCE IS NOT DECISION (PB-0089, calibration turn 38). A mutant that
+        # rewrote `if ($lastErr -eq 1300)` as `if ($false -and $lastErr -eq 1300)`
+        # turned the check into dead code while both literals above survived.
+        # Assert the CONDITION itself, and that it is not short-circuited.
+        m = re.search(r"if\s*\(([^)]*1300[^)]*)\)\s*\{", fn)
+        self.assertIsNotNone(m, "1300 must appear as a live if-condition")
+        cond = m.group(1)
+        self.assertNotRegex(cond, r"^\s*\$false|\b\$false\s+-and|\$true\s+-or",
+                            f"the 1300 check is short-circuited: {cond.strip()}")
 
     def test_prior_state_is_recorded_before_changing_it(self):
         fn = self._fn("Enable-SystemEnvironmentPrivilege")
@@ -380,6 +389,10 @@ class AssociationTokenReadTest(unittest.TestCase):
         # exception is indistinguishable from a corrupt token.
         self.assertIn("$script:GzipMagic", self.fn)
         self.assertRegex(self.fn, r"\$isGzip\s*=\s*\(")
+        # Computing the flag is not using it. `if ($false)` preserved both
+        # literals above and routed every payload into the "not gzip" path.
+        self.assertRegex(self.fn, r"if\s*\(\s*-not\s+\$isGzip\s*\)",
+                         "$isGzip must be the branch condition, not merely computed")
 
     def test_nbf_is_in_the_documented_claim_list(self):
         # R-0035: both sources that discuss temporal claims mention nbf.
@@ -604,8 +617,15 @@ class DfciProbeTest(unittest.TestCase):
 
     def test_all_probes_failing_is_unknown_not_absent(self):
         self.assertIn("$result.VariablesUnreadable.Count -ge $dfciTotal", self.fncode)
-        self.assertIn("$result.DfciEnabled = $null", self.fncode)
-        self.assertIn("$result.DfciVerdict = 'UNKNOWN'", self.fncode)
+        # Anchored: the UNKNOWN must be set INSIDE the all-failed branch. A mutant
+        # that reported NO-KNOWN-DFCI-VARIABLE-PRESENT from that branch and kept
+        # an 'UNKNOWN' assignment in some other branch passed the unanchored form.
+        i = self.fncode.index("$result.VariablesUnreadable.Count -ge $dfciTotal")
+        window = self.fncode[i:i + 260]
+        self.assertIn("$result.DfciEnabled = $null", window)
+        self.assertIn("$result.DfciVerdict = 'UNKNOWN'", window)
+        self.assertNotIn("NO-KNOWN-DFCI-VARIABLE-PRESENT", window,
+                         "the all-failed branch must not report a negative finding")
 
     def test_some_probes_failing_also_blocks_a_negative_verdict(self):
         # Partial blindness must not become "absent" by elimination.

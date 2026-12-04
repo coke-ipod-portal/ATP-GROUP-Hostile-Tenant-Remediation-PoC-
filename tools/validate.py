@@ -1405,6 +1405,73 @@ def check_handoff_is_current(report):
                       "; ".join(bad[:3]) if bad else f"single-valued, head resolves, {len(lines)}/20 lines"))
 
 
+def check_guards_assert_decisions(report):
+    """V-113: a test may not guard a branch by asserting a literal merely exists.
+
+    CALIBRATION TURN 38 (§6.10). PB-0089 had recurred four turns running, so it
+    was falsified rather than believed. Six mutants were written that PRESERVE the
+    literal each test asserts while breaking the logic that decides the outcome:
+
+      C-01  `if ($lastErr -eq 1300)` -> `if ($false -and ...)`   SURVIVED
+      C-02  `if (-not $isGzip)`      -> `if ($false)`            SURVIVED
+      C-05  all-failed branch -> a negative finding, 'UNKNOWN' kept elsewhere SURVIVED
+
+    Three of six guards were therefore decorative: they asserted that a token
+    appeared in the source and never that it governed a branch. C-01 was the
+    worst, because the 1300 partial-privilege check took an entire earlier turn
+    to establish and could be disabled outright with its test still green.
+
+    This check enforces the narrow rule those three violated: when a test pins a
+    branch-guard token (`if (... 1300 ...)`, `if (-not $isGzip)`, ...), it must
+    assert the CONDITION, not a bare substring. It is deliberately narrow - most
+    assertIn calls are legitimate - because a broad rule here would be noise that
+    a future model would learn to suppress rather than satisfy.
+    """
+    t = ROOT / "tests" / "test_device_link.py"
+    if not t.exists():
+        report.add(Result("V-113", "§6.10, §8", "NOT RUN", "tests/test_device_link.py absent"))
+        return
+    src = t.read_text(encoding="utf-8")
+
+    # Tokens whose guards decide a branch. If a test asserts one of these bare,
+    # it is asserting presence rather than decision.
+    guarded_tokens = {
+        "1300": r"ERROR_NOT_ALL_ASSIGNED|1300",
+        "$isGzip": r"\$isGzip",
+        "$dfciTotal": r"\$dfciTotal",
+    }
+    bad = []
+    for token, pat in guarded_tokens.items():
+        # every test method mentioning the token
+        for m in re.finditer(r"\n    def (test_\w+)\(self\):(.*?)(?=\n    def |\n\nclass |\Z)",
+                             src, re.S):
+            name, body = m.group(1), m.group(2)
+            if token not in body:
+                continue
+            # Find bare `assertIn("<token-containing string>", ...)` forms.
+            bare = re.findall(
+                r"self\.assertIn\(\s*[rf]?[\"']([^\"']*" + re.escape(token) + r"[^\"']*)[\"']",
+                body)
+            if not bare:
+                continue
+            # A decision-grade assertion either quotes the surrounding CONDITION
+            # or ANCHORS on it and then asserts what that branch assigns. An
+            # earlier version of this check recognised only the first form, so it
+            # flagged the very test the calibration turn had just repaired - a
+            # check that cries wolf is one a future model learns to suppress.
+            quotes_condition = re.search(r"if\s*\\?\(", body) and re.search(r"assert(Regex|NotRegex|Equal)", body)
+            anchors = (".index(" in body or "window" in body or "[i:" in body) and re.search(
+                r"assert(Regex|NotRegex|Equal|In|NotIn)", body)
+            if not (quotes_condition or anchors):
+                bad.append(f"{name} asserts {token!r} as a substring but never the condition that uses it")
+
+    if bad:
+        report.add(Result("V-113", "§6.10, §8", "FAIL", "; ".join(bad[:3])))
+    else:
+        report.add(Result("V-113", "§6.10, §8", "PASS",
+                          "every test pinning a branch-guard token also asserts its condition"))
+
+
 def check_s2_coverage(report):
     """V-112: the S2 matrix is a projection of its data, and every named test resolves.
 
@@ -1809,7 +1876,7 @@ def main() -> int:
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite,
-               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage, check_s2_coverage,
+               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage, check_s2_coverage, check_guards_assert_decisions,
                check_no_network_identity_probe, check_research_expiry,
                check_memory_freshness, check_handoff_is_current,
                check_playbook_status, check_no_post_run_revert):

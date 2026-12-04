@@ -177,3 +177,69 @@ proves no edits and no reordering; it never proves completeness. `PB-0026`.
 
 Marking `G-007` green on the strength of `tools/journal.py` would be exactly the
 over-claim `PB-0025` documents. Debt **5 → 4**; drift **4** — still at threshold.
+
+
+## Rolled out of MAINTENANCE.md at turn 38 (PLAN-THIS-LAP history, turns 32-35)
+Kept verbatim. These entries were the plan narrative for S2 build-out; the
+standing decisions they produced are summarised in MAINTENANCE.md and recorded
+in full in agent/TURNLOG.jsonl (turns 32-35) and the playbook.
+
+0a3. **Turn 35 made turn 34's read reach the operator (S2-02B).** Turn 34 built the
+   forensic reader, called it, stored the result — and nothing consumed it. The
+   report printed a bare verdict and the journal kept writing a hardcoded
+   `sig_status='NOT-PARSED'`, which turn 34 had turned into a FALSE statement; a
+   test was asserting that literal. The S2 phase now renders length, slice
+   SHA-256, encoding verdict, alg, segment count, documented claim NAMES and an
+   unexpected-claim COUNT behind an explicit UNVERIFIED-EVIDENCE banner, and
+   journals the reader's real status. A present-but-not-read state now exists, so
+   a coverage gap can never render as clean absence. Two entries: PB-0090 (a
+   capability is not delivered until it reaches an output, and a test asserts the
+   join) and PB-0091 (redaction guards must assert the absence of the dangerous
+   MECHANISM — property indexing, dynamic member access — not the presence of
+   permitted names). Both were found by mutation, and PB-0091 is the second
+   sighting of PB-0089's root cause in two turns.
+0a2. **Turn 34 added the pre-removal forensic read (S2-02).** `Read-DeviceLinkAssociationToken`
+   reads `DeviceLinkJwtCompressed` and reports presence, byte length, the SHA-256 of
+   the SLICED value, an encoding verdict, the RS256 alg, the segment count, which
+   DOCUMENTED claim NAMES are present, and how many are unrecognised - as a COUNT.
+   It never returns the token, the decompressed text, or any claim value, and
+   `SigStatus` is `NOT-VALIDATED` with a reason attached, because no issuer key ships
+   and the tool makes no network calls. Two things were learned rather than assumed:
+   the firmware API returns a BYTE LENGTH against a fixed 8192-byte buffer, so the
+   slice is load-bearing (hashing the buffer digests padding and gzip ignores
+   trailing bytes, so the defect would have been silent); and R-0035 shows an
+   independent implementation tries plain UTF-8 and Deflate as well as gzip, so
+   those cases get their own verdicts (`PLAINTEXT-UNSUPPORTED`,
+   `DEFLATE-UNSUPPORTED`) instead of collapsing into "not gzip" - which would have
+   reported a readable association as unreadable. Both decode paths are NOT
+   implemented; recording them as unsupported is the honest state.
+0a. **Turn 33 repaired the S2 detector's P/Invoke surface.** The firmware read was
+   declared with `IntPtr pBuffer` but called with a `byte[]`, so every probe would
+   have thrown and the detector could never have reported ASSOCIATED - honest and
+   useless. Two privilege paths also wrote through value-type struct fields
+   (silently discarded, so AdjustTokenPrivileges got Luid=0 and returned TRUE).
+   R-0034 is L1/OBSERVED-BY-INSPECTION: no pwsh here, so this is reasoned from
+   signature vs call site and becomes L3 only on hardware. FirmwareMarshallingTest
+   guards it (4/4 mutants).
+0. **S2 has begun (turn 32).** `Get-DeviceLinkState` is read-only by design and
+   probes the SIX-name union of three disagreeing published lists (R-0031); it
+   reports absence as NO-KNOWN-VARIABLE-PRESENT, never "clean". Three S2 rows are
+   deliberately NONE: DFCI (irreversible, highest consequence), the Autopilot
+   marker namespace (R-0033 is L1 and two sources disagree on the name), and JWT
+   claim extraction (unvalidated claims are UNVERIFIED evidence). Next on S2: the
+   pre-removal forensic read with an explicit sig_status, then the gated removal
+   path - both need DFCI/Device Link research before code.
+1. **S1-04 + S1-07 are CLOSED (turn 31).** Writing the missing tests found two
+   real defects in S1-04, not the one the coverage row predicted: a literal copy of
+   the task path beside the sourced constant, and `-ErrorAction SilentlyContinue`
+   inside the `try`, which made the `catch` unreachable so a failed enumeration
+   reported "no task installed" (R-0030). S1-07 is PARTIAL by design - the
+   RefreshInterval URI and 4-hour default are documented (R-0029), the on-device
+   EFFECTIVE interval is not, so the applied cadence is reported UNKNOWN.
+   Next: S1-06/Turn-32 work. S1-17 for context: `Get-RogueDeviceArtifactSurface` matches first-party
+   tool DEFAULT FILENAMES rather than the contract's file extensions, because
+   .pem/.key/.json/.pfx are shared with ordinary admin files (R-0027/R-0028); it
+   never opens the files (they ARE credential stores) and its negative result is
+   scoped to the roots actually searched, because both tools write relative to
+   their working directory. Every S1 row now has a detector.
+2. **S1 exit criterion MET** (turn 31: zero rows without a test).

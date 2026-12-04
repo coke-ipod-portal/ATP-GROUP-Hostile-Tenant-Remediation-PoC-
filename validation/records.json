@@ -41,7 +41,7 @@
   "G-013": "PLANNED",
   "G-014": "PASSING",
   "G-015": "PASSING",
-  "G-016": "PLANNED",
+  "G-016": "PASSING",
   "G-017": "PASSING",
   "G-018": "PASSING",
   "G-019": "PASSING",
@@ -76,10 +76,29 @@
   "G-048": "PASSING",
   "G-049": "PASSING",
   "G-050": "PASSING",
-  "G-051": "PASSING"
+  "G-051": "PASSING",
+  "G-052": "PASSING",
+  "G-053": "PASSING",
+  "G-054": "PASSING",
+  "G-055": "PASSING",
+  "G-056": "PASSING",
+  "G-057": "PASSING",
+  "G-058": "PASSING",
+  "G-059": "PASSING",
+  "G-060": "PASSING",
+  "G-061": "PASSING",
+  "G-062": "PASSING",
+  "G-063": "PASSING",
+  "G-064": "PASSING",
+  "G-065": "PASSING",
+  "G-066": "PASSING",
+  "G-067": "PASSING",
+  "G-068": "PASSING",
+  "G-069": "PASSING",
+  "G-070": "PASSING"
  },
  "guards_summary": {
-  "PASSING": 69,
+  "PASSING": 70,
   "PLANNED": 1
  },
  "implementation": {
@@ -87,6 +106,9 @@
    "S7"
   ],
   "phase_skeleton": "landed 2026-12-04",
+  "po_c_sha256": "2c46f004809271b7afcd489eef99375a8d6a7ab1cf29db6c4f07527adfa0dfe6",
+  "research_sha256": "9c23285d4616f2b31b0409c173951d59b8ee550bdd4cdd7d7801ad1bd258ac6c",
+  "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae",
   "stub_phases": [
    "S1",
    "S2",
@@ -95,20 +117,17 @@
    "S4",
    "S5",
    "S6"
-  ],
-  "po_c_sha256": "2c46f004809271b7afcd489eef99375a8d6a7ab1cf29db6c4f07527adfa0dfe6",
-  "research_sha256": "9c23285d4616f2b31b0409c173951d59b8ee550bdd4cdd7d7801ad1bd258ac6c",
-  "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae"
+  ]
  },
  "lab_attestation": null,
  "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them. Digests and counts here are checked against the repository by V-109; a stale record fails the build rather than reading as audited.",
  "runtime": {
   "block_rules_sha256": "350256bb300e56180659656ed52c1ccea1fc847c10f1d3b139a5c589cd85f457",
-  "check_count": 52,
+  "check_count": 53,
   "check_split": {
-   "pass": 50,
    "fail": 0,
-   "not_run": 2
+   "not_run": 2,
+   "pass": 51
   },
   "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
   "merger_sha256": "ca030255f4ef721466b7e9ba9c67a14c2e094ae5d9fe3006540ad9da348f8d7c",

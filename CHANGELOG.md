@@ -140,6 +140,30 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   claims invites a report to state UNVERIFIED evidence as fact.
 
 ### Fixed
+- **Three guards asserted that a literal was present, not that it decided
+  anything (PB-0096, `§6.10` calibration).** A six-mutant harness was built that
+  keeps each test's asserted *literal* intact while breaking the logic that
+  literal is supposed to pin. Only **3/6** died:
+  - `if ($lastErr -eq 1300)` → `if ($false -and $lastErr -eq 1300)`. The entire
+    partial-privilege repair of an earlier turn could be short-circuited into dead
+    code and its test stayed green, because the test asserted `1300` appeared in
+    the source. **This was the worst result of the lap.**
+  - `$isGzip = (...)` left in place beside `if ($false)` — the magic is still
+    *computed*, so a regex for the assignment still matches, but nothing *decides*
+    on it.
+  - The all-failed branch re-pointed at `NO-KNOWN-DFCI-VARIABLE-PRESENT` while
+    `'UNKNOWN'` stayed elsewhere in the file.
+
+  All three tests now assert the **condition**: the `if (...)` clause is regexed
+  out and `$false -and` / `$true -or` short-circuits are rejected, or the
+  assigning statement is anchored with `index(...)` and the verdict is asserted
+  inside a bounded window with `assertNotIn` for the wrong one. Harness now
+  **6/6**. New static check **V-113** guards the three tokens involved (`1300`,
+  `$isGzip`, `$dfciTotal`) — deliberately narrow, because a sweep for the same
+  shape flagged **20** tests of which only **3** were real, and a rule that fires
+  on 17 false positives is one a future maintainer learns to suppress.
+
+### Fixed
 - **The S2 firmware read could never have worked.** `GetFirmwareEnvironmentVariableW`
   was declared with `IntPtr pBuffer` while the call site passed a managed `byte[]`.
   PowerShell has no `byte[]`→`IntPtr` conversion, so **every** probe would have

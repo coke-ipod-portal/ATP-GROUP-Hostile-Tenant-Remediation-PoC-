@@ -13,16 +13,17 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (52 checks, 378 tests) · S5 reviewed + runbook written, unrun ·
+  (L1) · S8 strong (53 checks, 378 tests) · S5 reviewed + runbook written, unrun ·
   S3/S4/S6 not started · **S10 now IMPLEMENTED (read-only trust-chain audit, 5 coverage
   rows total) · S2: 4 rows, 3 carrying a detector (S2-01, S2-02 read+rendered-not-validated,
   S2-04 DFCI presence), 1 NONE by
   deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: S10 Secure Boot trust-chain audit, read-only (12/12 mutation;
-  G-016 closed) · S2-04 DFCI presence probe (10/10; G-009 extended) · S2-02B surface
-  the forensic read (10/10) ·
+- last 3 completed: §6.10 calibration of PB-0089 (6 mutant families, 3/6 -> 6/6;
+  G-070/V-113 added - presence is not causality) · S10 Secure Boot trust-chain
+  audit, read-only (12/12 mutation; G-016 closed) · S2-04 DFCI presence probe
+  (10/10; G-009 extended) ·
   S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
   S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
   S1-17 rogue-device artifacts, 15/15
@@ -34,6 +35,21 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a6. **Turn 38 ran the §6.10 calibration against PB-0089 and it survived — it is
+   real, not folklore.** A six-mutant harness that preserves each test's asserted
+   LITERAL while breaking the logic killed only 3/6. The worst survivor: the whole
+   1300 partial-privilege check could be rewritten as `if ($false -and $lastErr -eq
+   1300)` with its test still green, because the test asserted the literal was
+   PRESENT rather than that it DECIDED. Also `$isGzip = (...)` left beside
+   `if ($false)` (computed then ignored) and the all-failed branch re-pointed while
+   'UNKNOWN' stayed elsewhere in the file. All three repaired (regex the `if`
+   clause out and reject `$false -and`/`$true -or`; or anchor with `index(...)` plus
+   a bounded window and `assertNotIn` the wrong verdict), now 6/6. New guard V-113
+   (`check_guards_assert_decisions`) is scoped to three tokens — 1300, `$isGzip`,
+   `$dfciTotal` — because a static sweep for the same shape flagged 20 tests of
+   which only 3 were real. **V-113 was self-tested in both directions** (hollow
+   test -> FAIL, repaired test -> PASS); a detector nobody can kill is a detector
+   nobody should trust. Lesson recorded as PB-0096, G-070.
 0a5. **Turn 37 implemented S10 read-only and found two contract errors (R-0037).**
    The contract's S10 block treats the servicing values as interchangeable;
    Microsoft designates `UEFICA2023Status` alone as the status signal and says of
@@ -59,65 +75,6 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
    by firmware reflash causes UNENROLMENT is printed as a warning, not asserted.
    Remaining S2 row: S2-03 (Autopilot OOBE marker) stays NONE - R-0033 is L1 and
    its two sources disagree on the variable name.
-0a3. **Turn 35 made turn 34's read reach the operator (S2-02B).** Turn 34 built the
-   forensic reader, called it, stored the result — and nothing consumed it. The
-   report printed a bare verdict and the journal kept writing a hardcoded
-   `sig_status='NOT-PARSED'`, which turn 34 had turned into a FALSE statement; a
-   test was asserting that literal. The S2 phase now renders length, slice
-   SHA-256, encoding verdict, alg, segment count, documented claim NAMES and an
-   unexpected-claim COUNT behind an explicit UNVERIFIED-EVIDENCE banner, and
-   journals the reader's real status. A present-but-not-read state now exists, so
-   a coverage gap can never render as clean absence. Two entries: PB-0090 (a
-   capability is not delivered until it reaches an output, and a test asserts the
-   join) and PB-0091 (redaction guards must assert the absence of the dangerous
-   MECHANISM — property indexing, dynamic member access — not the presence of
-   permitted names). Both were found by mutation, and PB-0091 is the second
-   sighting of PB-0089's root cause in two turns.
-0a2. **Turn 34 added the pre-removal forensic read (S2-02).** `Read-DeviceLinkAssociationToken`
-   reads `DeviceLinkJwtCompressed` and reports presence, byte length, the SHA-256 of
-   the SLICED value, an encoding verdict, the RS256 alg, the segment count, which
-   DOCUMENTED claim NAMES are present, and how many are unrecognised - as a COUNT.
-   It never returns the token, the decompressed text, or any claim value, and
-   `SigStatus` is `NOT-VALIDATED` with a reason attached, because no issuer key ships
-   and the tool makes no network calls. Two things were learned rather than assumed:
-   the firmware API returns a BYTE LENGTH against a fixed 8192-byte buffer, so the
-   slice is load-bearing (hashing the buffer digests padding and gzip ignores
-   trailing bytes, so the defect would have been silent); and R-0035 shows an
-   independent implementation tries plain UTF-8 and Deflate as well as gzip, so
-   those cases get their own verdicts (`PLAINTEXT-UNSUPPORTED`,
-   `DEFLATE-UNSUPPORTED`) instead of collapsing into "not gzip" - which would have
-   reported a readable association as unreadable. Both decode paths are NOT
-   implemented; recording them as unsupported is the honest state.
-0a. **Turn 33 repaired the S2 detector's P/Invoke surface.** The firmware read was
-   declared with `IntPtr pBuffer` but called with a `byte[]`, so every probe would
-   have thrown and the detector could never have reported ASSOCIATED - honest and
-   useless. Two privilege paths also wrote through value-type struct fields
-   (silently discarded, so AdjustTokenPrivileges got Luid=0 and returned TRUE).
-   R-0034 is L1/OBSERVED-BY-INSPECTION: no pwsh here, so this is reasoned from
-   signature vs call site and becomes L3 only on hardware. FirmwareMarshallingTest
-   guards it (4/4 mutants).
-0. **S2 has begun (turn 32).** `Get-DeviceLinkState` is read-only by design and
-   probes the SIX-name union of three disagreeing published lists (R-0031); it
-   reports absence as NO-KNOWN-VARIABLE-PRESENT, never "clean". Three S2 rows are
-   deliberately NONE: DFCI (irreversible, highest consequence), the Autopilot
-   marker namespace (R-0033 is L1 and two sources disagree on the name), and JWT
-   claim extraction (unvalidated claims are UNVERIFIED evidence). Next on S2: the
-   pre-removal forensic read with an explicit sig_status, then the gated removal
-   path - both need DFCI/Device Link research before code.
-1. **S1-04 + S1-07 are CLOSED (turn 31).** Writing the missing tests found two
-   real defects in S1-04, not the one the coverage row predicted: a literal copy of
-   the task path beside the sourced constant, and `-ErrorAction SilentlyContinue`
-   inside the `try`, which made the `catch` unreachable so a failed enumeration
-   reported "no task installed" (R-0030). S1-07 is PARTIAL by design - the
-   RefreshInterval URI and 4-hour default are documented (R-0029), the on-device
-   EFFECTIVE interval is not, so the applied cadence is reported UNKNOWN.
-   Next: S1-06/Turn-32 work. S1-17 for context: `Get-RogueDeviceArtifactSurface` matches first-party
-   tool DEFAULT FILENAMES rather than the contract's file extensions, because
-   .pem/.key/.json/.pfx are shared with ordinary admin files (R-0027/R-0028); it
-   never opens the files (they ARE credential stores) and its negative result is
-   scoped to the roots actually searched, because both tools write relative to
-   their working directory. Every S1 row now has a detector.
-2. **S1 exit criterion MET** (turn 31: zero rows without a test).
 3. **Resolve Q-4 (contract vs Microsoft on the NGC container path)** — the human
    owns this one. Until then S1-15 reports the discrepancy rather than guessing.
 4. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked; it raises no
@@ -215,6 +172,8 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 36b (2026-12-04T00s211, ADOPT): **drift 2** — advisory_debt 2 (correction record;
   +1 false_claim self-logged for the G-009 claim, scored in the next stabilization)
 - turn 37 (2026-12-04T00s220, ADOPT): **drift 2** — advisory_debt 2
+- turn 38 (2026-12-04T00s230, CALIBRATION): **drift 1** — advisory_debt 1 (down from 2;
+  V-113 added and the open P1/P2 split narrowed to 1/3)
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **37 claims, 36 VALID, 1 EXPIRED**. R-0001–R-0012 cover
