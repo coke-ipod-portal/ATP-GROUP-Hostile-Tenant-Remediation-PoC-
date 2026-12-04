@@ -230,6 +230,93 @@ class MmpcChannelTest(unittest.TestCase):
             self.assertNotIn(forbidden, fn, f"MMP-C detector must not mutate: {forbidden}")
 
 
+class DsregStatusTest(unittest.TestCase):
+    """S1-13: parse a SAVED `dsregcmd /status` capture (R-0009).
+
+    The artifact never runs dsregcmd - Microsoft documents that DeviceAuthStatus
+    requires network connectivity to Entra under the system context, so invoking
+    it can dial the hostile tenant (V-105 enforces this). These tests treat the
+    parser as what it is: a pure text function over operator-supplied output.
+    """
+
+    def setUp(self):
+        self.src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+
+    def _fn(self):
+        i = self.src.index("function ConvertFrom-DsregStatus")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_parser_is_pure_and_does_not_shell_out(self):
+        fn = self._fn()
+        for forbidden in ("& ", "Start-Process", "Invoke-Expression", "New-Object System.Diagnostics.Process"):
+            self.assertNotIn(forbidden, fn, f"parser must stay pure; found {forbidden!r}")
+
+    def test_parser_declares_every_contract_identity_field(self):
+        # §8 S1 names these explicitly; a missing one is an unread field.
+        for f in ("TenantId", "TenantName", "MdmUrl", "MdmTouUrl",
+                  "DeviceAuthStatus", "KeySignTest", "NgcSet", "WorkplaceJoined"):
+            self.assertIn(f, self.src, f"{f} is never read")
+
+    def test_identity_fields_carry_live_sources(self):
+        block = self.src[self.src.index("$script:DsregIdentityFields"):]
+        block = block[:block.index(")")]
+        for line in block.splitlines():
+            if line.strip().startswith("'"):
+                self.assertIn("# SRC: R-", line, f"unsourced identity field: {line.strip()}")
+
+    def test_parser_refuses_to_treat_an_mdm_url_as_management(self):
+        # R-0009: a present MdmUrl proves tenant configuration, not management.
+        # If the parser ever exposes a field named for "managed", it is lying.
+        fn = self._fn()
+        for lie in ("IsManaged", "Managed = $true", "DeviceIsManaged"):
+            self.assertNotIn(lie, fn, f"MdmUrl is being read as proof of management: {lie}")
+
+    def test_parser_flags_system_context_as_untrusted(self):
+        # Asserting the tokens exist let a mutant replace the condition with
+        # `if ($false)` and still pass (mutation D, 2026-12-04). What matters is
+        # that the SYSTEM case SETS the flag: test the assignment, bound to the
+        # comparison, not the presence of a word.
+        fn = self._fn()
+        self.assertIn("UntrustedContext", fn)
+        m = re.search(r"\$unt.*?-match\s+'\^\(SYSTEM\)\$'.*?\{[^}]*\$untrusted\s*=\s*\$true", fn, re.DOTALL)
+        self.assertIsNotNone(m, "the SYSTEM comparison must set $untrusted = $true in the same branch")
+
+    def test_parser_hashes_tenant_identifiers(self):
+        # Presence of a field named *Sha256 proves nothing about its value;
+        # assigning the raw value to it passed the first version (mutation B).
+        fn = self._fn()
+        self.assertIn("TenantIdSha256", fn)
+        self.assertIn("TenantNameSha256", fn)
+        self.assertRegex(fn, r"\$tenantIdHash\s*=\s*Get-StringSha256",
+                         "TenantId must be assigned THROUGH the hash helper")
+        self.assertRegex(fn, r"\$tenantNameHash\s*=\s*Get-StringSha256",
+                         "TenantName must be assigned THROUGH the hash helper")
+        # A raw TenantName is an organisation's real name; §17.2 forbids emitting it.
+        self.assertNotIn("TenantName = $values", fn)
+
+    def test_absent_fields_are_reported_absent_not_healthy(self):
+        fn = self._fn()
+        self.assertIn("FieldsAbsent", fn)
+        self.assertIn("UNKNOWN", fn)
+        # An empty capture must not read as a healthy device.
+
+    def test_sha_helper_encodes_explicitly(self):
+        # Get-Sha256Hex takes [byte[]]; passing a string coerces per-character and
+        # digests the wrong bytes. A string helper must exist and be what is used.
+        self.assertIn("function Get-StringSha256 {", self.src)
+        # Bind the encoding to the actual hash call. Asserting only that the
+        # encoding object exists let a mutant swap in [byte[]][char[]] coercion
+        # and still pass (mutation F) - the file still mentioned UTF8Encoding.
+        helper = self.src[self.src.index("function Get-StringSha256 {"):]
+        helper = helper[:helper.index("\n}")]
+        self.assertIn("$enc.GetBytes($Text)", helper,
+                      "the helper must encode the string explicitly before hashing")
+        # Get-Sha256Hex takes [byte[]]; a -Text call against it is a type error.
+        self.assertNotIn("Get-Sha256Hex -Text", self.src)
+        # And the one pre-existing caller passed a nonexistent -Value parameter.
+        self.assertNotIn("Get-StringSha256 -Value", self.src)
+
+
 if __name__ == "__main__":
     unittest.main()
 

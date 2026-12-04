@@ -239,9 +239,141 @@ function Get-RedactedUpnFingerprint {
     $at = $Upn.IndexOf('@')
     if ($at -ge 0 -and $at -lt ($Upn.Length - 1)) { $domain = $Upn.Substring($at + 1).ToLowerInvariant() }
     return [pscustomobject]@{
-        Hash   = (Get-StringSha256 -Value $Upn)
+        Hash   = (Get-StringSha256 -Text $Upn)
         Length = $Upn.Length
         Domain = $domain
+    }
+}
+
+# Identity fields the contract names for S1 (R-0009). A field in this list that
+# is ABSENT from a capture is reported absent, never assumed healthy.
+$script:DsregIdentityFields = @(
+    'TenantId'              # SRC: R-0009
+    'TenantName'            # SRC: R-0009
+    'MdmUrl'                # SRC: R-0009
+    'MdmTouUrl'             # SRC: R-0009
+    'DeviceAuthStatus'      # SRC: R-0009
+    'KeySignTest'           # SRC: R-0009
+    'NgcSet'                # SRC: R-0009
+    'WorkplaceJoined'       # SRC: R-0009
+    'AzureAdJoined'         # SRC: R-0009
+    'EnterpriseJoined'      # SRC: R-0009
+    'DomainJoined'          # SRC: R-0009
+    'AzureAdPrt'            # SRC: R-0009
+    'DeviceId'              # SRC: R-0009
+    'TpmProtected'          # SRC: R-0009
+)
+
+function ConvertFrom-DsregStatus {
+    <#
+      Parses a SAVED `dsregcmd /status` capture. Pure: no I/O, no execution.
+
+      Why it takes text instead of running the command: R-0009 records that
+      DeviceAuthStatus "requires network connectivity to Microsoft Entra ID under
+      the system context". dsregcmd /status therefore is not a passive local
+      read - running it can produce an outbound call to the hostile tenant. This
+      artifact's zero-outbound guarantee (§2.4) is not negotiable, so the operator
+      runs the command and hands over the text. V-105 enforces the absence of any
+      invocation.
+
+      Two readings this function deliberately refuses to make:
+      - A present MdmUrl is NOT an enrollment finding. Microsoft states the URL
+        appears whenever the tenant has automatic enrollment configured, even if
+        this device is not managed (R-0009). It is recorded as tenant CONFIG.
+      - User State / SSO State values are per-context. Captured as SYSTEM they
+        describe SYSTEM, not the owner (R-0009), so UntrustedContext is set and
+        the caller must degrade those fields rather than trust them.
+    #>
+    param([AllowNull()][string]$StatusText)
+
+    $values = @{}
+    $section = $null
+    $sectionsSeen = New-Object System.Collections.ArrayList
+
+    if (-not [string]::IsNullOrWhiteSpace($StatusText)) {
+        foreach ($line in ($StatusText -split "`r?`n")) {
+            # Section banners look like: '| Device State   |'
+            if ($line -match '^\s*\|\s*([A-Za-z][A-Za-z ]+?)\s{2,}\|') {
+                $section = $Matches[1].Trim()
+                if (-not $sectionsSeen.Contains($section)) { $null = $sectionsSeen.Add($section) }
+                continue
+            }
+            # Field lines look like: '        TenantId : <guid>'
+            if ($line -match '^\s*([A-Za-z][A-Za-z0-9]*)\s+:\s?(.*)$') {
+                $name = $Matches[1]
+                $value = $Matches[2].Trim()
+                if (-not $values.ContainsKey($name)) {
+                    $values[$name] = [pscustomobject]@{ Value = $value; Section = $section }
+                }
+            }
+        }
+    }
+
+    $present = @()
+    $absent = @()
+    foreach ($f in $script:DsregIdentityFields) {
+        if ($values.ContainsKey($f)) { $present += $f } else { $absent += $f }
+    }
+
+    # Tenant identifiers are hashed. TenantName can be an organisation's real
+    # name and TenantId is a stable cloud identifier; neither belongs in a report
+    # verbatim (CI-3 / §17.2). The host of each MDM URL is retained because it is
+    # the containment decision, and it carries no tenant secret.
+    $tenantIdHash = $null
+    if ($values.ContainsKey('TenantId')) { $tenantIdHash = Get-StringSha256 -Text $values['TenantId'].Value }
+    $tenantNameHash = $null
+    if ($values.ContainsKey('TenantName')) { $tenantNameHash = Get-StringSha256 -Text $values['TenantName'].Value }
+
+    $mdmHost = $null
+    $mdmConfigured = $false
+    if ($values.ContainsKey('MdmUrl')) {
+        $mdmRaw = $values['MdmUrl'].Value
+        if (-not [string]::IsNullOrWhiteSpace($mdmRaw)) {
+            $mdmConfigured = $true
+            $mdmHost = Get-UrlHostOnly -Url $mdmRaw
+        }
+    }
+
+    # A SYSTEM capture makes User State / SSO State describe the wrong principal.
+    $untrusted = $false
+    if ($values.ContainsKey('User Context')) {
+        if ($values['User Context'].Value -match '^(SYSTEM)$') { $untrusted = $true }
+    }
+    if ($values.ContainsKey('Executing Account Name')) {
+        if ($values['Executing Account Name'].Value -match '^(NT AUTHORITY\|.*\\SYSTEM$)') { $untrusted = $true }
+    }
+
+    $joinState = 'UNKNOWN'
+    if ($values.ContainsKey('AzureAdJoined') -and $values.ContainsKey('DomainJoined')) {
+        $az = ($values['AzureAdJoined'].Value -eq 'YES')
+        $dj = ($values['DomainJoined'].Value -eq 'YES')
+        if ($az -and $dj) { $joinState = 'HYBRID_JOINED' }
+        elseif ($az) { $joinState = 'ENTRA_JOINED' }
+        elseif ($dj) { $joinState = 'DOMAIN_JOINED' }
+        elseif ($values.ContainsKey('WorkplaceJoined') -and $values['WorkplaceJoined'].Value -eq 'YES') { $joinState = 'REGISTERED' }
+        else { $joinState = 'NOT_JOINED' }
+    }
+
+    return [pscustomobject]@{
+        Parsed              = ($values.Count -gt 0)
+        Source              = 'saved dsregcmd /status output'
+        Sections            = @($sectionsSeen)
+        FieldsPresent       = @($present)
+        FieldsAbsent        = @($absent)
+        JoinState           = $joinState
+        TenantIdSha256      = $tenantIdHash
+        TenantNameSha256    = $tenantNameHash
+        MdmUrlConfigured    = $mdmConfigured
+        MdmUrlHost          = $mdmHost
+        DeviceAuthStatus    = $(if ($values.ContainsKey('DeviceAuthStatus')) { $values['DeviceAuthStatus'].Value } else { $null })
+        KeySignTest         = $(if ($values.ContainsKey('KeySignTest')) { $values['KeySignTest'].Value } else { $null })
+        NgcSet              = $(if ($values.ContainsKey('NgcSet')) { $values['NgcSet'].Value } else { $null })
+        UntrustedContext    = $untrusted
+        Note                = $(
+            if (-not ($values.Count -gt 0)) { 'no parsable dsregcmd output supplied - identity state UNKNOWN, not healthy' }
+            elseif ($untrusted) { 'captured in SYSTEM context: User State / SSO State describe SYSTEM, not the owner' }
+            elseif ($mdmConfigured) { 'MDM URL present - tenant CONFIGURATION only, NOT proof this device is managed (R-0009)' }
+            else { 'parsed from saved output' })
     }
 }
 
@@ -510,6 +642,9 @@ $script:PhaseRegistry = @(
 # --------------------------------------------------------------- utilities ---
 
 function Get-Sha256Hex {
+    # Takes BYTES. Callers holding a string use Get-StringSha256, which encodes
+    # UTF-8 first - passing a string to a [byte[]] parameter can coerce oddly and
+    # produce a digest over bytes nobody intended.
     param([Parameter(Mandatory)][byte[]]$Bytes)
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {

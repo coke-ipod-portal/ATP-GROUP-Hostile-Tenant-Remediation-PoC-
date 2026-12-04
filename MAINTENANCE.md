@@ -13,7 +13,7 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: S1 / Lap 3 — coverage matrix built; 14 of 18 rows lack a test.
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S1 partial (detector reviewed, fixture path fixed, matrix exists,
-  NEVER EXECUTED) · S7 complete · S8 strong (44 checks, 161 tests) · S5 reviewed
+  NEVER EXECUTED) · S7 complete · S8 strong (45 checks, 169 tests) · S5 reviewed
   + runbook written, unrun · S2/S3/S10/S4/S6 not started
 - last 3 completed: S1 coverage matrix + V-104 · S1 PS 5.1 static review + V-103 ·
   `docs/RUNBOOK-LAB.md` + V-102
@@ -38,7 +38,7 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   entries, chain verification with fail-closed refusal, reversible/irreversible plan
   split, `-PlanOnly`/`-WhatIf`, exit codes 2/3/4.
 - Real (tooling): `tools/playbook.py` deterministic delta merger (12 entries replayed
-  from 3 deltas, 18 unittest tests, idempotent), `tools/validate.py` 44 checks.
+  from 3 deltas, 18 unittest tests, idempotent), `tools/validate.py` 45 checks.
 - Rule now enforced by machine: nothing may mutate live state while inspecting it.
   V-090 replays in a temp copy; V-096 fails if the test suite dirties agent/ or
   validation/.

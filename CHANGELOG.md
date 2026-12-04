@@ -9,6 +9,17 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-13 `dsregcmd /status` parsed from saved output.** `ConvertFrom-DsregStatus`
+ reads the 14 contract identity fields, classifies the join state, hashes `TenantId` /
+  `TenantName` instead of emitting them, flags SYSTEM-context captures as untrusted,
+  and reports absent fields as absent rather than healthy. The command is **never
+  invoked**: R-0009 records that `DeviceAuthStatus` "requires network connectivity to
+  Microsoft Entra ID under the system context", so running it can dial the hostile
+  tenant. New `V-105` fails the build on any invocation. `DsregStatusTest` (8 tests).
+- R-0009 also records that a present `MdmUrl` appears whenever the tenant has
+  auto-enrollment configured "even if the device itself isn't managed", so it is read
+  as tenant configuration and never as proof of management. Coverage matrix:
+  no-detector 10 → **9**, no-test 13 → **12**.
 - **S1-06 MMP-C second channel detected.** `Get-MmpcChannelState` reads the
   `LinkedEnrollment` subkey on each classic enrollment (`EnrollStatus`, `LastError`,
   `MMPCLocked`, `LinkedEnrollmentId`, `DiscoveryEndpoint`), classifies the linked
@@ -47,6 +58,15 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   claim without attestation.
 
 ### Fixed
+- **Pre-existing runtime bug**: `Get-RedactedUpnFingerprint` called
+  `Get-StringSha256 -Value`, but the parameter is `-Text` — a StrictMode error that no
+  source-reading test could catch.
+- **V-105 caught five real invocations but missed a quoted exe path** behind a call
+  operator, then fired on its own docstring once split into two rules; both comment
+  forms are now stripped and it is mutation-tested 8/8 including three true negatives.
+- **Three of eight parser mutations escaped** because `DsregStatusTest` asserted
+  vocabulary (field names, string literals) rather than the assignment carrying the
+  behaviour. Each is now bound to its expression (PB-0052).
 - **HANDOFF.md was 22 lines against the §5.4 cap of 20** and carried two
   `open blocker:` lines where the schema allows one. Two traps merged, blockers
   combined; the earlier note recording it at the cap was wrong.

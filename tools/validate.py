@@ -1273,12 +1273,75 @@ def check_s1_coverage(report):
                           "S1, not a defect in this check); every evidence claim <= L0 or attested"))
 
 
+def check_no_network_identity_probe(report):
+    """V-105: the PoC must never INVOKE dsregcmd or any identity probe that dials out.
+
+    R-0009: Microsoft states DeviceAuthStatus "requires network connectivity to
+    Microsoft Entra ID under the system context". dsregcmd /status is therefore
+    not a passive local read - invoking it can produce an outbound call to the
+    hostile tenant, which is the one thing this artifact promises never to do
+    (§2.4, V-101). Parsing saved output is fine; running the command is not.
+
+    Scope note: this checks the PoC source, not the docs. The operator is told to
+    run the command by hand in docs/RUNBOOK-LAB.md - that is a human action.
+    """
+    src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+
+    # Strip BOTH comment forms before scanning. Block comments matter as much as
+    # line comments here: the function's own documentation says the words
+    # "dsregcmd /status" several times, and an earlier version of this check
+    # fired on its own docstring (2026-12-04).
+    import re as _re2
+    code = _re2.sub(r"<#.*?#>", "", src, flags=_re2.DOTALL)
+    code_lines = []
+    for line in code.splitlines():
+        if line.strip().startswith("#"):
+            continue
+        code_lines.append(line)
+    code = "\n".join(code_lines)
+
+    import re as _re
+
+    # Two independent rules, because the first version had only the second and a
+    # call operator with a quoted PATH walked past it (mutation B, 2026-12-04):
+    #   rule 1 - the bare token appears in code outside any quoted string
+    #   rule 2 - a quoted string is a PATH to the executable (a bare mention such
+    #            as a hint string is not an invocation, so it must not fire)
+    # Ceiling (PB-0040): this is a TEXTUAL check. It proves no invocation is
+    # written where it can see it; it cannot prove an obfuscated call never runs.
+    offenders = []
+
+    for line_no, line in enumerate(code.splitlines(), start=1):
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            continue
+
+        # rule 2 first: a quoted path to the binary
+        for m in _re.finditer(r"(['\"])[^'\"]*dsregcmd\.exe[^'\"]*\1", stripped, _re.IGNORECASE):
+            offenders.append(f"quoted path to dsregcmd.exe (code line {line_no})")
+
+        # rule 1: remove quoted spans, then look for the bare token
+        without_quotes = _re.sub(r"'[^']*'|\"[^\"]*\"", "", stripped)
+        if _re.search(r"\bdsregcmd\b", without_quotes, _re.IGNORECASE):
+            offenders.append(f"bare dsregcmd token in code (line {line_no})")
+
+    if offenders:
+        report.add(Result("V-105", "§2.4, §8 S1", "FAIL",
+                          "dsregcmd is INVOKED, which can dial the hostile tenant: "
+                          + "; ".join(offenders[:3])))
+    else:
+        report.add(Result("V-105", "§2.4, §8 S1", "PASS",
+                          "no dsregcmd invocation; identity state is parsed from saved output only "
+                          "(R-0009: the command itself requires network access to Entra)"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite,
-               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage):
+               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage,
+               check_no_network_identity_probe):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

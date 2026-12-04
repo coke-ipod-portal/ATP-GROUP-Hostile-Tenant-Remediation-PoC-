@@ -1,0 +1,71 @@
+{
+  "turn": "2026-12-04T21",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0051",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T21"
+        ],
+        "supersedes": null,
+        "src": [
+          "R-0009"
+        ],
+        "scope": [
+          "S1",
+          "S8"
+        ],
+        "trigger": "A scan looks for a command name to prove the tool never runs it.",
+        "wrong_assumption": "If the string 'dsregcmd' appears nowhere in executable position, the tool does not invoke it.",
+        "root_cause": "Two separate failures in one check. (1) The first version matched only `&\\s*dsregcmd`, so a call operator with a QUOTED PATH - `& 'C:\\Windows\\System32\\dsregcmd.exe'` - walked straight through (mutation B). Splitting into two independent rules (bare token outside quotes; quoted path to the .exe) fixed it. (2) Once split, the check fired on its own docstring, because the function's block comment legitimately contains the words 'dsregcmd /status' - a detector that cannot tell code from commentary fails on the file that documents the rule.",
+        "correction": "For 'this program must never be invoked', run two rules: token outside any quoted span, AND quoted span that is a path to the executable. Strip BOTH comment forms first. Then prove it with true-negative mutations (a comment mention, a hint string, a block-comment mention) - not only positive ones.",
+        "guard": "tools/validate.py::check_no_network_identity_probe (V-105)",
+        "oracle": "PATH=/tmp/tsvenv/bin:$PATH python3 tools/validate.py | grep V-105",
+        "sig": "a1f7c3e0b95d2486f0c1e7a3b8d5f20496c7e1a2"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0052",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T21"
+        ],
+        "supersedes": null,
+        "src": [
+          "R-0009"
+        ],
+        "scope": [
+          "S1",
+          "S8"
+        ],
+        "trigger": "You add a field named `<Thing>Sha256` and the test asserts the field name appears.",
+        "wrong_assumption": "A result field called TenantIdSha256 cannot contain a raw TenantId.",
+        "root_cause": "A NAME asserts intent; only the ASSIGNMENT asserts behaviour. Three of eight mutations escaped the first DsregStatusTest: dropping the hash call (`$tenantIdHash = $values['TenantId']`), replacing the SYSTEM-context comparison with `if ($false)`, and swapping the UTF-8 encode for `[byte[]][char[]]` coercion. Each kept every asserted TOKEN present - the field names, the string 'User Context', the word UTF8Encoding - while removing the behaviour. Third appearance in this repo (PB-0049; PB-0035 before it).",
+        "correction": "Assert the expression, not the vocabulary. Bind the check to the assignment site with a regex over the actual operator (`$x = Get-StringSha256`), bind the branch condition to its consequence in the same pattern, and for an encoding claim assert the encode call inside the helper that performs it.",
+        "guard": "tests/test_enrollment_fixture.py::DsregStatusTest",
+        "oracle": "python3 -m unittest tests.test_enrollment_fixture",
+        "sig": "d4b9e21c7a05f386e1d2c4b7a90f53861e7d3c2a"
+      }
+    }
+  ]
+}

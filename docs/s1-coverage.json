@@ -118,11 +118,11 @@
     {
       "id": "S1-13",
       "artifact": "dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet)",
-      "detector": "NONE",
+      "detector": "LOGIC ConvertFrom-DsregStatus parses operator-saved dsregcmd /status output: all 14 identity fields, join-state classification, tenant identifiers hashed (never raw), MDM URL recorded as tenant CONFIGURATION not proof of management, SYSTEM-context captures flagged untrusted",
       "remediation": "NONE",
-      "test": null,
+      "test": "tests/test_enrollment_fixture.py::DsregStatusTest::test_parser_flags_system_context_as_untrusted",
       "evidence": "L0",
-      "note": "GAP: the single highest-value identity snapshot is not read."
+      "note": "Reads saved OUTPUT only; the command is never invoked. R-0009: DeviceAuthStatus 'requires network connectivity to Microsoft Entra ID under the system context', so running dsregcmd can dial the hostile tenant - V-105 fails the build on any invocation. Absent fields report as absent, never healthy. Not executed against real output: L0."
     },
     {
       "id": "S1-14",

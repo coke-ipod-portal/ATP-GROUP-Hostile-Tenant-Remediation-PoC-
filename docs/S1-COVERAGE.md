@@ -11,10 +11,10 @@ than to argue it away.
 ## Totals
 
 - Rows: **18**
-- No detector: **10** — the artifact is named in the contract
+- No detector: **9** — the artifact is named in the contract
   and nothing in the PoC looks for it.
 - Detector is a constant only (path string held, never queried): **3**
-- No test: **13**
+- No test: **12**
 - Evidence above L0: **0** — no S1 row has executed on Windows, and
   `validation/records.json::lab_attestation` is null.
 
@@ -38,7 +38,7 @@ be the defect.
 | S1-10 | root\cimv2\mdm\dmmap | **NONE** | NONE | **none** | L0 |
 | S1-11 | dmwappushservice (absence silently breaks sync; presence indicates channel) | **NONE** | NONE | **none** | L0 |
 | S1-12 | WorkplaceJoin bindings + IdentityStore (multi-account work/school) | constant only | NONE | **none** | L0 |
-| S1-13 | dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet) | **NONE** | NONE | **none** | L0 |
+| S1-13 | dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet) | logic | NONE | `test_parser_flags_system_context_as_untrusted` | L0 |
 | S1-14 | PRT / WAM token cache / AAD broker plugin state | **NONE** | NONE | **none** | L0 |
 | S1-15 | NGC / Windows Hello for Business keys (HKLM\SOFTWARE\Microsoft\Cryptography\Ngc) | **NONE** | NONE | **none** | L0 |
 | S1-16 | .ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs | **NONE** | NONE | **none** | L0 |
@@ -57,8 +57,6 @@ be the defect.
   GAP.
 - **S1-11** — dmwappushservice
   GAP.
-- **S1-13** — dsregcmd /status fields
-  GAP: the single highest-value identity snapshot is not read.
 - **S1-14** — PRT / WAM token cache / AAD broker plugin state
   GAP. Remediation would require care: tokens must never be copied or logged (§17.2).
 - **S1-15** — NGC / Windows Hello for Business keys

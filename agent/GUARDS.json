@@ -230,6 +230,20 @@
    "pid": "PB-0049",
    "status": "PASSING",
    "where": "tests/test_enrollment_fixture.py::MmpcChannelTest (6 tests: detector invoked not just defined, all five R-0008 value names read, every MMP-C constant carries a live SRC tag, LastError never interpreted, fixture carries a dual-enrollment case, detector holds no mutation verb); mutation-tested 7/7"
+  },
+  {
+   "clause": "\u00a72.4, \u00a78 S1",
+   "id": "G-033",
+   "pid": "PB-0051",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-105 (no dsregcmd invocation - two independent rules: bare token outside quotes, and quoted path to the exe; block comments stripped) - mutation-tested 8/8 including 3 true-negative cases"
+  },
+  {
+   "clause": "\u00a78 S1, \u00a74.4",
+   "id": "G-034",
+   "pid": "PB-0052",
+   "status": "PASSING",
+   "where": "tests/test_enrollment_fixture.py::DsregStatusTest (8 tests: purity, all 14 fields sourced, raw-tenant-name never assigned, SYSTEM context sets the flag, MDM URL never read as management, absent!=healthy, explicit UTF-8 encoding) - mutation-tested 8/8"
   }
  ],
  "version": 1
