@@ -1,5 +1,5 @@
 cursor: S1 / Lap 3 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: c6dba3c
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: 42111d4
 next action (single): S1-04 and S1-07 TESTS in docs/s1-coverage.json — the only two S1 rows without one, and both are tests-only, no new detector. S1-04 is the EnterpriseMgmt task-presence probe whose nullable "cmdlet missing" branch is untested; S1-07 is Get-MmpcChannelState, which reads the linked enrollment but NOT the Declared Configuration refresh interval, DCv1/DCv2 cache or MmpcEnrollmentFlag, so its row must either gain those reads or keep saying PARTIAL. Closing both meets the §8 S1 EXIT criterion (zero rows without a test).
 start command: python3 tools/state.py && /tmp/tsvenv/bin/python tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift -- never hand-type a number (PB-0016, V-097, V-107). V-109 fails if validation/records.json digests go stale.
