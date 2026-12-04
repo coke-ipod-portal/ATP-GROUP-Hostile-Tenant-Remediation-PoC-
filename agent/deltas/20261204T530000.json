@@ -1,0 +1,65 @@
+{
+ "turn": "2026-12-04T530000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0107",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0049",
+     "R-0050"
+    ],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S3",
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A contract instruction to 'check X's currency' or 'check X is present' where X is a list, database or revocation store.",
+    "wrong_assumption": "A list being present, and being non-empty, means it is populated with meaningful content - so presence is a reasonable proxy for coverage.",
+    "root_cause": "For dbx the standard explicitly permits a placeholder: Microsoft states the hardware certification requirements make a dbx mandatory, so 'any dummy value, such as the SHA-256 hash of 0, may be used as a safe placeholder'. A placeholder-only dbx passes every presence check, revokes nothing, and is exactly the state where the CVE-2025-3052 mitigation is missing - so a device can look certified and be as exposed as one with no dbx at all. Presence and non-emptiness are both satisfied by a value DESIGNED to mean 'nothing here yet'. Currency is a further, separate question that needs the vendor's published list, which this tool does not ship.",
+    "correction": "Count and classify CONTENT, do not test presence: walk the structure, count entries, and give placeholder-only, empty, malformed and unreadable each their own state - because they lead to different operator actions and only one of them is a finding. Never derive currency from entry count; pin it to UNKNOWN when the reference list is not available locally, and print where a human can get it. And when the fix is a firmware store write, refuse it outright: rewriting a revocation database from Windows is a bricking path, not a remediation.",
+    "oracle": "Turn 47: /tmp/mut47.py M-01/M-02 (placeholder detection ignoring the type GUID, or ignoring the all-zero data), M-03 (empty treated as placeholder), M-04 (currency derived from entry count), M-06 (unreadable folded into EMPTY) and M-11 (presence becomes the branch subject) each fail EfiSignatureListParserTest. Three first-pass survivors were real gaps - branch state-assignment tests were missing for absent, unreadable and render - closed and re-run to 15/15.",
+    "guard": "tests/test_device_link.py::EfiSignatureListParserTest (20 tests)",
+    "sig": "61e97060fcbb7022fac1629aa4180450799bb20e"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0108",
+    "kind": "FAILURE_MODE",
+    "status": "ACTIVE",
+    "src": [
+     "R-0047"
+    ],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S3"
+    ],
+    "severity": "HIGH",
+    "trigger": "Declaring a surface complete ('N of N artifacts', 'LAP READY TO WRAP') when the count was taken from the work that was DONE rather than from the contract's own enumeration.",
+    "wrong_assumption": "S3 had four artifacts because four coverage rows existed; therefore 4 rows = 4 of 4 = ready to wrap.",
+    "root_cause": "Progress was measured against the artifact list this repo had invented rather than against the list the contract names. §8 S3 names seven CVEs (3052, 21894, 3462, 3463, 4275, 47827, 97631) plus a WDAC countermeasure and WinRE artifacts; only two of those CVEs existed in code when the wrap was declared. Counting what you built and calling the total 'all of them' is false completion in its purest form - it needs no fabrication, only a denominator chosen by the author.",
+    "correction": "Before declaring a surface complete, enumerate the requirement from the CONTRACT text itself - grep the surface section for CVE ids, named artifacts and the EXIT sentence - and diff that list against the code. The denominator must come from the requirement, never from the backlog. If a requirement is deliberately deferred, say 'deferred' and name it; do not silently shrink N.",
+    "oracle": "Turn 47: `sed -n '/^## S3 —/,/^## S10/p' STANDING-CONTRACT-v3.md | grep -o 'CVE-[0-9-]*' | sort -u` returns 7 ids while `grep -o 'CVE-[0-9-]*' Invoke-AdversarialTenantIR.ps1` returned 2 - the two lists side by side falsify the '4 of 4' claim in one command.",
+    "guard": "pending:MAINTENANCE S3 row enumerates all 7 CVEs with per-CVE status",
+    "sig": "553f5ec6ed34d25060187f6cc90d094ab018c3da"
+   }
+  }
+ ]
+}

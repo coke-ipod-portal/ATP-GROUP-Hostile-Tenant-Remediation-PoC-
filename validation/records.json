@@ -105,7 +105,7 @@
   "G-077": "PASSING"
  },
  "guards_summary": {
-  "PASSING": 79,
+  "PASSING": 81,
   "PLANNED": 1
  },
  "implementation": {
@@ -128,24 +128,24 @@
  "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them. Digests and counts here are checked against the repository by V-109; a stale record fails the build rather than reading as audited.",
  "runtime": {
   "block_rules_sha256": "350256bb300e56180659656ed52c1ccea1fc847c10f1d3b139a5c589cd85f457",
-  "check_count": 53,
+  "check_count": 54,
   "check_split": {
-   "pass": 51,
+   "pass": 52,
    "fail": 0,
    "not_run": 2
   },
   "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
   "merger_sha256": "ca030255f4ef721466b7e9ba9c67a14c2e094ae5d9fe3006540ad9da348f8d7c",
   "oracle_tier": "UNIT (Ran 401 tests) + 53 python structural checks (51 pass, 2 NOT RUN) incl. tree-sitter PS parse; PS RUNTIME on Windows NOT RUN",
-  "po_c_bytes": 314267,
+  "po_c_bytes": 333110,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
-  "po_c_lines": 5886,
-  "po_c_sha256": "3d19af08927e1850308b072aaecf0a9e54e0ef2993470adbb7e059a2fdd87cf5",
-  "research_sha256": "3eca9be782b7fcc646298b5ec17b4b990ae2a710a647a3ba79b8a3ff23626c99",
-  "runbook_sha256": "846d53b84aaa9a526ce5356f3ff3be792b625cb5c7787f9847550040161951c9",
+  "po_c_lines": 6239,
+  "po_c_sha256": "d45c00fc91b45871146fc5f16db77a79d3edab46f2384b8f8ac129c8a2619ab2",
+  "research_sha256": "258e2b8190422facf9ad792b20d52ad8e87c106888ccbd5b30c3ff511e4c24fb",
+  "runbook_sha256": "a6e2037d7311d76d3eed0702267d05393d719dc004494a9a18505c1c24fdf488",
   "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-  "test_suite": "465 tests",
+  "test_suite": "485 tests",
   "test_suite_exit": 0,
   "validator_exit": 0,
   "validator_sha256": "a0291f03d7b0d1b571d2feae90a84f0b26512b4ad7c6958e62c60141af812871"

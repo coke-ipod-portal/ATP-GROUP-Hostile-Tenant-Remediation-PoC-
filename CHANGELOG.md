@@ -9,6 +9,38 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **CORRECTION (turn 47): S3 was wrongly declared complete at "4 of 4" in turn 46.**
+  The contract's S3 section names **seven** CVEs; two were implemented. The count
+  came from the coverage rows this project had written, not from the requirement —
+  a denominator chosen by the author. `CVE-2025-3462`, `CVE-2025-3463`,
+  `CVE-2022-21894` and the unresolved `CVE-2025-47827` were silently dropped, as
+  were the WDAC WPBT blocker and WinRE artifacts. New validator check **V-114**
+  now derives the CVE list from the contract text and fails if the STATE-INDEX
+  omits any; it caught four omissions on the first run. Trap recorded as PB-0108,
+  guard G-081, and the S3 status row now carries a per-CVE verdict.
+- **S3-05 — dbx revocation CONTENT, not presence (turn 47, R-0049/R-0050).**
+  The contract asks to "check dbx currency", and **presence is the useless
+  answer**: Microsoft states the certification requirements make a dbx mandatory,
+  so *"any dummy value, such as the SHA-256 hash of 0, may be used as a safe
+  placeholder"*. A placeholder-only dbx therefore **passes a presence audit,
+  revokes nothing**, and is precisely the state in which the CVE-2025-3052 June
+  2025 mitigation is absent — a device can look certified and be exactly as
+  exposed as one with no dbx at all.
+  `Read-EfiSignatureListSummary` walks the `EFI_SIGNATURE_LIST` structure
+  (28-byte header, `SignatureListSize` covering the whole list) as a **pure
+  function over bytes**, so its arithmetic is proven on Linux against synthetic
+  fixtures; `Get-DbxRevocationState` reads dbx, hashes exactly the returned bytes,
+  and classifies **HAS-REVOCATIONS / PLACEHOLDER-ONLY / EMPTY / MALFORMED /
+  UNREADABLE**. Four states kept apart because they need different actions: an
+  empty dbx is a legitimate never-revoked device, a malformed one is a blob a
+  human must inspect, an unreadable one proves nothing, and only the placeholder
+  is a finding.
+  **`Currency` is `UNKNOWN` in every outcome**, including the healthy-looking one
+  (a test forbids any other value): answering it needs Microsoft's published list,
+  which this tool ships no copy of and never fetches — the list URL is printed so
+  a human can act. **No write path exists**: dbx is a firmware root of trust, and
+  rewriting it from Windows is a bricking path, not a remediation.
+  Coverage row S3-05, guard G-080, trap PB-0107, 20 tests (485 total).
 - **S3-04 — Firmware CVE advisory life-cycle: five dated phases, never one word (turn 46, R-0047/R-0048).**
   §4.3 has always required advisory publication, upstream merge, stable release,
   vendor delivery and exploitation status to be recorded *separately*. Until now

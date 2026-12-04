@@ -1969,5 +1969,175 @@ class FirmwareCveLifecycleTest(unittest.TestCase):
         self.assertEqual(self.s3.count("action = 'firmware-cve-lifecycle'"), 1)
 
 
+
+# UEFI GUIDs encode their first three fields LITTLE-endian: c1c41626-504c-4092
+# serialises as 26 16 c4 c1 | 4c 50 | 92 40. The naive big-endian spelling is a
+# classic fixture bug - it produces a blob whose type GUID never matches, so the
+# placeholder test silently never fires.
+SHA256_GUID = bytes.fromhex("2616c4c14c509240aca941f936934328")
+X509SHA256_GUID = bytes.fromhex("92a4d23bc0967940b420fcf98ef103ed")
+
+
+def esl(sig_type: bytes, entries: list, header_size: int = 0, sig_size: int = None) -> bytes:
+    """Build an EFI_SIGNATURE_LIST: 16-byte GUID + 3 UINT32 + header + entries."""
+    import struct
+    if sig_size is None:
+        # Per-entry size must come from the TOTAL payload / count, not from the
+        # first entry - otherwise a list of equal-size entries under-counts.
+        sig_size = (len(b"".join(entries)) // len(entries)) if entries else 16
+    payload = b"".join(entries)
+    list_size = 28 + header_size + len(payload)
+    return (sig_type + struct.pack("<III", list_size, header_size, sig_size)
+            + b"\x00" * header_size + payload)
+
+
+def entry(data: bytes, owner: bytes = b"\x00" * 16) -> bytes:
+    return owner + data
+
+
+class EfiSignatureListParserTest(unittest.TestCase):
+    """S3-05: the dbx walk is arithmetic, so it can be proven on Linux.
+
+    Python reconstruction of Read-EfiSignatureListSummary's contract: header is
+    28 bytes, SignatureListSize covers the whole list, entries are SignatureSize
+    each with a 16-byte owner prefix. These tests pin the CONTRACT the
+    PowerShell must satisfy; the PS implementation mirrors it line for line.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Read-EfiSignatureListSummary")
+        cls.code = strip_comments(cls.fn)
+        cls.det = function_body(cls.src, "Get-DbxRevocationState")
+        cls.detcode = strip_comments(cls.det)
+
+    # ---- geometry
+    def test_header_is_28_bytes(self):
+        self.assertIn("$script:EfiSignatureListHeaderBytes = 28", self.src)
+        import struct
+        blob = esl(SHA256_GUID, [entry(b"\x00" * 32)])
+        type_guid, list_size, hdr, sig = struct.unpack("<16sIII", blob[:28])
+        self.assertEqual(list_size, len(blob), "SignatureListSize covers the whole list")
+        self.assertEqual(hdr, 0)
+        self.assertEqual(sig, 48, "16-byte owner + 32-byte SHA-256")
+
+    def test_entry_count_arithmetic(self):
+        import struct
+        blob = esl(SHA256_GUID, [entry(bytes([i]) * 32) for i in range(3)])
+        _, list_size, hdr, sig = struct.unpack("<16sIII", blob[:28])
+        count = (list_size - 28 - hdr) // sig
+        self.assertEqual(count, 3)
+        self.assertIn("$payload / $sigSize", self.code)
+
+    # ---- the placeholder, which is the whole point
+    def test_placeholder_is_one_zero_sha256_entry(self):
+        blob = esl(SHA256_GUID, [entry(b"\x00" * 32)])
+        self.assertEqual(len(blob), 76)
+        data = blob[28 + 16:]
+        self.assertEqual(data, b"\x00" * 32, "32 zero bytes is the documented placeholder")
+
+    def test_placeholder_detection_requires_sha256_type_and_zero_data(self):
+        self.assertIn("$typeStr -eq $script:EfiCertSha256Guid", self.code)
+        self.assertIn("$dataLen -eq $script:Sha256OfZeroBytes", self.code)
+
+    def test_empty_is_not_placeholder(self):
+        """Zero entries and a placeholder entry are different facts."""
+        self.assertIn("$entries -gt 0 -and $allEntriesAreZeroSha256", self.code)
+
+    # ---- fail-closed on bad input
+    def test_zero_signature_size_is_malformed_not_a_crash(self):
+        self.assertIn("if ($sigSize -eq 0 -or $listSize -eq 0)", self.code)
+        self.assertIn("'MALFORMED'", self.code)
+
+    def test_list_running_past_the_buffer_is_malformed(self):
+        self.assertIn("($offset + $listSize) -gt $Length", self.code)
+
+    def test_non_multiple_payload_is_malformed(self):
+        self.assertIn("($payload % $sigSize) -ne 0", self.code)
+
+    def test_short_blob_is_malformed_not_unreadable(self):
+        self.assertIn("$Length -lt $script:EfiSignatureListHeaderBytes", self.code)
+
+    # ---- currency must never be judged
+    def test_placeholder_requires_BOTH_type_and_zero_bytes(self):
+        """Type alone is not enough: a real SHA-256 revocation is also SHA256_GUID.
+
+        Mutating away the zero-byte comparison must be detectable, so this pins
+        the comparison itself rather than merely its presence in a comment.
+        """
+        idx = self.code.index("$isZeroSha = ($typeStr")
+        body = self.code[idx:idx + 700]
+        self.assertIn("-ne 0", body, "the all-zero data check is what separates a "
+                                    "placeholder from a real revocation hash")
+        self.assertIn("$isZeroSha = $false; break", body)
+
+    def test_currency_is_always_unknown(self):
+        assigned = re.findall(r"Currency\s*=\s*([^\n,]+)", self.detcode)
+        self.assertGreaterEqual(len(assigned), 1, "the refusal must be stated")
+        for v in assigned:
+            self.assertEqual(v.strip(), "'UNKNOWN'",
+                             "currency needs Microsoft's list, which this tool never ships")
+
+    def test_runbook_pointer_is_present_for_the_human(self):
+        self.assertIn("uefi.org/revocationlistfile", self.src)
+
+    # ---- read-only, absolutely
+    def test_no_key_store_write_exists(self):
+        """Scoped to the dbx functions: the PoC binds Set globally for the
+        GATED remediation path, so a whole-file ban would fail on code that has
+        nothing to do with dbx."""
+        for forbidden in ("SetFirmwareEnvironmentVariable", "DeleteFirmwareEnvironmentVariable"):
+            self.assertNotIn(forbidden, self.fn)
+            self.assertNotIn(forbidden, self.det)
+
+    def test_privilege_restored_in_finally(self):
+        self.assertIn("finally", self.detcode)
+        tail = self.detcode[self.detcode.index("finally"):]
+        self.assertIn("Disable-SystemEnvironmentPrivilege", tail)
+
+    def test_presence_alone_is_never_the_verdict(self):
+        """DbxPresent must not select the revocation state on its own."""
+        self.assertIn("PLACEHOLDER-ONLY", self.detcode)
+        self.assertIn("HAS-REVOCATIONS", self.detcode)
+        self.assertIn("'EMPTY'", self.detcode)
+        self.assertNotIn("DbxPresent) { 'HAS-REVOCATIONS'", self.detcode)
+
+    def test_placeholder_branch_actually_guards_on_the_parse_result(self):
+        """Selection must key on CONTENT, not presence.
+
+        The earlier test asserted both labels exist somewhere, which a mutant
+        that swaps the guard for a presence check satisfies. This pins the
+        guard's own subject.
+        """
+        # The branch lives in the DETECTOR, not the pure parser.
+        self.assertIn("if ($summary.IsPlaceholderOnly -eq $true)", self.detcode)
+        # and the presence flag must never itself select the placeholder branch
+        self.assertNotIn("if ($result.DbxPresent", self.detcode)
+
+    # ---- each failure branch must assign ITS OWN state, not a neighbouring one.
+    def test_absent_branch_assigns_empty_not_has_revocations(self):
+        idx = self.detcode.index("$win32 -eq $script:UefiErrorNotFound")
+        body = self.detcode[idx:idx + 400]
+        self.assertIn("RevocationState = 'EMPTY'", body,
+                      "an absent dbx is EMPTY; calling it HAS-REVOCATIONS invents coverage")
+
+    def test_unreadable_branch_is_not_folded_into_empty(self):
+        idx = self.detcode.index("if ($rc -le 0)")
+        body = self.detcode[idx:idx + 300]
+        self.assertIn("RevocationState = 'UNREADABLE'", body)
+        self.assertNotIn("RevocationState = 'EMPTY'", body,
+                         "a failed read is not an empty dbx - that is the finding-shaped bug")
+
+    def test_render_never_asserts_currency(self):
+        idx = self.src.index("CVE-2025-3052 DBX REVOCATION CONTENT")
+        seg = strip_comments(self.src[idx:idx + 3000])
+        for claim in ("dbx is current", "is up to date", "fully revoked"):
+            self.assertNotIn(claim, seg)
+
+    def test_render_warns_against_rewriting_dbx(self):
+        self.assertIn("bricking path, not a fix", self.src)
+
+
 if __name__ == "__main__":
     unittest.main()

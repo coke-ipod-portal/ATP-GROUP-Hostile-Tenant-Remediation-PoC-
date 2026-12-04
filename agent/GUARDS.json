@@ -598,6 +598,50 @@
     "the journal action appears exactly once"
    ],
    "created": "2026-12-04"
+  },
+  {
+   "id": "G-080",
+   "status": "PASSING",
+   "surface": "S3",
+   "clause": "§8 S3",
+   "pid": "PB-0107",
+   "title": "dbx content is counted and classified, never judged by presence",
+   "path": "tests/test_device_link.py",
+   "test": "EfiSignatureListParserTest",
+   "covers": [
+    "R-0049",
+    "R-0050",
+    "PB-0107"
+   ],
+   "checks": [
+    "the placeholder requires BOTH the SHA-256 type GUID and all-zero data (little-endian GUID fixture)",
+    "empty, placeholder-only, malformed and unreadable are four distinct states",
+    "each failure branch assigns ITS OWN state (absent->EMPTY, failed read->UNREADABLE, never folded)",
+    "Currency is UNKNOWN in every assignment; entry count never implies it",
+    "the placeholder branch keys on the PARSE RESULT, never on $result.DbxPresent",
+    "a zero SignatureSize, a list past the buffer, and a non-multiple payload are MALFORMED not crashes",
+    "no Set/Delete variable binding appears in the dbx functions",
+    "privilege restored in a finally block",
+    "the render never asserts currency and warns that rewriting dbx is a bricking path"
+   ],
+   "created": "2026-12-04"
+  },
+  {
+   "id": "G-081",
+   "status": "PASSING",
+   "surface": "S3",
+   "clause": "§8 S3",
+   "pid": "PB-0108",
+   "title": "S3 completeness is measured against the contract's CVE list, not the backlog",
+   "path": "tools/validate.py",
+   "test": "check_s3_cve_enumeration (V-114)",
+   "covers": [
+    "PB-0108"
+   ],
+   "checks": [
+    "every CVE id appearing in the contract's S3 section must be enumerated in the STATE-INDEX"
+   ],
+   "created": "2026-12-04"
   }
  ],
  "version": 1

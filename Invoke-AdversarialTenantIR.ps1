@@ -2403,6 +2403,25 @@ $script:CveLifecycle = @(
 # the fourth column is not a conclusion.
 $script:CveFirmwareStateNote = 'no upstream, distro or vendor date states whether the FIRMWARE on this device contains the fix; a Linux edk2 package update does not replace physical firmware'  # SRC: R-0047
 
+# S3-05: CVE-2025-3052 mitigation = the June 2025 dbx revocation, so "is dbx
+# current" is the question. It CANNOT be answered here - that needs Microsoft's
+# revocation list, which this tool does not ship and makes no network call to
+# fetch - but a narrower, verifiable question can: does this dbx contain ANY
+# revocation, or only the certification placeholder?  # SRC: R-0049
+# Microsoft: the WinHW requirements say a dbx "must be present", so "any dummy
+# value, such as the SHA-256 hash of 0, may be used as a safe placeholder". A
+# filled dbx is therefore the DEFAULT never-updated state, not evidence of
+# coverage - which is exactly the state where the 3052 mitigation is ABSENT
+# while the variable that must exist IS present.  # SRC: R-0049
+$script:EfiSignatureListHeaderBytes = 28    # GUID(16) + 3 * UINT32  # SRC: R-0050
+$script:EfiSignatureOwnerBytes      = 16    # SignatureOwner GUID precedes SignatureData  # SRC: R-0050
+$script:EfiCertSha256Guid           = '{c1c41626-504c-4092-aca9-41f936934328}'  # SRC: R-0050
+$script:EfiCertX509Sha256Guid       = '{3bd2a492-96c0-4079-b420-fcf98ef103ed}'  # SRC: R-0050
+# The placeholder's exact signature: one SHA-256 entry whose 32 data bytes are all
+# zero. Thirty-two zero bytes, which is the SHA-256 of 0 only in the sense that
+# Microsoft names it that way - the point is that it revokes nothing.
+$script:Sha256OfZeroBytes           = 32    # SRC: R-0049
+
 
 
 function Get-FirmwareApiProbe {
@@ -3729,6 +3748,285 @@ function Get-SecureFlashExposureState {
         # Restore the privilege to the state it was FOUND in, not merely disabled:
         # Disable-SystemEnvironmentPrivilege is a no-op when the privilege was
         # already enabled, and a plain CloseHandle would leak it either way.
+        try { [void](Disable-SystemEnvironmentPrivilege -State $priv) } catch { }
+    }
+}
+
+function Read-EfiSignatureListSummary {
+    <#
+      S3-05 helper: count and classify entries in an EFI_SIGNATURE_LIST blob.
+
+      WHY THIS IS A SEPARATE PURE FUNCTION. It takes bytes and returns counts, so
+      it can be tested against synthetic fixtures on Linux with no firmware, no
+      elevation and no P/Invoke. The detector around it touches hardware; this
+      does arithmetic, and arithmetic is the part that can be proven here.
+
+      THE LAYOUT (R-0050). Each list is 28 header bytes: a 16-byte SignatureType
+      GUID, then three UINT32s - SignatureListSize, SignatureHeaderSize,
+      SignatureSize. SignatureListSize covers the WHOLE list including the
+      header, so walking advances by that field. Inside, SignatureHeaderSize
+      bytes of type-specific header precede the entry array, and every entry is
+      SignatureSize bytes: a 16-byte SignatureOwner GUID then SignatureData.
+
+      WHAT IT REFUSES TO DO. It never parses an X.509 certificate and never
+      interprets a hash. Counting is sufficient to separate the two states that
+      matter, and anything deeper would be this tool pretending to be a
+      revocation auditor. A malformed list - zero SignatureSize, a size that
+      runs past the buffer, a negative entry count - is reported as MALFORMED
+      rather than repaired, because a blob this code cannot walk is a blob a
+      human should look at.
+    #>
+    param(
+        [byte[]]$Bytes,
+        [int]$Length
+    )
+
+    $r = [pscustomobject]@{
+        Status      = 'UNREADABLE'
+        ListCount   = 0
+        EntryCount  = 0
+        SignatureTypes = @()
+        IsPlaceholderOnly = $null
+        Reason      = ''
+    }
+
+    if ($null -eq $Bytes -or $Length -le 0) {
+        $r.Reason = 'no bytes'
+        return $r
+    }
+    if ($Length -lt $script:EfiSignatureListHeaderBytes) {
+        $r.Status = 'MALFORMED'
+        $r.Reason = ('shorter than one EFI_SIGNATURE_LIST header ({0} < {1})' -f $Length, $script:EfiSignatureListHeaderBytes)
+        return $r
+    }
+
+    $offset = 0
+    $entries = 0
+    $types = @()
+    $allEntriesAreZeroSha256 = $true
+
+    while ($offset -lt $Length) {
+        # A trailing run shorter than a header cannot be a list. Report it rather
+        # than looping; a partial list is a finding about the blob.
+        if (($Length - $offset) -lt $script:EfiSignatureListHeaderBytes) {
+            $r.Status = 'MALFORMED'
+            $r.Reason = ('trailing {0} byte(s) cannot form a list header' -f ($Length - $offset))
+            return $r
+        }
+
+        $typeGuid = New-Object byte[] 16
+        [System.Array]::Copy($Bytes, $offset, $typeGuid, 0, 16)
+        $typeStr = ([guid]::new($typeGuid)).ToString('B').ToLowerInvariant()
+        $listSize   = [System.BitConverter]::ToUInt32($Bytes, $offset + 16)
+        $headerSize = [System.BitConverter]::ToUInt32($Bytes, $offset + 20)
+        $sigSize    = [System.BitConverter]::ToUInt32($Bytes, $offset + 24)
+
+        $types += $typeStr
+
+        # Zero SignatureSize would divide by zero below and zero SignatureListSize
+        # would spin forever. Both are malformed, not empty.
+        if ($sigSize -eq 0 -or $listSize -eq 0) {
+            $r.Status = 'MALFORMED'
+            $r.Reason = ('list at offset {0} has SignatureSize={1} SignatureListSize={2}' -f $offset, $sigSize, $listSize)
+            return $r
+        }
+        if (($offset + $listSize) -gt $Length) {
+            $r.Status = 'MALFORMED'
+            $r.Reason = ('list at offset {0} claims {1} bytes, past the {2}-byte variable' -f $offset, $listSize, $Length)
+            return $r
+        }
+        $payload = [int]$listSize - $script:EfiSignatureListHeaderBytes - [int]$headerSize
+        if ($payload -lt 0 -or ($payload % $sigSize) -ne 0) {
+            $r.Status = 'MALFORMED'
+            $r.Reason = ('list at offset {0}: payload {1} is not a multiple of SignatureSize {2}' -f $offset, $payload, $sigSize)
+            return $r
+        }
+
+        $count = [int]($payload / $sigSize)
+        $entries += $count
+
+        # Classify each entry only for the placeholder test: a SHA-256 list whose
+        # single entry's data is 32 zero bytes. Anything else is "a real entry".
+        for ($i = 0; $i -lt $count; $i++) {
+            $entryStart = $offset + $script:EfiSignatureListHeaderBytes + [int]$headerSize + ($i * [int]$sigSize)
+            $dataLen = [int]$sigSize - $script:EfiSignatureOwnerBytes
+            $isZeroSha = ($typeStr -eq $script:EfiCertSha256Guid) -and
+                         ($dataLen -eq $script:Sha256OfZeroBytes)
+            if ($isZeroSha) {
+                for ($b = 0; $b -lt $dataLen; $b++) {
+                    if ($Bytes[$entryStart + $script:EfiSignatureOwnerBytes + $b] -ne 0) { $isZeroSha = $false; break }
+                }
+            }
+            else {
+                $isZeroSha = $false
+            }
+            if (-not $isZeroSha) { $allEntriesAreZeroSha256 = $false }
+        }
+
+        $offset += [int]$listSize
+    }
+
+    $r.ListCount  = $types.Count
+    $r.EntryCount = $entries
+    $r.SignatureTypes = $types
+    $r.Status = 'PARSED'
+    # Zero entries is NOT the placeholder - it is an empty dbx. They are different
+    # facts and the caller must be able to tell them apart.
+    $r.IsPlaceholderOnly = ($entries -gt 0 -and $allEntriesAreZeroSha256)
+    return $r
+}
+
+function Get-DbxRevocationState {
+    <#
+      S3-05: CVE-2025-3052 mitigation check, contract §8 S3 ("check dbx currency
+      and warn if stale"), read-only.
+
+      THE TRAP THIS EXISTS FOR. "Check dbx currency" sounds like a presence check,
+      and presence is worse than useless here. Microsoft states that the hardware
+      certification requirements make a dbx mandatory, so "any dummy value, such
+      as the SHA-256 hash of 0, may be used as a safe placeholder until such time
+      as Microsoft begins delivering dbx updates" (R-0049). A dbx filled with
+      that placeholder therefore satisfies certification, reads as PRESENT to any
+      presence check, and contains zero revocations - which is precisely the
+      state in which CVE-2025-3052's June 2025 dbx mitigation is absent. So a
+      device can pass a presence audit while being exactly as exposed as one with
+      no dbx at all.
+
+      WHAT IT ACTUALLY ANSWERS. Two separable questions, and it refuses to merge
+      them:
+        1. Does this dbx contain ANY revocation, or only the placeholder, or
+           nothing? That is decidable locally by walking the EFI_SIGNATURE_LIST
+           structure and counting entries (R-0050), and it is what
+           Read-EfiSignatureListSummary does.
+        2. Is this dbx CURRENT against Microsoft's list? NOT DECIDABLE HERE. The
+           revocation list is published as a versioned file; this tool ships no
+           copy and makes no network call by design. So Currency stays 'UNKNOWN'
+           for every outcome, including the healthy-looking one, and a test
+           forbids any other value. Reporting "current" because entries exist
+           would repeat the presence-instead-of-population error this repo keeps
+           finding - a dbx with three year-old entries is populated and stale.
+
+      WHY 'EMPTY' AND 'MALFORMED' AND 'UNREADABLE' ARE THREE STATES. An empty dbx
+      is a legitimate never-revoked device. A malformed one is a blob this code
+      cannot walk and a human must see. An unreadable one is a failed read that
+      proves nothing - and only the last two are worth an operator's alarm, while
+      confusing any of them with "no revocations are needed" is the failure mode.
+
+      WHAT IT WILL NOT DO. No write, no append, no "repair". dbx is a firmware
+      root of trust and §2.4 forbids touching it; re-enabling or rewriting it
+      from Windows is a bricking path, not a remediation. The fix is an OEM
+      firmware/dbx update, and Microsoft's own pointer to the current list is
+      printed so a human can act without this tool going online.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        Cve              = 'CVE-2025-3052'
+        ApiAvailable     = $null
+        DbxPresent       = $null
+        DbxBytes         = $null
+        DbxSha256        = $null
+        ParseStatus      = 'UNKNOWN'   # PARSED / MALFORMED / UNREADABLE
+        ListCount        = $null
+        EntryCount       = $null
+        SignatureTypes   = @()
+        RevocationState  = 'UNKNOWN'   # HAS-REVOCATIONS / PLACEHOLDER-ONLY / EMPTY / MALFORMED / UNREADABLE
+        Currency         = 'UNKNOWN'   # ALWAYS - see the header
+        RevocationListUrl = 'https://www.uefi.org/revocationlistfile'  # SRC: R-0049
+        IsPartialRead    = $true
+        ProbeErrors      = @()
+        Note             = ''
+    }
+
+    if ($null -eq (Get-FirmwareApiProbe)) {
+        $result.ApiAvailable = $false
+        $result.Note = 'no firmware API on this host - dbx revocation state UNKNOWN, not empty'
+        return $result
+    }
+    $result.ApiAvailable = $true
+
+    $priv = Enable-SystemEnvironmentPrivilege
+    if (-not $priv.Ok) {
+        $result.Note = ('{0} - dbx revocation state UNKNOWN, not empty' -f $priv.Reason)
+        return $result
+    }
+
+    try {
+        # dbx is large on a current device (tens of KB). A too-small buffer
+        # returns 0 with ERROR_INSUFFICIENT_BUFFER, which lands in the unreadable
+        # branch rather than silently truncating the list walk.
+        $bufferSize = 65536
+        $buf = New-Object byte[] $bufferSize
+        $attrs = [uint32]0
+        $rc = [AtpIr.FirmwareApi]::GetFirmwareEnvironmentVariableExW(
+            'dbx', $script:SecureBootDbNamespace, $buf, [uint32]$bufferSize, [ref]$attrs)
+        $win32 = [int][System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+
+        if ($rc -eq 0 -and $win32 -eq $script:UefiErrorNotFound) {
+            $result.DbxPresent = $false
+            $result.RevocationState = 'EMPTY'
+            $result.ParseStatus = 'EMPTY'
+            # Absent is not safe and not unsafe: a device that never received a
+            # revocation and one that had it cleared look identical from here.
+            $result.IsPartialRead = $false
+            $result.Note = ('dbx is ABSENT (win32 {0}). That is a legitimate never-revoked state, and it also means the CVE-2025-3052 mitigation is not present. Currency remains UNKNOWN - absence tells you nothing about what SHOULD be revoked.' -f $win32)
+            return $result
+        }
+        if ($rc -le 0) {
+            $result.ParseStatus = 'UNREADABLE'
+            $result.RevocationState = 'UNREADABLE'
+            $result.ProbeErrors += ('dbx win32={0}' -f $win32)
+            $result.Note = ('dbx read failed (win32 {0}) - revocation state UNKNOWN, which is NOT an empty dbx' -f $win32)
+            return $result
+        }
+
+        $result.DbxPresent = $true
+        $result.DbxBytes = [int]$rc
+
+        # Hash exactly the bytes the firmware returned, never the padded buffer.
+        $slice = New-Object byte[] $rc
+        [System.Array]::Copy($buf, 0, $slice, 0, $rc)
+        $sha = [System.Security.Cryptography.SHA256]::Create()
+        try {
+            $result.DbxSha256 = ([System.BitConverter]::ToString($sha.ComputeHash($slice)) -replace '-', '').ToLowerInvariant()
+        }
+        finally { $sha.Dispose() }
+
+        $summary = Read-EfiSignatureListSummary -Bytes $slice -Length ([int]$rc)
+        $result.ParseStatus    = $summary.Status
+        $result.ListCount      = $summary.ListCount
+        $result.EntryCount     = $summary.EntryCount
+        $result.SignatureTypes = $summary.SignatureTypes
+
+        if ($summary.Status -ne 'PARSED') {
+            $result.RevocationState = 'MALFORMED'
+            $result.ProbeErrors += $summary.Reason
+            $result.Note = ('dbx is present ({0} bytes) but could not be walked: {1}. A blob this code cannot parse is one a human must inspect - it is not evidence of coverage OR of staleness.' -f $rc, $summary.Reason)
+            return $result
+        }
+
+        if ($summary.EntryCount -eq 0) {
+            $result.RevocationState = 'EMPTY'
+            $result.Note = ('dbx is present ({0} bytes, {1} list(s)) but contains ZERO entries. Present-but-empty satisfies a presence check and revokes nothing.' -f $rc, $summary.ListCount)
+            $result.IsPartialRead = $false
+            return $result
+        }
+
+        if ($summary.IsPlaceholderOnly -eq $true) {
+            # The finding this whole function exists for.
+            $result.RevocationState = 'PLACEHOLDER-ONLY'
+            $result.IsPartialRead = $false
+            $result.Note = ('dbx holds ONLY the certification placeholder (one SHA-256 entry of 32 zero bytes, {0} bytes total). Microsoft documents that placeholder as acceptable "until such time as Microsoft begins delivering dbx updates" (R-0049), so this device satisfies certification while carrying NO revocations - including the June 2025 revocation that mitigates CVE-2025-3052. Currency: UNKNOWN; compare against the published list at {1}.' -f $rc, $result.RevocationListUrl)
+            return $result
+        }
+
+        $result.RevocationState = 'HAS-REVOCATIONS'
+        $result.IsPartialRead = $false
+        $result.Note = ('dbx holds {0} entr(ies) across {1} signature list(s), not merely the placeholder. That is evidence revocations were DELIVERED at some point; it is NOT evidence they are current, and it says nothing about whether the CVE-2025-3052 revocation specifically is among them. Currency: UNKNOWN - compare against {2}.' -f $summary.EntryCount, $summary.ListCount, $result.RevocationListUrl)
+        return $result
+    }
+    finally {
         try { [void](Disable-SystemEnvironmentPrivilege -State $priv) } catch { }
     }
 }
@@ -5611,6 +5909,61 @@ function Invoke-Phase {
                 sig_status = 'not-applicable'; error_code = $null
                 note = ('rows={0}; phases={1}; firmware-state=UNKNOWN; no-network' -f `
                     $lc.RowCount, (@($lc.PhasesRequired) -join ','))
+            } | Out-Null
+
+            # S3-05: CVE-2025-3052 mitigation. The mitigation is a dbx
+            # revocation, so the tempting check is "is dbx present" - and that
+            # check is worthless: Microsoft permits a placeholder, so a
+            # certification-passing dbx can carry zero revocations (R-0049).
+            $dx = Get-DbxRevocationState
+            Write-Output ''
+            Write-Output '=== S3 CVE-2025-3052 DBX REVOCATION CONTENT (read-only) ==='
+            Write-Output ("  dbx present  : {0}" -f $(if ($null -eq $dx.DbxPresent) { 'UNKNOWN' } else { $dx.DbxPresent }))
+            if ($dx.DbxBytes) {
+                Write-Output ("  size / sha256: {0} bytes / {1}" -f $dx.DbxBytes, $dx.DbxSha256)
+                Write-Output ("  contents     : {0} list(s), {1} entry(ies) - {2}" -f $dx.ListCount, $dx.EntryCount, $dx.RevocationState)
+            }
+            else {
+                Write-Output ("  contents     : {0}" -f $dx.RevocationState)
+            }
+            if ($dx.RevocationState -eq 'PLACEHOLDER-ONLY') {
+                Write-Output '  ^ THIS IS THE FINDING. The dbx satisfies certification and revokes NOTHING.'
+                Write-Output '  ^ Microsoft permits "any dummy value, such as the SHA-256 hash of 0" as a'
+                Write-Output '  ^ placeholder, so PRESENT here means the CVE-2025-3052 mitigation is absent'
+                Write-Output '  ^ while the variable a presence check looks for exists. Do not clear or'
+                Write-Output '  ^ rewrite dbx from Windows - that is a bricking path, not a fix (PB-0107).'
+            }
+            elseif ($dx.RevocationState -eq 'HAS-REVOCATIONS') {
+                Write-Output '  ^ Revocations have been delivered at some point. That is NOT "current",'
+                Write-Output '  ^ and it does not prove the CVE-2025-3052 revocation is among them.'
+            }
+            elseif ($dx.RevocationState -eq 'EMPTY') {
+                Write-Output '  ^ No dbx was observed. A never-revoked device and a cleared one look'
+                Write-Output '  ^ identical from here; this is a non-detection, not a verdict.'
+            }
+            elseif ($dx.RevocationState -eq 'MALFORMED') {
+                Write-Output '  ^ dbx is present but could not be walked. A blob this tool cannot parse'
+                Write-Output '  ^ is one a human must inspect - it is evidence of neither state.'
+            }
+            else {
+                Write-Output '  ^ UNKNOWN - the dbx could not be read. An unreadable dbx is NOT an'
+                Write-Output '  ^ empty one, and neither is a clean result.'
+            }
+            Write-Output ("  currency     : {0}" -f $dx.Currency)
+            Write-Output ("  ^ UNKNOWN BY CONSTRUCTION. Currency needs Microsoft's published list; this")
+            Write-Output ("  ^ tool ships no copy and makes no network call. Compare by hand: {0}" -f $dx.RevocationListUrl)
+            if (@($dx.ProbeErrors).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($dx.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  {0}" -f $dx.Note)
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S3'; action = 'cve-2025-3052-dbx-revocations'; target = $dx.Cve; irreversible = $false
+                value_sha256 = $dx.DbxSha256; value_length = $dx.DbxBytes
+                prior_value = $dx.RevocationState; prior_value_kind = 'revocation-state'; prior_value_restorable = $false
+                sig_status = 'not-applicable'; error_code = $null
+                note = ('state={0}; entries={1}; lists={2}; currency={3}' -f `
+                    $dx.RevocationState, $dx.EntryCount, $dx.ListCount, $dx.Currency)
             } | Out-Null
 
             Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message 'WPBT removal not implemented - firmware-side only; this phase is detection'

@@ -1871,6 +1871,39 @@ def check_no_post_run_revert(report) -> None:
                       else f"{checked} digest-pinned file(s) match HEAD"))
 
 
+def check_s3_cve_enumeration(report):
+    """V-114: the S3 STATE-INDEX must name every CVE the contract's S3 section names.
+
+    Written after turn 46 declared S3 "4 of 4 artifacts - LAP READY TO WRAP" while
+    the contract named seven CVEs and two were implemented (PB-0108). The false
+    completion needed no fabrication: four coverage rows were counted as "4 of 4"
+    because the DENOMINATOR came from the author's backlog rather than from the
+    requirement. So the denominator is now derived by machine from the contract
+    text, and the STATE-INDEX must mention every id it finds.
+    """
+    contract = ROOT / "STANDING-CONTRACT-v3.md"
+    maint = ROOT / "MAINTENANCE.md"
+    if not contract.exists() or not maint.exists():
+        report.add(Result("V-114", "§8 S3", "NOT RUN", "contract or MAINTENANCE.md absent"))
+        return
+    text = contract.read_text(encoding="utf-8")
+    if "## S3 —" not in text:
+        report.add(Result("V-114", "§8 S3", "NOT RUN", "no S3 section in the contract"))
+        return
+    s3 = text.split("## S3 —", 1)[1].split("## S10", 1)[0]
+    required = sorted(set(re.findall(r"CVE-\d{4}-\d{4,}", s3)))
+    if not required:
+        report.add(Result("V-114", "§8 S3", "NOT RUN", "no CVE ids found in the S3 section"))
+        return
+    parts = maint.read_text(encoding="utf-8").split("## STATE-INDEX", 1)
+    state = parts[1].split("\n## ", 1)[0] if len(parts) > 1 else ""
+    missing = [c for c in required if c not in state]
+    report.add(Result(
+        "V-114", "§8 S3", "FAIL" if missing else "PASS",
+        (f"S3 names {len(required)} CVEs; STATE-INDEX omits {missing}" if missing
+         else f"all {len(required)} contract-named S3 CVEs enumerated in STATE-INDEX")))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
@@ -1879,7 +1912,8 @@ def main() -> int:
                check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage, check_s2_coverage, check_guards_assert_decisions,
                check_no_network_identity_probe, check_research_expiry,
                check_memory_freshness, check_handoff_is_current,
-               check_playbook_status, check_no_post_run_revert):
+               check_playbook_status, check_no_post_run_revert,
+               check_s3_cve_enumeration):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

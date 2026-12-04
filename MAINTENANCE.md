@@ -12,14 +12,24 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 ## STATE-INDEX
 - cursor: **S3 / Lap 3** (S1 EXIT turn 31; S2 EXIT turn 42; advanced to S3 turn 43).
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: **S3 4 of 4 artifacts (turn 46) - LAP READY TO WRAP** - WPBT,
+- surface status: **S3 NOT COMPLETE - per-CVE status (corrected turn 47)**. The
+  contract's S3 section names SEVEN CVEs; turn 46 wrongly declared "4 of 4" by
+  counting coverage rows instead of requirements. Machine-checked by V-114.
+  · CVE-2026-97631 (PXE): DETECTED, S3-02 · CVE-2025-4275 (Hydroph0bia):
+  DETECTED, S3-03 · CVE-2025-3052 (dbx mitigation): DETECTED, S3-05, content-
+  counted · CVE-2025-3462 + CVE-2025-3463 (ASUS DriverHub WPBT): **NOT
+  IMPLEMENTED** - L1-sourced only, no primary advisory retrieved · CVE-2022-21894
+  (BlackLotus, ESP persistence): **NOT IMPLEMENTED** - needs an ESP writer scan ·
+  CVE-2025-47827: **UNRESOLVED**, deliberately uncited. Also NOT IMPLEMENTED: the
+  WDAC WPBT blocking policy and WinRE/recovery-partition artifacts. ARTIFACTS
+  SHIPPED: WPBT,
   the CVE-2026-97631 PXE exposure window, the CVE-2025-4275 Hydroph0bia
   SecureFlash shadow, and the firmware CVE life-cycle table, all read-only
   (`docs/S3-COVERAGE.md`) · STILL NOT IMPLEMENTED: the WDAC WPBT blocker, WinRE
   artifacts, CVE-2025-3052 dbx-currency and BlackLotus ESP checks - these are the
   S3 EXIT gaps, NOT a fifth artifact to open · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
   EXIT clauses evidenced) · S1 **15 detectors, 0 executed** (never on Windows) ·
-  S7 complete (L1) · S8 strong (53 checks, 465 tests) · S5 reviewed + runbook
+  S7 complete (L1) · S8 strong (54 checks, 485 tests) · S5 reviewed + runbook
   written, unrun · S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain
   audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row has a detector** - §8
   S1 EXIT criterion MET as of turn 31, though 1 row (S1-07) is deliberately
