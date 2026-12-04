@@ -949,6 +949,40 @@ def check_s5_emission(report):
         if "did not read back" not in text:
             bad.append("apply has no failing read-back path")
 
+        # 4. No phantom ShouldProcess. Found by review 2026-12-04: S5 called
+        #    $PSCmdlet.ShouldProcess from inside Invoke-Phase, which is an
+        #    advanced function (it has [Parameter()] attributes) that never
+        #    declares SupportsShouldProcess. There is no inner gate to consult.
+        #    The driver gates the whole phase once for Mutating phases, so the
+        #    safety property that matters is that gate, not this one.
+        # Slice-based detection was tried first and was VACUOUS: splitting on
+        # "\n        'S" also matches the "'S5' {" line itself, yielding an empty
+        # region that can never contain the fault (mutation A escaped). Count
+        # instead. Exactly one ShouldProcess may exist: the driver's outer gate.
+        gates = text.count("$PSCmdlet.ShouldProcess")
+        if gates != 1:
+            bad.append(f"{gates} $PSCmdlet.ShouldProcess gate(s) present, expected exactly 1 "
+                       "(the driver's outer gate; Invoke-Phase cannot gate)")
+        # ...so S5 MUST still be a Mutating phase, or nothing gates it at all.
+        if not re.search(r"Id = 'S5';[^\n]*Mutating = \$true", text):
+            bad.append("S5 is not Mutating=$true - with no inner gate it would apply "
+                       "NRPT rules unprompted under ConfirmImpact=High")
+
+        # 5. StrictMode safety. The script sets StrictMode -Version Latest, so a
+        #    missing property TERMINATES. Read-BlockRules accepts an operator
+        #    -BlockRulePath, so these reads must be property-guarded, not bare.
+        np = text.split("function Get-NrptPlan", 1)[1].split("\nfunction ", 1)[0]
+        for key in ("purpose", "breaks_if_wrong", "rollback", "collateral"):
+            if ("PSObject.Properties['%s']" % key) not in np:
+                bad.append("Get-NrptPlan reads $r.%s unguarded under StrictMode" % key)
+        # 6. CI-7 must be refused at load, not only at build.
+        # Assert the CONDITION, not the identifier. A mutation that rewrites
+        # `if ($missingBudget.Count -gt 0)` as `if ($false)` keeps the name in
+        # scope and would slip past a keyword test -- which is exactly what
+        # happened when this check was first written (mutation E, 2026-12-04).
+        if "if ($missingBudget.Count -gt 0) {" not in rb:
+            bad.append("Read-BlockRules no longer refuses a rule with no collateral budget")
+
     if bad:
         report.add(Result("V-101", "S5, §2.4", "FAIL", "; ".join(bad[:3])))
     else:

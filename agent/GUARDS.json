@@ -181,6 +181,27 @@
    "pid": "PB-0019",
    "status": "PASSING",
    "where": "tools/validate.py::V-078 (guard target existence, status-aware, mutation-tested 4 ways)"
+  },
+  {
+   "clause": "S5, G-012",
+   "id": "G-026",
+   "pid": "PB-0038",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-101 (ShouldProcess gate count == 1; S5 Mutating=$true floor; mutation-tested 8/8)"
+  },
+  {
+   "clause": "S5, G-012",
+   "id": "G-027",
+   "pid": "PB-0039",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-101 (Get-NrptPlan property guards for purpose/breaks_if_wrong/rollback/collateral under StrictMode Latest) + tests::test_block_rules.PlanEmittabilityTest"
+  },
+  {
+   "clause": "S5, G-012",
+   "id": "G-028",
+   "pid": "PB-0040",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-101 (Read-BlockRules refuses emittable rule with no collateral budget; condition asserted, not identifier)"
   }
  ],
  "version": 1

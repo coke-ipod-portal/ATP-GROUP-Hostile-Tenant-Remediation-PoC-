@@ -10,12 +10,13 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: S5 / Lap 2 — emission implemented, NEVER EXECUTED.
+- cursor: S5 / Lap 3 — static review DONE, emission still NEVER EXECUTED.
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S1 partial (detector only, never executed) · S7 complete ·
-  S8 strong (41 checks, 144 tests) · S5 emission written but unrun ·
+  S8 strong (41 checks, 148 tests) · S5 statically reviewed but unrun ·
   S2/S3/S10/S4/S6 not started
-- last 3 completed: R-Cycle BR-002/003 withdrawal · G-012 block-rule guard ·
+- last 3 completed: S5 PS 5.1 static review (phantom ShouldProcess gate, StrictMode
+  guards, load-time collateral-budget refusal) · G-012 block-rule guard ·
   S5 emission body + V-101
 - open P1/P2: 1/2 · drift 2 (normal work)
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
@@ -25,10 +26,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. **S5 review** — audit the new bodies for PS 5.1 faults a parser cannot catch
-   (StrictMode property access, if-expressions as values, ShouldProcess scope).
-2. **docs/RUNBOOK-LAB.md** — §11.4 as a human-executable checklist, so the
+1. **docs/RUNBOOK-LAB.md** — §11.4 as a human-executable checklist, so the
    never-executed code has a path to L4 that does not depend on the agent.
+   This is now the single next action.
+2. ~~**S5 review**~~ — DONE 2026-12-04T16. Two faults found and fixed: a
+   `$PSCmdlet.ShouldProcess` inside `Invoke-Phase` (advanced, not
+   SupportsShouldProcess) that duplicated the driver's gate, and four unguarded
+   property reads that StrictMode Latest turned into terminating errors for any
+   operator-supplied rule set missing `collateral`. Do not re-review.
 3. **S1 residual** — the detector has never run on Windows; standing blocker.
 
 ## IMPLEMENTED-VS-CLAIMED (read this before believing any output)
@@ -36,7 +41,7 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   entries, chain verification with fail-closed refusal, reversible/irreversible plan
   split, `-PlanOnly`/`-WhatIf`, exit codes 2/3/4.
 - Real (tooling): `tools/playbook.py` deterministic delta merger (12 entries replayed
-  from 3 deltas, 18 unittest tests, idempotent), `tools/validate.py` 32 checks.
+  from 3 deltas, 18 unittest tests, idempotent), `tools/validate.py` 41 checks.
 - Rule now enforced by machine: nothing may mutate live state while inspecting it.
   V-090 replays in a temp copy; V-096 fails if the test suite dirties agent/ or
   validation/.

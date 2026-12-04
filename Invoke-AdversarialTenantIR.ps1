@@ -749,6 +749,19 @@ function Read-BlockRules {
         $withdrawn = ($r.PSObject.Properties['status'] -and [string]$r.status -eq 'WITHDRAWN')
         $emittable = ($r.PSObject.Properties['emittable'] -and $r.emittable -eq $true)
         $hasTarget = ($r.PSObject.Properties['namespace'] -and -not [string]::IsNullOrWhiteSpace([string]$r.namespace))
+        # CI-7 / G-012: a rule with no collateral budget is not a rule. The build
+        # validator enforces this on the shipped set, but -BlockRulePath lets an
+        # operator point at a hand-written file, so the refusal has to live here
+        # too. Refusing beats emitting a block whose blast radius nobody wrote down.
+        $missingBudget = @()
+        foreach ($k in @('purpose', 'breaks_if_wrong', 'rollback')) {
+            if (-not $r.PSObject.Properties[$k] -or [string]::IsNullOrWhiteSpace([string]$r.$k)) {
+                $missingBudget += $k
+            }
+        }
+        if (-not $r.PSObject.Properties['collateral'] -or @($r.collateral).Count -eq 0) {
+            $missingBudget += 'collateral'
+        }
 
         if ($withdrawn) {
             $result.Refused += [pscustomobject]@{ Id = $id; Why = 'WITHDRAWN - kept as negative memory, never emitted' }
@@ -762,6 +775,10 @@ function Read-BlockRules {
         }
         if (-not $hasTarget) {
             $result.Refused += [pscustomobject]@{ Id = $id; Why = 'emittable but names no namespace - it would block nothing' }
+            continue
+        }
+        if ($missingBudget.Count -gt 0) {
+            $result.Refused += [pscustomobject]@{ Id = $id; Why = ('emittable but has no collateral budget ({0}) - G-012 forbids emitting it' -f ($missingBudget -join ', ')) }
             continue
         }
         $result.Emittable += $r
@@ -795,6 +812,20 @@ function Get-NrptPlan {
         if (Get-Command Get-DnsClientNrptRule -ErrorAction SilentlyContinue) {
             $existing = @(Get-DnsClientNrptRule -Name $name -ErrorAction SilentlyContinue) | Select-Object -First 1
         }
+        # Set-StrictMode -Version Latest is in force, so a missing property is a
+        # terminating error, not $null. Read-BlockRules is given a path by the
+        # operator, so a hand-written rule set may omit any of these. Resolve the
+        # value or resolve to empty - never let the planner throw on a rule the
+        # refusal path was supposed to describe.
+        $purpose  = ''
+        if ($r.PSObject.Properties['purpose'])  { $purpose  = [string]$r.purpose }
+        $breaks   = ''
+        if ($r.PSObject.Properties['breaks_if_wrong']) { $breaks = [string]$r.breaks_if_wrong }
+        $rollback = ''
+        if ($r.PSObject.Properties['rollback']) { $rollback = [string]$r.rollback }
+        $collateral = @()
+        if ($r.PSObject.Properties['collateral']) { $collateral = @($r.collateral) }
+
         $plan += [pscustomobject]@{
             RuleId    = [string]$r.id
             Name      = $name
@@ -802,10 +833,10 @@ function Get-NrptPlan {
             Existed   = ($null -ne $existing)
             PriorValue = if ($null -ne $existing) { (@($existing.NameServers) -join ',') } else { $null }
             Action    = if ($null -ne $existing) { 'overwrite' } else { 'create' }
-            Purpose   = [string]$r.purpose
-            Breaks    = [string]$r.breaks_if_wrong
-            Rollback  = [string]$r.rollback
-            Collateral = @($r.collateral)
+            Purpose   = $purpose
+            Breaks    = $breaks
+            Rollback  = $rollback
+            Collateral = $collateral
         }
     }
     return $plan
@@ -1052,7 +1083,12 @@ function Invoke-Phase {
             }
 
             foreach ($p in $plan) {
-                if (-not $PSCmdlet.ShouldProcess($p.Namespace, ("Apply NRPT block {0}" -f $p.Name))) { continue }
+                # No ShouldProcess here. Invoke-Phase does not declare
+                # SupportsShouldProcess, so there is no inner gate to consult;
+                # S5 is Mutating=$true, so the driver already gated this whole phase
+                # once at ConfirmImpact=High. A second inner gate would either throw
+                # or, worse, silently prompt twice and let an operator decline only
+                # half the plan. One gate, at the outer boundary.
 
                 # Journal BEFORE the write, carrying the prior value. An overwrite
                 # of an existing rule is reversible; a create is reversible by

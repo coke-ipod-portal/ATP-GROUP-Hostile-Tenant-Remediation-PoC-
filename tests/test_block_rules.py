@@ -295,6 +295,58 @@ class RollbackTest(unittest.TestCase):
                           f"{r['id']} rollback does not name the rule to remove")
 
 
+class PlanEmittabilityTest(unittest.TestCase):
+    """A rule that reaches the planner must be describable by the planner.
+
+    Review 2026-12-04: Get-NrptPlan read $r.purpose, $r.breaks_if_wrong,
+    $r.rollback and $r.collateral directly. Under Set-StrictMode -Version Latest
+    a missing property terminates the script, and Read-BlockRules accepts an
+    operator-supplied -BlockRulePath, so a hand-written rule set could crash the
+    run at the moment it was trying to describe the block. Emittability and
+    describability must be the same predicate.
+    """
+
+    def setUp(self):
+        self.incomplete = {
+            "id": "BR-900", "emittable": True, "namespace": "example.test",
+            "match_kind": "namespace", "layer": "nrpt", "source": ["R-0001"],
+            # purpose / breaks_if_wrong / rollback / collateral all absent, which
+            # is legal JSON and legal for Read-BlockRules' first version.
+        }
+
+    def test_rule_missing_collateral_is_not_plannable(self):
+        doc = load()
+        budget = ("purpose", "breaks_if_wrong", "rollback", "collateral")
+        for r in doc["rules"]:
+            if not r.get("emittable"):
+                continue
+            for f in budget:
+                self.assertIn(f, r, f"{r['id']} is emittable but has no {f}; "
+                                    "the planner would throw under StrictMode")
+
+    def test_every_emittable_field_the_planner_reads_is_guarded_in_source(self):
+        """Text check: the planner must ask before reading, or never read."""
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        plan = src.split("function Get-NrptPlan", 1)[1].split("\nfunction ", 1)[0]
+        for key in ("purpose", "breaks_if_wrong", "rollback", "collateral"):
+            self.assertIn(f"PSObject.Properties['{key}']", plan,
+                          f"Get-NrptPlan reads {key} without a property guard")
+
+    def test_only_one_shouldprocess_gate_exists(self):
+        """Invoke-Phase cannot gate: it declares no SupportsShouldProcess.
+
+        The driver gates Mutating phases once. A second inner gate would either
+        throw or prompt twice and let an operator decline half a plan.
+        """
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        self.assertEqual(src.count("$PSCmdlet.ShouldProcess"), 1)
+        self.assertIn("SupportsShouldProcess = $true", src)
+
+    def test_s5_stays_gated_because_it_stays_mutating(self):
+        src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        self.assertRegex(src, r"Id = 'S5';[^\n]*Mutating = \$true")
+
+
 class MutationTest(unittest.TestCase):
     """The checks must be able to fail (PB-0023)."""
 

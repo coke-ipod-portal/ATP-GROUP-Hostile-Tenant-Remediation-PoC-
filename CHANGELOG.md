@@ -21,6 +21,37 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 - `tests/test_emit.py` (13 tests): disposition logic mirrored in Python, plus
   source assertions for read-back, journal-order, and the network ban.
 
+### Added
+- `V-101` assertions for the S5 mutating path: exactly one `$PSCmdlet.ShouldProcess`
+  gate may exist in the file, `S5` must stay `Mutating = $true`, every optional
+  field `Get-NrptPlan` reads must be property-guarded, and `Read-BlockRules` must
+  refuse an emittable rule with no collateral budget. Mutation-tested 8/8.
+- `tests/test_block_rules.py::PlanEmittabilityTest` (4 tests): emittability and
+  describability must be the same predicate.
+
+### Fixed
+- **A phantom confirmation gate.** `Invoke-Phase` called
+  `$PSCmdlet.ShouldProcess`. It has `[Parameter()]` attributes, so it *is* an
+  advanced function and `$PSCmdlet` is non-null, so the call looked valid — but
+  `ShouldProcess` is only wired when the function's own `CmdletBinding` declares
+  `SupportsShouldProcess`, which it does not. `S5` is `Mutating = $true`, so the
+  driver had already gated the whole phase at `ConfirmImpact = 'High'`; the inner
+  gate would at best prompt twice and let an operator decline half a plan (PB-0038).
+- **StrictMode-terminating property reads.** `Get-NrptPlan` read `$r.purpose`,
+  `$r.breaks_if_wrong`, `$r.rollback` and `$r.collateral` bare under
+  `Set-StrictMode -Version Latest`, while `Read-BlockRules -BlockRulePath` accepted
+  a hand-written rule set omitting any of them — so a rule set with no collateral
+  budget would crash the run at the moment it tried to describe the block's blast
+  radius. All four reads are now guarded, and `Read-BlockRules` refuses such a rule
+  outright (PB-0039).
+- **Two unsound checks inside the fix for unsound checks.** The new
+  collateral-budget assertion tested for the identifier `missingBudget` rather than
+  `if ($missingBudget.Count -gt 0) {` — PB-0035 repeated one day later; and the
+  `ShouldProcess` assertion sliced the file on a token that also matched the
+  slice's own delimiter, producing an empty region that could never contain the
+  fault, so it passed every mutation. Both replaced with whole-file counts and
+  literal conditions, then mutation-tested 8/8 (PB-0040).
+
 ### Fixed
 - **A validator that matched a keyword instead of a guard.** V-101's first
   version searched `Read-BlockRules` for the string `emittable`; the mutation
