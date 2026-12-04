@@ -53,9 +53,9 @@
   "G-025": "PASSING"
  },
  "guards_summary": {
-  "FAILING": 1,
-  "PASSING": 11,
-  "PLANNED": 8
+  "FAILING": 0,
+  "PASSING": 35,
+  "PLANNED": 2
  },
  "implementation": {
   "implemented_phases": [
@@ -73,30 +73,30 @@
   ]
  },
  "lab_attestation": null,
- "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them.",
+ "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them. Digests and counts here are checked against the repository by V-109; a stale record fails the build rather than reading as audited.",
  "runtime": {
   "block_rules_sha256": "350256bb300e56180659656ed52c1ccea1fc847c10f1d3b139a5c589cd85f457",
-  "check_count": 41,
+  "check_count": 49,
   "check_split": {
    "fail": 0,
    "not_run": 3,
-   "pass": 42
+   "pass": 46
   },
   "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
   "merger_sha256": "cbf976244ba6d7e404c84ea1444ff2ebd16ee36d35585ae8b38af50ef26d2cfc",
-  "oracle_tier": "UNIT (Ran 161 tests in 0.250s + 44 python structural checks incl. tree-sitter PS parse); PS RUNTIME on Windows NOT RUN",
-  "po_c_bytes": 82719,
+  "oracle_tier": "UNIT (Ran 198 tests) + 49 python structural checks incl. tree-sitter PS parse; PS RUNTIME on Windows NOT RUN",
+  "po_c_bytes": 88385,
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
-  "po_c_lines": 1722,
-  "po_c_sha256": "fdd4fa970c5cf1fd7e9c2d98b75206e854a74ebf834fc93f1b36888158778e1e",
-  "research_sha256": "de180ef6bf0bf05e6aac8162169c1787177bd4ed8d9a1c5c6fa2ac773d92c843",
+  "po_c_lines": 1842,
+  "po_c_sha256": "9aa55a05cbb70d92b796a69e019265237d2cde74c7b0b8e9e958c20e1d14ee35",
+  "research_sha256": "c981b2e6769a4c13657cf069145d6838958854b285b73ad557f84dd3adb84c84",
   "runbook_sha256": "ea5a1b22a665e938b89c08f9f9e07624e805d67f207c7a4085d0801c34ad7788",
-  "s1_coverage_sha256": "86907154336a2a247b1968d60c44cf65403509efa03358f480af893e08db26b1",
+  "s1_coverage_sha256": "ff05c2bb7bb0a612d42e4bb65d93a808e7c23c50c91d7b1b29560a399c10cee8",
   "state_tool_sha256": "8ba2e1667b1f14254114c71cc36aa48ef27ff6463d789b8c8e2cbcaf861e9f4b",
-  "test_suite": "Ran 187 tests in 0.267s",
+  "test_suite": "Ran 198 tests",
   "test_suite_exit": 0,
   "validator_exit": 0,
-  "validator_sha256": "d1e245b78a49d4c091715cdd069fc634c0c6aa9e7e00ec457ea6aa56d06952bd"
+  "validator_sha256": "9d107ba60c8358e84c91f6d792b3110c99f45d15e8e6f5b9c0e1cb1001456c9f"
  },
  "schema": "1"
 }

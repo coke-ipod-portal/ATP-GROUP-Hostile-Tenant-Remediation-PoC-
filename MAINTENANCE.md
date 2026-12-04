@@ -10,13 +10,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: S1 / Lap 3 — coverage matrix built; 14 of 18 rows lack a test.
+- cursor: S1 / Lap 3 (unchanged - 2026-12-04 was a STABILIZATION turn, §6.9).
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: S1 partial (detector reviewed, fixture path fixed, matrix exists,
-  NEVER EXECUTED) · S7 complete · S8 strong (45 checks, 187 tests) · S5 reviewed
-  + runbook written, unrun · S2/S3/S10/S4/S6 not started
-- last 3 completed: S1 coverage matrix + V-104 · S1 PS 5.1 static review + V-103 ·
-  `docs/RUNBOOK-LAB.md` + V-102
+- surface status: S1 **7 detectors, 0 executed** (never on Windows) · S7 complete
+  (L1) · S8 strong (49 checks, 198 tests) · S5 reviewed + runbook written, unrun ·
+  S2/S3/S10/S4/S6 not started · **S1 rows: 18 total, 9 lack a test, 7 have no
+  detector at all** (S1-05, S1-10, S1-11, S1-14, S1-15, S1-16, S1-17).
+- last 3 completed: S1-09 MDM certificates + 13/13 mutation matrix · S1-12
+  multi-account work/school bindings · S1-08 IME detection
 - open P1/P2: 1/3 · drift 2 (normal work)
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
@@ -25,11 +26,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. **S1-06 MMP-C enumeration** — highest-severity gap. Contract calls a
-   surviving MMP-C channel a first-class persistence, and the PoC never looks for
-   it. Flip the matrix row to LOGIC only after the code and its test exist.
-2. **S1-13 dsregcmd fields** — the highest-value identity snapshot, currently
-   unread. Second gap by cost.
+1. **S1-14 PRT / WAM** — next highest-value gap. Research first: the PRT may not
+   be observable without SSPI calls, in which case the honest deliverable is a
+   documented negative, not a fake reader.
+2. **S1-15 NGC/WHfB, S1-16 .ppkg, S1-17 rogue-device artifacts** — remaining
+   S1 rows with no detector.
 3. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked; it raises no
    evidence level until a human runs it. Human step, queued not blocked.
 
@@ -42,8 +43,10 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - Rule now enforced by machine: nothing may mutate live state while inspecting it.
   V-090 replays in a temp copy; V-096 fails if the test suite dirties agent/ or
   validation/.
-- Stubbed: every detector. S1–S6 and S10 print `NOT IMPLEMENTED`. S7's rollback and
-  resume print `NOT IMPLEMENTED` after verifying the chain.
+- Real detectors now exist: S1 has 7 (MDM certs, IME, MMP-C, WorkplaceJoin,
+  dsregcmd parser, enrollment types, fixture reader). Stubbed: S2–S6 and S10 print
+  `NOT IMPLEMENTED`. S7's rollback and resume print `NOT IMPLEMENTED` after
+  verifying the chain.
 - Unverified: **all of it.** `pwsh` is absent, so not one line of this file has been
   parsed, let alone run. Every claim about its behaviour is `UNVERIFIED` until a
   human runs it on Windows.
@@ -71,16 +74,57 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 (none)
 
 ## DRIFT
-- turn 1 (2026-12-04): false_claims 0 · contested_reliance 0 · repeated_lesson 0 · guard_regressions 0 · unsourced_constants 0 · stalled_turns 0 · advisory_debt 3 · contract_hash_unlogged 0 → **drift 3** (note only; substrate bootstrap).
-- turn 2 (2026-12-04): drift **3** (advisory_debt 3). Two self-inflicted check defects (V-021 proxy, V-026 greedy regex).
-- turn 3 (2026-12-04): drift **3** (advisory_debt 3). Three self-inflicted defects this turn: silent-write precedence bug (PB-0010), V-090 mutating what it verified (PB-0011), V-096 comparing to HEAD instead of before/after (PB-0011). All three were found by tests written in the same turn, and all three are now two-sided guards.
+- Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; the
+  source of truth is `python3 tools/state.py drift`, never this list).
+
+- turn 01 (2026-12-04T01, BOOTSTRAP): **drift 3** — advisory_debt 3
+- turn 02 (2026-12-04T02, BOOTSTRAP): **drift 3** — advisory_debt 3
+- turn 03 (2026-12-04T03, BOOTSTRAP): **drift 3** — advisory_debt 3
+- turn 04 (2026-12-04T04, BOOTSTRAP): **drift 11** — advisory_debt 8 · false_claims 1
+- turn 05 (2026-12-04T05, STABILIZATION): **drift 10** — advisory_debt 7 · false_claims 1
+- turn 06 (2026-12-04T06, STABILIZATION): **drift 9** — advisory_debt 6 · false_claims 1
+- turn 07 (2026-12-04T07, STABILIZATION): **drift 5** — advisory_debt 5
+- turn 08 (2026-12-04T08, STABILIZATION): **drift 4** — advisory_debt 4
+- turn 09 (2026-12-04T09, STABILIZATION): **drift 3** — advisory_debt 3
+- turn 10 (2026-12-04T10, ADOPT): **drift 2** — advisory_debt 2
+- turn 11 (2026-12-04T11, ADOPT): **drift 2** — advisory_debt 2
+- turn 12 (2026-12-04T12, ADOPT): **drift 2** — advisory_debt 2
+- turn 13 (2026-12-04T16, ADOPT): **drift 2** — advisory_debt 2
+- turn 14 (2026-12-04T17, ADOPT): **drift 3** — advisory_debt 3
+- turn 15 (2026-12-04T18, ADOPT): **drift 2** — advisory_debt 2
+- turn 16 (2026-12-04T19, ADOPT): **drift 2** — advisory_debt 2
+- turn 17 (2026-12-04T20, ADOPT): **drift 2** — advisory_debt 2
+- turn 18 (2026-12-04T21, ADOPT): **drift 2** — advisory_debt 2
+- turn 19 (2026-12-04T22, ADOPT): **drift 2** — advisory_debt 2
+- turn 20 (2026-12-04T23, ADOPT): **drift 2** — advisory_debt 2
+- turn 21 (2026-12-04T00, ADOPT): **drift 2** — advisory_debt 2
+- turn 22 (2026-12-04T00, STABILIZATION): **drift 3** — advisory_debt 3
+
+- **Standing note (stabilization, §6.9):** five false statements coexisted with a
+  GREEN build — HANDOFF's duplicate `last green:` naming a five-turn-old head and
+  24/20 lines; this file's 14-vs-9 gaps, 187-vs-198 tests, "RESEARCH.jsonl empty"
+  over 12 claims, and a DRIFT history ending at turn 3; records.json's 41 checks,
+  187 tests, stale PoC digest and a guards_summary disagreeing with GUARDS.json.
+  V-106–V-109 now catch each class. Shared cause: the checks asked whether a
+  STRING appeared, not whether the NUMBER was true — PB-0054 applied to prose.
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl` empty. Contract §15 is the inherited baseline and is **not** claimed as verified by this repository: no claim has been re-retrieved and recorded yet. First R-Cycle (`R-0001`+) must start with the §15 L1-SOURCED list, oldest-most-consequential first.
-- Watchlist class checked this turn: **none** (bootstrap turn; no searches spent).
+- `agent/RESEARCH.jsonl`: **12 claims, 11 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+  enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
+  scopes, IME lifecycle, and MDM certificate placement/issuers.
+- R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and
+  was never rotated onto; V-106 now catches that class. It backs no `# SRC:`
+  constant.
+- **Standing weakness:** R-0012's two issuer CNs (`Microsoft Intune MDM Device CA`,
+  `Microsoft Intune Device Management Device CA`) rest on community write-ups plus
+  the CSP node structure. No Microsoft page retrieved states the CN literals. If
+  they are wrong, S1-09 silently matches nothing — the code's own Note says so.
+- Watchlist class checked this turn: **none** (stabilization turn, §6.9; research
+  suspended by contract). Searches spent: 0 of 5.
 
 ## LAB-READINESS
-Gate (§11.2) **not met**. S1–S6/S10 are L0 (stubs). S7 is L1. S8 is L1. No phase
+Gate (§11.2) **not met**. S1 detectors exist but are L0 on behaviour - not one
+has run on Windows. S2–S6/S10 are L0 (stubs). S7 is L1. S8 is L2. No phase
 has produced a single observation of a real system.
 Prerequisites (§11.3) unmet and unrecorded. Nothing in this repository may be
 executed against a device yet — and note that even a fully green validator here

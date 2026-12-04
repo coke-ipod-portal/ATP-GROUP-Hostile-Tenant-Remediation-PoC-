@@ -1201,6 +1201,209 @@ def check_ps_object_shape_parity(report):
                           "(HEURISTIC: first-level keys of [pscustomobject] return literals)"))
 
 
+def check_research_expiry(report):
+    """V-106: an expired claim may not still read VALID.
+
+    §7.4: "Any expired claim backing a hardcoded constant fails the validator
+    until re-verified or the constant is removed." V-042 only checks that an
+    entry's STATUS string is 'VALID' - it never compares expires_on to today, so
+    a claim that lapsed nine months ago keeps its VALID label and keeps backing
+    a constant. R-0004 (expired 2026-03-04) was still VALID and still cited by
+    # SRC: in the PoC when this check was written.
+
+    Ledgers are append-only (§5.2), so the fix is not to rewrite history: an
+    expired claim gets status EXPIRED and the constant loses its constant, or a
+    superseding claim is appended. Absence of expiry data is also a failure -
+    a claim with no expiry cannot be rotation-checked (§7.3).
+    """
+    import datetime as _dt
+    p = ROOT / "agent" / "RESEARCH.jsonl"
+    if not p.exists():
+        report.add(Result("V-106", "§7.4", "NOT RUN", "agent/RESEARCH.jsonl absent"))
+        return
+    entries, errors = parse_jsonl(p)
+    if errors:
+        report.add(Result("V-106", "§7.4", "FAIL", errors[0]))
+        return
+    today = _dt.date.today()
+    bad = []
+    for e in entries:
+        if e.get("status") != "VALID":
+            continue
+        raw = e.get("expires_on")
+        try:
+            exp = _dt.date.fromisoformat(str(raw))
+        except (TypeError, ValueError):
+            bad.append(f"{e.get('id')}: unparseable expires_on {raw!r}")
+            continue
+        if exp <= today:
+            bad.append(f"{e.get('id')}: expired {exp} but status is VALID")
+    report.add(Result("V-106", "§7.4",
+                      "FAIL" if bad else "PASS",
+                      f"{len(bad)} stale VALID claim(s): {bad[:2]}" if bad
+                      else f"{len(entries)} claims, none expired while VALID"))
+
+
+def check_memory_freshness(report):
+    """V-107: the STATE-INDEX must not claim a measurement the repo contradicts.
+
+    MAINTENANCE.md is the first file a rotated model reads (§3.1 step 4). On
+    2026-12-04 it said "14 of 18 rows lack a test" when the matrix said 9, "187
+    tests" when the suite ran 198, "RESEARCH.jsonl empty" when it held 12 claims,
+    and its DRIFT section stopped at turn 3 while TURNLOG held 21 entries. Every
+    one of those is a number the repository can produce for itself, and every one
+    of them was wrong at the same time the validator was GREEN.
+
+    This check compares only MACHINE-DERIVABLE claims, quoted from the document.
+    It deliberately cannot check prose. Scope: how many rows lack a test, the
+    unittest count, whether RESEARCH is described as empty, and the turn count.
+    """
+    maint = ROOT / "MAINTENANCE.md"
+    if not maint.exists():
+        report.add(Result("V-107", "§5, §13.0", "NOT RUN", "MAINTENANCE.md absent"))
+        return
+    text = maint.read_text(encoding="utf-8")
+    bad = []
+
+    # 1. row count without a test
+    data = ROOT / "docs" / "s1-coverage.json"
+    if data.exists():
+        rows = json.loads(data.read_text(encoding="utf-8")).get("rows") or []
+        real_gaps = sum(1 for r in rows if not r.get("test"))
+        # Two accepted phrasings, because the document changed wording after this
+        # check was written and mutation M5 ("9 lack a test" -> "14 lack a test")
+        # went unseen: the pattern only matched the "N of M rows lack a test" form.
+        # A rule that recognises exactly the wording you happened to write is a
+        # test of your imagination (PB-0049).
+        found = 0
+        for pat in (r"(\d+)\s+of\s+(\d+)\s+rows\s+lack\s+a\s+test",
+                    r"(\d+)\s+lack\s+a\s+test"):
+            for m in re.finditer(pat, text):
+                found += 1
+                n = int(m.group(1))
+                if n != real_gaps:
+                    bad.append(f"claims {n} of {len(rows)} rows lack a test, matrix says {real_gaps}")
+        if not found:
+            # Silence must not pass: §13.0 makes the S1 gap count a required
+            # STATE-INDEX number, so a document that states none is non-compliant,
+            # not merely quiet.
+            bad.append(f"STATE-INDEX states no row-gap count (matrix says {real_gaps} lack a test)")
+
+    # 2. unittest count, if the document states one
+    m = re.search(r"\b(\d+)\s+tests\b", text)
+    if m:
+        claimed = int(m.group(1))
+        # count def test_ across tests/ without running them
+        actual = 0
+        for f in sorted((ROOT / "tests").glob("*.py")):
+            actual += len(re.findall(r"^\s+def test_", f.read_text(encoding="utf-8"), re.MULTILINE))
+        # subtract helper-only matches: none today, but scope is documented above
+        if actual and claimed != actual:
+            bad.append(f"claims {claimed} tests, tests/ defines {actual}")
+
+    # 3. "RESEARCH.jsonl empty" while claims exist.
+    # Scoped to the RESEARCH-SNAPSHOT section: the DRIFT history legitimately
+    # QUOTES the old false claim ("says RESEARCH.jsonl is empty") when describing
+    # the defect, and a whole-file scan fired on the confession rather than the
+    # sin. A check that cannot tell a claim from a report of that claim is the
+    # PB-0054 family again.
+    rp = ROOT / "agent" / "RESEARCH.jsonl"
+    if rp.exists():
+        claims, _ = parse_jsonl(rp)
+        snap = text.split("## RESEARCH-SNAPSHOT")[1] if "## RESEARCH-SNAPSHOT" in text else ""
+        snap = snap.split("## ")[0] if snap else ""
+        if claims and re.search(r"RESEARCH\.jsonl`?\s*(?:is|:)\s*empty", snap):
+            bad.append(f"RESEARCH-SNAPSHOT says RESEARCH.jsonl is empty, it holds {len(claims)} claims")
+
+    # 4. DRIFT must be current: it is the §6.9 record the next model trusts.
+    #
+    # My first version required the ledger's verbatim turn id ("2026-12-04T00")
+    # to appear in the DRIFT text. It never can: the ledger's turn ids are not
+    # ordered lexicographically (T00 is written after T23) and DRIFT uses human
+    # labels ("turn 22"). So the check demanded something no correct document
+    # would satisfy - a check that fails an honest repo is worse than none.
+    # Correct oracle: the newest drift DELTA BATCH must be reflected. Batch files
+    # are timestamp-ordered by name, and §6.3 makes one per turn.
+    tp = ROOT / "agent" / "TURNLOG.jsonl"
+    dp = sorted((ROOT / "agent" / "deltas").glob("*.json"))
+    if tp.exists() and dp:
+        turns, _ = parse_jsonl(tp)
+        drift_part = text.split("## DRIFT")[1] if "## DRIFT" in text else ""
+        if drift_part and turns:
+            covered = len(re.findall(r"^- turn ", drift_part, re.MULTILINE))
+            if covered < len(turns):
+                bad.append(f"DRIFT covers {covered} turns, TURNLOG holds {len(turns)}")
+
+    report.add(Result("V-107", "§5, §13.0",
+                      "FAIL" if bad else "PASS",
+                      "; ".join(bad[:3]) if bad else "STATE-INDEX numbers match the repository"))
+
+
+def check_handoff_is_current(report):
+    """V-108: HANDOFF.md must be structurally single-valued and point at real HEAD.
+
+    V-072 only asserts three substrings EXIST somewhere in the file. That is
+    satisfied by a file with two 'last green:' lines, one of them naming a commit
+    five turns old. On 2026-12-04 HANDOFF.md held exactly that: my own scripted
+    edit replaced line 0 and left the old line in place, V-072 passed, and the
+    next model would have read a stale HEAD as current.
+
+    §5.4 mandates ONE line per key and a head that reflects reality.
+    """
+    handoff = ROOT / "HANDOFF.md"
+    if not handoff.exists():
+        report.add(Result("V-108", "§5.4", "NOT RUN", "HANDOFF.md absent"))
+        return
+    lines = handoff.read_text(encoding="utf-8").splitlines()
+    bad = []
+
+    # 1. one line per mandated key (§5.4 shape, keys are line-leading)
+    for key in ("cursor:", "last green:", "next action", "start command:"):
+        hits = [i for i, l in enumerate(lines) if l.strip().startswith(key)]
+        if len(hits) > 1:
+            bad.append(f"{len(hits)} '{key}' lines (lines {[h + 1 for h in hits]})")
+        elif not hits:
+            bad.append(f"no '{key}' line")
+
+    # 2. the head named must be a commit this repository actually has
+    heads = [l for l in lines if l.strip().startswith("last green:")]
+    for line in heads:
+        m = re.search(r"head[:\s]+([0-9a-f]{7,40})", line)
+        if not m:
+            bad.append("last green line names no head")
+            continue
+        sha = m.group(1)
+        try:
+            # "The SHA exists somewhere in history" is NOT enough. The defect this
+            # check was written for was a head naming a commit five turns old, and
+            # that commit still resolves - mutation M1 walked straight past a
+            # resolve-only rule. The head must be HEAD, or one commit behind it
+            # (HANDOFF is written before the commit that contains it), and it must
+            # be an ancestor, never a divergent sibling.
+            anc = subprocess.run(["git", "merge-base", "--is-ancestor", sha, "HEAD"],
+                                 cwd=str(ROOT), capture_output=True)
+            if anc.returncode != 0:
+                bad.append(f"named head {sha} is not an ancestor of HEAD")
+                continue
+            behind = subprocess.run(["git", "rev-list", "--count", f"{sha}..HEAD"],
+                                    cwd=str(ROOT), capture_output=True, text=True)
+            n = int((behind.stdout or "0").strip() or 0)
+            if n > 1:
+                bad.append(f"named head {sha} is {n} commits behind HEAD "
+                           "(only the pre-commit lag of 1 is legitimate)")
+        except (OSError, ValueError):
+            bad.append("git unavailable - cannot verify head")
+            continue
+
+    # 3. line cap (§5.4: <= 20 lines)
+    if len(lines) > 20:
+        bad.append(f"{len(lines)}/20 lines")
+
+    report.add(Result("V-108", "§5.4",
+                      "FAIL" if bad else "PASS",
+                      "; ".join(bad[:3]) if bad else f"single-valued, head resolves, {len(lines)}/20 lines"))
+
+
 def check_s1_coverage(report):
     """V-104: the S1 coverage matrix must not claim coverage it does not have.
 
@@ -1335,17 +1538,107 @@ def check_no_network_identity_probe(report):
                           "(R-0009: the command itself requires network access to Entra)"))
 
 
+def verify_records(report: Report) -> None:
+    """V-109: validation/records.json must describe THIS repository, not a past one.
+
+    V-074 only proves the file is valid JSON. It is the artifact §4.6 and §13.0
+    rest on - the recorded runtime digests and check counts - and nothing
+    compared it to reality. On 2026-12-04 it claimed check_count 41 (runner said
+    48), test_suite "187 tests" (suite ran 198), po_c_sha256 fdd4fa97 (file
+    digested 9aa55a05), and guards_summary PASSING 11 (GUARDS.json had 35). A
+    stale record is worse than no record: it is a measurement that looks
+    audited.
+
+    Called AFTER the check loop because check_count includes this check.
+    """
+    rec = ROOT / "validation" / "records.json"
+    if not rec.exists():
+        return
+    try:
+        data = json.loads(rec.read_text(encoding="utf-8"))
+    except json.JSONDecodeError:
+        report.add(Result("V-109", "§4.6, §11", "FAIL", "records.json unparseable"))
+        return
+    bad = []
+    rt = data.get("runtime") or {}
+
+    def digest(path: Path) -> str:
+        import hashlib
+        return hashlib.sha256(path.read_bytes()).hexdigest()
+
+    for key, rel in (("po_c_sha256", "Invoke-AdversarialTenantIR.ps1"),
+                     ("research_sha256", "agent/RESEARCH.jsonl"),
+                     ("block_rules_sha256", "data/block-rules.json"),
+                     ("s1_coverage_sha256", "docs/s1-coverage.json")):
+        claimed = rt.get(key)
+        f = ROOT / rel
+        if claimed and f.exists():
+            actual = digest(f)
+            if actual != claimed:
+                bad.append(f"{key} {str(claimed)[:12]} != {actual[:12]}")
+
+    # the counts, against this run
+    c = report.counts
+    total = sum(c.values()) + 1          # +1: this result is not yet added
+    if rt.get("check_count") is not None and rt["check_count"] != total:
+        bad.append(f"check_count {rt['check_count']} != {total}")
+
+    # The SPLIT matters as much as the total: I regenerated records.json from a
+    # run taken BEFORE the file changed, so it recorded "45 pass, 1 fail" while
+    # the very next run was "46 pass, 0 fail" with the same 49 total. Total-only
+    # comparison called that current. (Caught in the same turn it was written.)
+    # NOTE the +1 on pass and the +0 on fail: records.json describes a GREEN run,
+    # and this check is part of the run it is describing. Comparing against the
+    # half-finished tally makes V-109 self-defeating - it recorded "1 fail", that
+    # fail was V-109 noticing the 1, and the record could never settle. The
+    # expected tally is the one that holds IF this check passes.
+    split = rt.get("check_split") or {}
+    expected = {"pass": c["PASS"] + 1, "fail": c["FAIL"], "not_run": c["NOT RUN"]}
+    for key, actual in expected.items():
+        if key in split and int(split[key]) != actual:
+            bad.append(f"check_split.{key} {split[key]} != {actual}")
+
+    # tests defined vs claimed
+    claimed_tests = str(rt.get("test_suite", ""))
+    m = re.search(r"(\d+)\s+tests", claimed_tests)
+    if m:
+        actual_tests = 0
+        for f in sorted((ROOT / "tests").glob("*.py")):
+            actual_tests += len(re.findall(r"^\s+def test_", f.read_text(encoding="utf-8"), re.MULTILINE))
+        if actual_tests and int(m.group(1)) != actual_tests:
+            bad.append(f"test_suite claims {m.group(1)}, tests/ defines {actual_tests}")
+
+    # guards summary vs the registry
+    gp = ROOT / "agent" / "GUARDS.json"
+    if gp.exists():
+        guards = json.loads(gp.read_text(encoding="utf-8")).get("guards", [])
+        real = {}
+        for g in guards:
+            real[str(g.get("status"))] = real.get(str(g.get("status")), 0) + 1
+        claimed = data.get("guards_summary") or {}
+        for status, n in claimed.items():
+            if int(n) != real.get(str(status).upper(), 0):
+                bad.append(f"guards_summary {status} {n} != {real.get(str(status).upper(), 0)}")
+
+    report.add(Result("V-109", "§4.6, §11",
+                      "FAIL" if bad else "PASS",
+                      "; ".join(bad[:3]) if bad else "recorded digests and counts match this repository"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite,
                check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage,
-               check_no_network_identity_probe):
+               check_no_network_identity_probe, check_research_expiry,
+               check_memory_freshness, check_handoff_is_current):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass
             report.add(Result("V-999", str(fn.__name__), "FAIL", f"check crashed: {exc}"))
+
+    verify_records(report)
 
     print("── VALIDATOR ─────────────────────────────────────────────────────────────")
     for r in report.results:

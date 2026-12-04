@@ -8,6 +8,34 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Fixed
+- **The substrate was lying while the validator was GREEN.** A stabilization turn
+  found five false statements that no check covered: `HANDOFF.md` carried two
+  `last green:` lines, the older naming a commit five turns stale, and ran 24/20
+  lines; `MAINTENANCE.md` claimed 14 row-gaps (actually 9), 187 tests (198), an
+  empty `RESEARCH.jsonl` (12 claims) and a DRIFT history ending at turn 3 (21);
+  `validation/records.json` claimed 41 checks, 187 tests, a stale PoC digest, and
+  a `guards_summary` disagreeing with `GUARDS.json`. Four checks now make each
+  class machine-caught, mutation-tested **16/16**:
+  - **V-106** — a claim may not carry `status: VALID` past its `expires_on`.
+    `R-0004` had been expired since 2026-03-04 and still read VALID.
+  - **V-107** — STATE-INDEX numbers must match the repository (gap count, test
+    count, "RESEARCH empty", DRIFT currency), with a required line for the gap
+    count rather than a silent pass.
+  - **V-108** — `HANDOFF.md` single-valued per key, ≤20 lines, and the named head
+    must be an **ancestor of HEAD within one commit** — resolve-only was not
+    enough, a real-but-stale SHA walked straight past it.
+  - **V-109** — `records.json` digests, check count, split, test count and guard
+    summary must describe *this* repository; the only check that accounts for
+    itself, so it compares against the tally that holds **if it passes**.
+- `R-0004` status corrected `VALID` → `EXPIRED` (it backs no `# SRC:` constant).
+
+### Changed
+- `MAINTENANCE.md` rewritten from live state: STATE-INDEX, PLAN-THIS-LAP,
+  IMPLEMENTED-VS-CLAIMED, DRIFT (all 22 turns regenerated from the ledger),
+  RESEARCH-SNAPSHOT and LAB-READINESS now describe the repository that exists.
+- `HANDOFF.md` rebuilt whole from the §5.4 template rather than patched.
+
 ### Added
 - **S1-09 MDM management certificates.** `Get-MdmCertificateInventory` opens
   `LocalMachine\My` **ReadOnly** and matches **both** issuing CAs - the classic
