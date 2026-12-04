@@ -1,5 +1,5 @@
 cursor: S2 / Lap 3 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: 8403848
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: ab928d8
 next action (single): S2 end-to-end exit audit - S2's EXIT criterion needs (a) a full-namespace enumeration attempt recorded as a coverage gap, (b) the Secure Boot PK/KEK/db/dbx READ-ONLY audit, and (c) the VM-vs-physical split written into README. Do (b) first: it is audit-only, needs no writes, and G-011 (no key-store write in the call graph) can go from PLANNED to PASSING in the same turn.
 start command: python3 tools/state.py && PATH=/tmp/tsvenv/bin:$PATH python3 tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift -- never hand-type a number (PB-0016, V-097, V-107). V-109 fails if validation/records.json digests go stale.
