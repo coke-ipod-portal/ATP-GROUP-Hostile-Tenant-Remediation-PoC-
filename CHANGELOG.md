@@ -22,6 +22,31 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   source assertions for read-back, journal-order, and the network ban.
 
 ### Added
+- **`docs/S1-COVERAGE.md`** — the §8 S1 EXIT coverage matrix, as a projection of
+  `docs/s1-coverage.json` rendered by `tools/s1_coverage.py`. 18 rows: 12 with no
+  detector at all, 2 holding a path string never queried, 14 without a test. The
+  EXIT condition is **not met**; the document exists to make that auditable
+  instead of arguable.
+- `V-104`: the matrix is current against its data source, every named test
+  resolves to a real file and function, no row claims evidence above L0 while
+  `lab_attestation` is null, and a `NONE` detector may not borrow a test.
+  Mutation-tested 5/5 with regeneration between mutation and validation.
+- `tests/test_enrollment_fixture.py::CoverageMatrixTest` (4 tests): matrix
+  non-trivial, named EXIT artifacts all present, projection current, no evidence
+  claim without attestation.
+
+### Fixed
+- **The matrix's own first draft borrowed a test it had no right to.** S1-17
+  (rogue-device artifacts) was listed with `tests/test_secret_matrix.py`, which
+  guards output *redaction*, not artifact *detection* — a detection row cannot
+  borrow a hygiene test. V-104 caught it while the row still claimed
+  `detector: NONE`. Corrected to no test.
+- **A mutation matrix that tested one rule five times.** All five V-104 mutations
+  also made the generated markdown stale, so the staleness rule fired first and
+  the four semantic rules never ran (PB-0048). Re-run with regeneration between
+  mutation and validation: each rule then fired on its own message.
+
+### Added
 - `V-103`: every return path of a function must yield the same `[pscustomobject]`
   shape, and every `$var.Field` a caller reads must be produced by the function
   that last assigned `$var` (source-ordered walk). Mutation-tested 5/5, including

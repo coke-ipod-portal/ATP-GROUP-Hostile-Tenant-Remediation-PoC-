@@ -216,6 +216,13 @@
    "pid": "PB-0044",
    "status": "PASSING",
    "where": "tools/validate.py::V-103 (return-shape parity across all paths + source-ordered producer/consumer field check; mutation-tested 5/5 incl. the original bug reverted 3 ways) + tests/test_enrollment_fixture.py::ReturnShapeTest"
+  },
+  {
+   "clause": "\u00a78 S1 EXIT",
+   "id": "G-031",
+   "pid": "PB-0047",
+   "status": "PASSING",
+   "where": "tools/validate.py::V-104 (matrix matches its data source; every named test resolves; no evidence claim above L0 without lab attestation; a NONE detector may not claim a test; mutation-tested 5/5 with regeneration so staleness cannot mask the semantic rule) + tests/test_enrollment_fixture.py::CoverageMatrixTest"
   }
  ],
  "version": 1

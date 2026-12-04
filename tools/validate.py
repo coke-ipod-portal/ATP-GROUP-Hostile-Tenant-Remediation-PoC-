@@ -1201,12 +1201,84 @@ def check_ps_object_shape_parity(report):
                           "(HEURISTIC: first-level keys of [pscustomobject] return literals)"))
 
 
+def check_s1_coverage(report):
+    """V-104: the S1 coverage matrix must not claim coverage it does not have.
+
+    §8 S1 EXIT requires an artifact x detector x remediation x test x evidence
+    matrix with zero rows lacking a test. This check does not enforce the EXIT
+    condition - it cannot, the rows genuinely lack tests. It enforces that the
+    DOCUMENT IS TRUE, which is the only part a machine can settle:
+
+    1. the generated markdown matches the JSON it claims to be generated from;
+    2. every row's named test actually exists, by file and function name;
+    3. a row may not claim evidence above L0 while lab_attestation is null -
+       that is the assertion that turns a matrix into a lie;
+    4. a detector of NONE may not name a test that implies detection.
+    """
+    data = ROOT / "docs" / "s1-coverage.json"
+    gen = ROOT / "docs" / "S1-COVERAGE.md"
+    if not data.exists():
+        report.add(Result("V-104", "§8 S1 EXIT", "FAIL", "docs/s1-coverage.json absent"))
+        return
+    doc = json.loads(data.read_text(encoding="utf-8"))
+    rows = doc.get("rows") or []
+    bad = []
+
+    # 1. the projection is current
+    sys.path.insert(0, str(ROOT / "tools"))
+    import s1_coverage
+    if not gen.exists():
+        bad.append("docs/S1-COVERAGE.md absent - run tools/s1_coverage.py")
+    elif gen.read_text(encoding="utf-8") != s1_coverage.render(doc):
+        bad.append("S1-COVERAGE.md is stale against s1-coverage.json")
+
+    # 3. evidence claim ceiling
+    records = json.loads((ROOT / "validation" / "records.json").read_text(encoding="utf-8"))
+    attested = records.get("lab_attestation") is not None
+    for r in rows:
+        ev = str(r.get("evidence", "L0"))
+        if ev != "L0" and not attested:
+            bad.append(f"{r.get('id')}: claims {ev} but no lab attestation exists")
+
+    # 2. every named test resolves
+    for r in rows:
+        tname = r.get("test")
+        if not tname:
+            continue
+        if "::" not in tname:
+            bad.append(f"{r.get('id')}: test reference {tname!r} is not file::name")
+            continue
+        # Format is file::Class::method or file::method. The FILE is the first
+        # segment and the function is the last; taking [-2] made the class name
+        # look like a filename and every row failed (2026-12-04).
+        parts = tname.split("::")
+        fpart, func = parts[0], parts[-1]
+        src = ROOT / fpart
+        if not src.exists():
+            bad.append(f"{r.get('id')}: test file {fpart} does not exist")
+        elif f"def {func}(" not in src.read_text(encoding="utf-8"):
+            bad.append(f"{r.get('id')}: {fpart} has no def {func}")
+
+    # 4. NONE detector must not carry a test (it would imply detection)
+    for r in rows:
+        if str(r.get("detector", "")).startswith("NONE") and r.get("test"):
+            bad.append(f"{r.get('id')}: detector NONE but a test is claimed")
+
+    if bad:
+        report.add(Result("V-104", "§8 S1 EXIT", "FAIL", "; ".join(bad[:3])))
+    else:
+        gaps = sum(1 for r in rows if not r.get("test"))
+        report.add(Result("V-104", "§8 S1 EXIT", "PASS",
+                          f"{len(rows)} rows, {gaps} without a test (gap COUNT is a fact about "
+                          "S1, not a defect in this check); every evidence claim <= L0 or attested"))
+
+
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite,
-               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity):
+               check_journal_schema_agreement, check_block_rules, check_s5_emission, check_runbook, check_ps_object_shape_parity, check_s1_coverage):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

@@ -161,3 +161,39 @@ class ReturnShapeTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+class CoverageMatrixTest(unittest.TestCase):
+    """The S1 coverage matrix must stay truthful as the surface changes.
+
+    It is the §8 S1 EXIT artifact, so it is also the most tempting place to let
+    a gap quietly disappear: deleting a row is easier than implementing it.
+    """
+
+    def setUp(self):
+        self.data = json.loads((ROOT / "docs" / "s1-coverage.json").read_text(encoding="utf-8"))
+        self.rows = self.data["rows"]
+
+    def test_matrix_is_not_empty(self):
+        self.assertGreaterEqual(len(self.rows), 10, "a coverage matrix with a handful of rows is theatre")
+
+    def test_contract_exit_artifacts_are_all_represented(self):
+        # §8 S1 names these explicitly; a row cannot be dropped by editing the file.
+        blob = json.dumps(self.rows).lower()
+        for needle in ("mmpc", "intunemanagementextension", "workplacejoin",
+                       "dsregcmd", "pushlaunch", "dmmap", "ngc"):
+            self.assertIn(needle, blob, f"{needle} vanished from the S1 coverage matrix")
+
+    def test_generated_markdown_matches_the_data(self):
+        import sys
+        sys.path.insert(0, str(ROOT / "tools"))
+        import s1_coverage
+        gen = (ROOT / "docs" / "S1-COVERAGE.md").read_text(encoding="utf-8")
+        self.assertEqual(gen, s1_coverage.render(self.data),
+                         "S1-COVERAGE.md is stale - run tools/s1_coverage.py")
+
+    def test_no_row_claims_evidence_without_attestation(self):
+        rec = json.loads((ROOT / "validation" / "records.json").read_text(encoding="utf-8"))
+        if rec.get("lab_attestation") is None:
+            for r in self.rows:
+                self.assertEqual(r["evidence"], "L0",
+                                 f"{r['id']} claims {r['evidence']} with no lab attestation")

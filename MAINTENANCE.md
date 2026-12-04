@@ -10,14 +10,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: S1 / Lap 3 — detector reviewed, faults fixed, NEVER EXECUTED.
+- cursor: S1 / Lap 3 — coverage matrix built; 14 of 18 rows lack a test.
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: S1 partial (detector reviewed + fixture path fixed, never run on
-  Windows) · S7 complete · S8 strong (43 checks, 151 tests) · S5 reviewed +
-  runbook written, unrun · S2/S3/S10/S4/S6 not started
-- last 3 completed: S1 PS 5.1 static review + V-103 · `docs/RUNBOOK-LAB.md` +
-  V-102 · S5 PS 5.1 static review
-- open P1/P2: 1/2 · drift 2 (normal work)
+- surface status: S1 partial (detector reviewed, fixture path fixed, matrix exists,
+  NEVER EXECUTED) · S7 complete · S8 strong (44 checks, 155 tests) · S5 reviewed
+  + runbook written, unrun · S2/S3/S10/S4/S6 not started
+- last 3 completed: S1 coverage matrix + V-104 · S1 PS 5.1 static review + V-103 ·
+  `docs/RUNBOOK-LAB.md` + V-102
+- open P1/P2: 1/3 · drift 2 (normal work)
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
 
@@ -25,20 +25,20 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
-1. **S1-A1 coverage matrix** — §8 S1 EXIT requires artifact × detector ×
-   remediation × test × evidence level with zero rows lacking a test. Make it a
-   machine-checked table, not prose.
-2. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked but raises
-   no evidence level until a human runs it. Human step, queued not blocked.
-3. **S1 residual** — standing blocker: no Windows host. `Get-EnrollmentInventory`
-   has never read a real registry.
+1. **S1-06 MMP-C enumeration** — highest-severity gap. Contract calls a
+   surviving MMP-C channel a first-class persistence, and the PoC never looks for
+   it. Flip the matrix row to LOGIC only after the code and its test exist.
+2. **S1-13 dsregcmd fields** — the highest-value identity snapshot, currently
+   unread. Second gap by cost.
+3. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked; it raises no
+   evidence level until a human runs it. Human step, queued not blocked.
 
 ## IMPLEMENTED-VS-CLAIMED (read this before believing any output)
 - Real: mode/gate stack, tenant binding, `Test-IsElevated`, journal creation, hash-chained
   entries, chain verification with fail-closed refusal, reversible/irreversible plan
   split, `-PlanOnly`/`-WhatIf`, exit codes 2/3/4.
 - Real (tooling): `tools/playbook.py` deterministic delta merger (12 entries replayed
-  from 3 deltas, 18 unittest tests, idempotent), `tools/validate.py` 43 checks.
+  from 3 deltas, 18 unittest tests, idempotent), `tools/validate.py` 44 checks.
 - Rule now enforced by machine: nothing may mutate live state while inspecting it.
   V-090 replays in a temp copy; V-096 fails if the test suite dirties agent/ or
   validation/.
