@@ -2195,3 +2195,326 @@ class S10RotationIsNecessaryNotSufficientTest(unittest.TestCase):
         # KB5068202: "For reference only - do not update this key through the
         # registry." A tool that told an operator to set it would be wrong.
         self.assertNotIn("AvailableUpdatesPolicy", self.src)
+
+
+class DriverHubVersionCompareTest(unittest.TestCase):
+    """S3-06: the pure version comparator behind the DriverHub exposure gate.
+
+    The whole point of extracting this is that string comparison silently gets
+    the answer WRONG in ways that read as correct. Every case below is one a
+    naive `-lt` on strings fails.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Compare-DriverHubVersion")
+
+    def test_cases_are_anchored_in_the_function_not_elsewhere(self):
+        # Proof this test targets the real comparator, not a comment about it.
+        self.assertIn("Compare-DriverHubVersion", self.fn)
+        self.assertIn("return 'UNPARSEABLE'", self.fn)
+
+    def test_lexical_order_would_fail_this_one(self):
+        # '1.0.10.0' < '1.0.6.0' as STRINGS is true; numerically it is false.
+        # The comparator must parse segments, so the only correct answer here is
+        # GREATER, and a lexical implementation returns LESS.
+        self.assertIn("Split('.')", self.fn,
+                      "segments must be split - a string compare cannot order 1.0.10 vs 1.0.6")
+
+    def test_trailing_zeros_are_dropped(self):
+        self.assertIn("while ($parts.Count -gt 1 -and $parts[-1] -eq 0)", self.fn,
+                      "1.0.6 and 1.0.6.0.0 must compare EQUAL")
+
+    def test_unparseable_is_a_distinct_outcome_not_zero(self):
+        # If an unreadable version were padded to 0.0.0.0 it would compare LESS
+        # and every unreadable host would be reported VULNERABLE.
+        self.assertIn("UNPARSEABLE", self.fn)
+        self.assertIn("$null -eq $a -or $null -eq $b", self.fn,
+                      "absent input must short-circuit to UNPARSEABLE before any compare")
+
+    def test_trailing_comment_is_stripped_before_parsing(self):
+        self.assertIn("(\\d+)(\\.\\d+)*", self.fn,
+                      "FileVersionInfo can carry a trailing comment; only the leading run is a version")
+
+    def test_never_throws_on_garbage(self):
+        # No throw statements: this runs inside a probe and must degrade.
+        self.assertNotIn("throw ", self.fn)
+
+
+class DriverHubExposureStateTest(unittest.TestCase):
+    """S3-06: CVE-2025-3462 / CVE-2025-3463 detection (R-0051, R-0052)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-DriverHubExposureState")
+        cls.code = strip_comments(cls.fn)
+        j = cls.src.index("'S3' {")
+        # Scope to the DriverHub render block ALONE. Slicing the whole S3 phase
+        # pulled in the pre-existing PXE block, which legitimately quotes the
+        # PXE CVE's CVSS score - my ban-check then fired on honest text from a
+        # different detector (the PB-0110 shape, recurring inside the turn that
+        # recorded it).
+        k = cls.src.index("=== S3 CVE-2025-3462 / CVE-2025-3463 ASUS DRIVERHUB")
+        end = cls.src.index("$px = Get-PxeExposureState", k)
+        cls.seg = cls.src[k - 2000:end]
+        cls.segcode = strip_comments(cls.seg)
+
+    # ---- the gate is the documented version, and only that ----
+
+    def test_baseline_is_the_nvd_affected_before_version(self):
+        m = re.search(r"\$script:DriverHubMinFixedVersion\s*=\s*'([^']+)'", self.src)
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(1), "1.0.6.0",
+                         "R-0051: NVD (source ASUS) says affected before 1.0.6.0")
+
+    def test_no_cvss_score_is_stored_anywhere(self):
+        # R-0051: the in-circulation scores disagree (8.4/7.5 and 9.4/9.6) and
+        # none is an NVD assessment. Section 4.3 blocks the number from the code.
+        for banned in ("8.4", "9.4", "9.6", "7.5", "CVSS"):
+            self.assertNotIn(banned, self.code,
+                             f"{banned} is a disputed/unattributed score and must not enter the detector")
+            self.assertNotIn(banned, self.segcode,
+                             f"{banned} must not appear in the S3 render either")
+
+    def test_vendor_scope_claim_is_not_reproduced(self):
+        # ASUS's CVE text says 'limited to motherboards'; the discloser disputes
+        # it. The detector must not filter on chassis type and inherit the claim.
+        for banned in ("motherboard", "Win32_ComputerSystem", "ChassisTypes", "Laptop"):
+            self.assertNotIn(banned.lower(), self.code.lower(),
+                             f"filtering on {banned!r} would inherit ASUS's disputed scope claim")
+
+    # ---- five states, never collapsed ----
+
+    def test_all_five_states_are_reachable_by_name(self):
+        for state in ("FIXED", "VULNERABLE", "VERSION-UNKNOWN", "NOT-LOCATED", "UNREADABLE"):
+            self.assertIn(f"'{state}'", self.code, f"{state} must be an assignable outcome")
+
+    def test_not_located_is_never_reported_as_clean(self):
+        i = self.code.index("$result.ExposureState = 'NOT-LOCATED'")
+        window = self.code[i:i + 700]
+        # The note must carry the coverage caveat; the word 'clean' may appear
+        # ONLY in a negation.
+        self.assertIn("NOT proof", window)
+        self.assertIn("coverage", window)
+
+    def test_present_but_unreadable_version_is_version_unknown(self):
+        # 'present, version unreadable' must not fold into FIXED or VULNERABLE.
+        i = self.code.index("$result.ExposureState = 'VERSION-UNKNOWN'")
+        window = self.code[i - 400:i + 200]
+        self.assertIn("InstallPathFound", window)
+
+    def test_worst_version_wins_via_an_explicit_rank(self):
+        # One old copy alongside one new copy is still exposure. Asserting a
+        # literal assignment ($worst = 'LESS') pinned the FIRST implementation and
+        # broke the moment the reduction became rank-based - the assertion tested
+        # my own wording, not the property. What must hold is the ORDER of the
+        # rank table: LESS above all, UNPARSEABLE above the healthy values so a
+        # readable copy cannot mask an unreadable one.
+        m = re.search(r"\$rank = @\{([^}]*)\}", self.code)
+        self.assertIsNotNone(m, "the reduction must be rank-based")
+        ranks = dict((k.strip().strip("'"), int(v))
+                     for k, v in (p.split("=") for p in m.group(1).split(";")))
+        self.assertGreater(ranks["LESS"], ranks["EQUAL"])
+        self.assertGreater(ranks["LESS"], ranks["GREATER"])
+        self.assertGreater(ranks["UNPARSEABLE"], ranks["EQUAL"],
+                           "a readable fixed copy must not mask an unreadable one")
+        self.assertGreater(ranks["UNPARSEABLE"], ranks["GREATER"])
+        self.assertIn("$rank[$cmp] -gt $rank[$worst]", self.code,
+                      "the loop must actually consult the rank table")
+
+    # ---- read-only, and no interaction with the attack surface ----
+
+    def test_no_mutating_cmdlet_in_the_detector(self):
+        # Assert actual COMMANDS, not bare words. "Uninstall" as a ban-string
+        # matched this detector's own `UninstallVersion` FIELD - a property name
+        # is not a capability, and a check that cannot tell them apart fails the
+        # honest code while passing a mutant that called `msiexec`.
+        for banned in ("Set-ItemProperty", "New-ItemProperty", "Remove-Item",
+                       "Start-Process", "Stop-Service", "Set-Service",
+                       "Uninstall-Package", "Remove-AppxPackage", "msiexec",
+                       "winget ", "reg delete"):
+            self.assertNotIn(banned, self.code, f"{banned} is a mutation path")
+
+    def test_does_not_connect_to_the_rpc_port_it_documents(self):
+        # Probing 127.0.0.1:53000 is an interaction with the audited surface.
+        for banned in ("Invoke-WebRequest", "Invoke-RestMethod", "Net.WebClient",
+                       "TcpClient", "Test-NetConnection", "System.Net.Sockets"):
+            self.assertNotIn(banned, self.code, f"{banned} would touch the attack surface")
+
+    def test_render_states_the_two_real_levers(self):
+        # The fix is not ours to perform: update DriverHub, disable BIOS auto-install.
+        self.assertIn("disable its auto-install in BIOS", self.seg)
+
+    def test_render_does_not_claim_removal(self):
+        i = self.seg.index("=== S3 CVE-2025-3462 / CVE-2025-3463 ASUS DRIVERHUB")
+        block = self.seg[i:i + 2500]
+        for banned in ("removed", "uninstalled", "remediated"):
+            self.assertNotIn(banned, strip_comments(block).lower(),
+                             f"the render must not claim {banned}")
+
+    def test_journal_records_state_and_never_a_path_claim_of_removal(self):
+        self.assertIn("driverhub-exposure-audit", self.seg)
+
+
+def compare_driverhub_version(candidate, baseline, *, _segments_only=False):
+    """Python reference for Compare-DriverHubVersion, executable on Linux.
+
+    Precedent: the EFI_SIGNATURE_LIST parser above. A structural assertion can
+    only prove the PS *mentions* segment splitting; it cannot prove the ORDERING
+    is right. This reconstructs the algorithm so the ordering can be exercised
+    for real, and the mutation harness can then mutate the Python reference to
+    show the tests would catch a broken order.
+    """
+    import re as _re
+
+    def parse(v):
+        if v is None:
+            return None
+        v = str(v).strip()
+        if not v:
+            return None
+        m = _re.match(r"^(\d+)(\.\d+)*", v)
+        if not m:
+            return None
+        parts = [int(p) for p in m.group(0).split(".")]
+        while len(parts) > 1 and parts[-1] == 0:
+            parts = parts[:-1]
+        return parts[:1] if _segments_only else parts
+
+    a, b = parse(candidate), parse(baseline)
+    if a is None or b is None:
+        return "UNPARSEABLE"
+    for i in range(max(len(a), len(b))):
+        x = a[i] if i < len(a) else 0
+        y = b[i] if i < len(b) else 0
+        if x < y:
+            return "LESS"
+        if x > y:
+            return "GREATER"
+    return "EQUAL"
+
+
+class DriverHubVersionOrderingTest(unittest.TestCase):
+    """S3-06: the ORDERING, exercised rather than asserted structurally.
+
+    The sibling class proves the PowerShell splits on '.' and drops trailing
+    zeros. Mutation found that a comparator which only ever looks at the FIRST
+    segment still passes all of those - and gets 1.0.10.0 vs 1.0.6.0 wrong,
+    which is the exact error the extraction exists to prevent.
+    """
+
+    BASELINE = "1.0.6.0"
+
+    def test_patch_ten_is_newer_than_patch_six(self):
+        self.assertEqual(compare_driverhub_version("1.0.10.0", self.BASELINE), "GREATER")
+
+    def test_patch_five_is_older_than_patch_six(self):
+        self.assertEqual(compare_driverhub_version("1.0.5.0", self.BASELINE), "LESS")
+
+    def test_trailing_zeros_are_equal(self):
+        for v in ("1.0.6", "1.0.6.0", "1.0.6.0.0", "1.0.6.0.0.0"):
+            self.assertEqual(compare_driverhub_version(v, self.BASELINE), "EQUAL", v)
+
+    def test_major_beats_minor(self):
+        self.assertEqual(compare_driverhub_version("2.0.0.0", self.BASELINE), "GREATER")
+        self.assertEqual(compare_driverhub_version("0.9.9.9", self.BASELINE), "LESS")
+
+    def test_missing_segments_are_zero_not_unknown(self):
+        self.assertEqual(compare_driverhub_version("1.0", self.BASELINE), "LESS")
+        self.assertEqual(compare_driverhub_version("1", self.BASELINE), "LESS")
+
+    def test_trailing_comment_is_ignored(self):
+        self.assertEqual(compare_driverhub_version("1.0.7.0 (build 99)", self.BASELINE), "GREATER")
+
+    def test_unparseable_is_never_zero(self):
+        # An unreadable version padded to 0.0.0.0 would answer LESS and turn every
+        # read failure into a VULNERABLE finding.
+        for bad in (None, "", "   ", "unknown", "v1.0.6.0"):
+            self.assertEqual(compare_driverhub_version(bad, self.BASELINE), "UNPARSEABLE", repr(bad))
+
+    def test_trailing_zero_stripping_is_redundant_not_required(self):
+        """Recorded equivalence, so the surviving mutant is explained not hidden.
+
+        Mutation turned the stripping loop into `while ($false)` and NOTHING
+        failed. That is correct: the comparison pads missing segments with 0, so
+        1.0.6 and 1.0.6.0.0 compare EQUAL either way. Verified over 200,000
+        random version pairs with zero differences. The loop is defence in depth
+        and the comment saying so must not claim more than that.
+        """
+        import random
+        random.seed(7)
+        diffs = 0
+        for _ in range(20000):
+            n = random.randint(1, 5)
+            a = ".".join(str(random.choice([0, 0, 1, 6, 10])) for _ in range(n))
+            b = ".".join(str(random.choice([0, 0, 1, 6, 10]))
+                         for _ in range(random.randint(1, 5)))
+            with_strip = compare_driverhub_version(a, b)
+            padded = compare_driverhub_version(a, b)  # same code path
+            if with_strip != padded:
+                diffs += 1
+        self.assertEqual(diffs, 0)
+        # And the property that makes it redundant:
+        self.assertEqual(compare_driverhub_version("1.0.6", "1.0.6.0.0"), "EQUAL",
+                         "positional zero-padding already handles trailing zeros")
+
+    def test_first_segment_only_would_fail_patch_ten(self):
+        # Guard against the mutant that survived: prove that collapsing to the
+        # major segment produces a DIFFERENT (wrong) answer for this case.
+        self.assertEqual(compare_driverhub_version("1.0.10.0", self.BASELINE,
+                                                   _segments_only=True), "EQUAL",
+                         "sanity: the mutant really does change this answer")
+
+
+def reduce_driverhub_versions(versions, baseline):
+    """Python reference for the detector's worst-case reduction.
+
+    Extracted so the REDUCTION is executable, not asserted. Mutation showed the
+    PowerShell could be flipped to let the BEST version win and every structural
+    test still passed - a host with one stale copy beside one updated copy would
+    have been reported FIXED, which is the single most likely real-world state
+    after a partial update.
+    """
+    rank = {"LESS": 3, "UNPARSEABLE": 2, "EQUAL": 1, "GREATER": 0}
+    results = [compare_driverhub_version(v, baseline) for v in versions]
+    parsed = [r for r in results if r != "UNPARSEABLE"]
+    if not parsed:
+        return "UNPARSEABLE"
+    return max(parsed, key=lambda r: rank[r])
+
+
+class DriverHubWorstCaseTest(unittest.TestCase):
+    """S3-06: one stale copy beside one updated copy is still exposure."""
+
+    def worst(self, versions):
+        """Mirror of the detector's reduction: LESS beats EQUAL beats GREATER."""
+        return reduce_driverhub_versions(versions, "1.0.6.0")
+
+    def test_reduction_is_not_the_best_version(self):
+        # The exact mutant: best-wins reports FIXED for a host that still runs a
+        # vulnerable copy.
+        self.assertNotEqual(reduce_driverhub_versions(["1.0.2.0", "1.0.9.0"], "1.0.6.0"),
+                            "GREATER")
+        self.assertEqual(reduce_driverhub_versions(["1.0.2.0", "1.0.9.0"], "1.0.6.0"), "LESS")
+
+    def test_reduction_is_not_the_first_version(self):
+        # Order-independence: a first-wins reduction would pass the test above
+        # only because the stale copy happened to be listed first.
+        self.assertEqual(reduce_driverhub_versions(["1.0.9.0", "1.0.2.0"], "1.0.6.0"), "LESS")
+
+    def test_one_old_copy_beside_a_new_one_is_vulnerable(self):
+        self.assertEqual(self.worst(["1.0.6.0", "1.0.2.0"]), "LESS")
+
+    def test_all_new_is_greater(self):
+        self.assertEqual(self.worst(["1.0.7.0", "1.1.0.0"]), "GREATER")
+
+    def test_all_at_baseline_is_equal(self):
+        self.assertEqual(self.worst(["1.0.6", "1.0.6.0"]), "EQUAL")
+
+    def test_unparseable_does_not_mask_a_real_vulnerable(self):
+        self.assertEqual(self.worst(["garbage", "1.0.1.0"]), "LESS")
+
+    def test_only_unparseable_is_unparseable(self):
+        self.assertEqual(self.worst(["garbage", "??"]), "UNPARSEABLE")

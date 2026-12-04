@@ -10,6 +10,42 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 49 — S3-06 ASUS DriverHub, CVE-2025-3462 / CVE-2025-3463)
+- **Both CVEs promoted L1 → L2 and now DETECTED.** NVD (source: ASUS) states the
+  affected range as **"Affected before 1.0.6.0"**, which turns the exposure
+  question into a **version comparison** rather than a vendor assertion — the
+  reason this was implementable where the contract had parked it at L1.
+- `Compare-DriverHubVersion` — a **pure** comparator: numeric per segment so
+  `1.0.10.0 > 1.0.6.0` (a lexical compare gets that backwards), positional
+  zero-padding so `1.0.6` equals `1.0.6.0.0`, and `UNPARSEABLE` for absent or
+  unreadable input — **never** padded to `0.0.0.0`, which would turn every read
+  failure into a VULNERABLE finding.
+- `Get-DriverHubExposureState` — five distinct states (`FIXED`, `VULNERABLE`,
+  `VERSION-UNKNOWN`, `NOT-LOCATED`, `UNREADABLE`) reduced by an explicit
+  precedence rank (`LESS > UNPARSEABLE > EQUAL > GREATER`) so one stale copy
+  beside one updated copy is still exposure and a readable copy cannot mask an
+  unreadable one. Read-only: no service control, no uninstall, and the
+  documented RPC port is a constant that is **never probed**, because connecting
+  to it would touch the surface under audit.
+- **`NOT-LOCATED` is a coverage statement, and a test forbids reading it as
+  clean.** ASUS publishes no install path and DriverHub is delivered by the BIOS
+  via WPBT, so a relocated or per-user install is invisible to the probe.
+
+### Deliberately not added (turn 49)
+- **No CVSS score.** The circulated figures disagree (3462: 8.4 vs 7.5;
+  3463: 9.4 vs 9.6) and **none is an NVD assessment** — NVD marks both records
+  "Not Scheduled" with no NIST score. §4.3 blocks a disputed number, so none is
+  stored and no severity is derived from one. Trap: PB-0111.
+- **No chassis scope filter.** ASUS's CVE text leads with "limited to
+  motherboards and does not affect laptops, desktop computers, or other
+  endpoints"; NVD merely *relays* that text and the discloser disputes it. The
+  detector has no chassis filter, so it cannot inherit the claim.
+- **No uninstall path.** WPBT is the *delivery* mechanism, not the
+  vulnerability; the flaw is a user-mode origin-validation error. Uninstalling
+  DriverHub returns it on the next boot from the same firmware table, so the two
+  real levers — update it, disable its BIOS auto-install — are stated as
+  operator actions, not performed.
+
 ### Changed (turn 48 — STABILIZATION, mandated by turn 47's drift 4)
 - **`tools/state.py` now carries the §6.9 mandate separately from the score.**
   Turn 47 closed at drift 4; because drift is recomputed per turn, the same tool

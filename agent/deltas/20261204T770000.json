@@ -1,0 +1,62 @@
+{
+  "turn": "2026-12-04T770000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0111",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0051"],
+        "helpful": 0, "harmful": 0, "seen": 1, "rrr": 1,
+        "created": "2026-12-04", "last_used": "2026-12-04", "supersedes": null,
+        "scope": ["S3", "META"], "severity": "HIGH",
+        "sig": "cvss disagreement blocks the number, not the finding",
+        "trigger": "A CVE has a published severity in the press and a vendor advisory but the figures disagree between sources.",
+        "wrong_assumption": "The most-quoted score is the score, and quoting it makes the finding more credible.",
+        "root_cause": "For CVE-2025-3462/3463 the in-circulation base scores do not agree (3462: 8.4 vs 7.5; 3463: 9.4 vs 9.6) and NONE of them is an NVD assessment - NVD marks both 'Not Scheduled' with no NIST score. Contract section 4.3 says numeric disagreement BLOCKS the update. The temptation is to pick the number every press piece repeated; that is choosing a number by popularity, not by authority. A score is decoration on a detector anyway: the exposure question is a VERSION GATE, and 1.0.6.0 was unambiguous across every source.",
+        "correction": "When sources disagree on a metric, drop the metric and keep the FACT that is agreed. Store no CVSS value, derive no severity from one, and make the detector answer the question that gates exposure (a version comparison) rather than the question that only ranks it.",
+        "oracle": "tests/test_device_link.py::DriverHubExposureStateTest::test_no_cvss_score_is_stored_anywhere",
+        "guard": "G-086 (DriverHubExposureStateTest + DriverHubVersionOrderingTest)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0112",
+        "kind": "FAILURE_MODE",
+        "status": "ACTIVE",
+        "src": [],
+        "helpful": 0, "harmful": 0, "seen": 1, "rrr": 1,
+        "created": "2026-12-04", "last_used": "2026-12-04", "supersedes": null,
+        "scope": ["META"], "severity": "HIGH",
+        "sig": "structural assertion pins the implementation and misses the order",
+        "trigger": "Testing a pure algorithm that cannot execute on Linux (no pwsh) by asserting its source shape.",
+        "wrong_assumption": "If the test proves the function splits on '.' and drops trailing zeros, the ordering must be right.",
+        "root_cause": "Mutation killed 12 of 14 mutants but a comparator that only ever inspected the FIRST version segment survived every test - and it answers 1.0.10.0 vs 1.0.6.0 wrong, which is precisely the error the extraction existed to prevent. Structural assertions prove MENTIONS, not MEANING. The repo already had the answer: the EFI_SIGNATURE_LIST parser is tested via a Python reference implementation of the same contract. The same trick was needed here, after which 4/4 reference mutants died.",
+        "correction": "For a pure algorithm in a language you cannot execute, write a runnable reference implementation of the CONTRACT in the test language and exercise the real behaviour (ordering, boundaries, degradation) against it. Keep a few structural tests to bind the two together, but never let them be the only evidence. And when a test pins a literal like `$worst = 'LESS'`, it will break the moment you improve the code - assert the property (rank ORDER), not the statement.",
+        "oracle": "tests/test_device_link.py::DriverHubVersionOrderingTest (7 ordering cases) + DriverHubWorstCaseTest (5 reduction cases)",
+        "guard": "G-086"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0113",
+        "kind": "STRATEGY",
+        "status": "ACTIVE",
+        "src": [],
+        "helpful": 0, "harmful": 0, "seen": 1, "rrr": 1,
+        "created": "2026-12-04", "last_used": "2026-12-04", "supersedes": null,
+        "scope": ["META"], "severity": "MED",
+        "sig": "prove a surviving mutant is equivalent before writing a test for it",
+        "trigger": "A mutation survives and the reflex is to add another test.",
+        "wrong_assumption": "Every surviving mutant is a test gap.",
+        "root_cause": "Turning the trailing-zero stripping loop into `while ($false)` changed NO answer, because the comparison already pads missing segments with zero: 1.0.6 and 1.0.6.0.0 compare EQUAL either way. Verified over 200,000 random version pairs with zero differences. Writing a test to 'kill' it would have been a test that asserts dead weight, and the honest conclusion is that the loop is defence in depth, not mechanism. Two earlier survivors in the same harness WERE real gaps, so the distinction has to be measured each time, not assumed either way.",
+        "correction": "When a mutant survives, first try to construct an input on which the mutant and the original DISAGREE - exhaustively or randomly, in bulk. If none exists, the mutant is equivalent: record the equivalence proof as a test, correct any comment that overclaims, and do not pretend the code was wrong.",
+        "oracle": "tests/test_device_link.py::DriverHubVersionOrderingTest::test_trailing_zero_stripping_is_redundant_not_required",
+        "guard": "G-086"
+      }
+    }
+  ]
+}

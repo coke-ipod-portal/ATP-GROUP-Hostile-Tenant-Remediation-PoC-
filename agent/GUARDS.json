@@ -670,6 +670,20 @@
    "pid": "PB-0101",
    "status": "PASSING",
    "where": "mutation harnesses mut38..mut48: anchor-uniqueness asserted, AMBIGUOUS reported"
+  },
+  {
+   "clause": "§8 S3",
+   "id": "G-086",
+   "pid": "PB-0111",
+   "status": "PASSING",
+   "where": "tests/test_device_link.py::DriverHubVersionOrderingTest + DriverHubWorstCaseTest + DriverHubExposureStateTest (16 tests; 18/18 mutants killed incl. 4 against the Python reference)"
+  },
+  {
+   "clause": "§4.3",
+   "id": "G-087",
+   "pid": "PB-0112",
+   "status": "PASSING",
+   "where": "tools/s3_coverage.py --check: S3-06 row present; V-114 requires every contract S3 CVE enumerated"
   }
  ],
  "version": 1

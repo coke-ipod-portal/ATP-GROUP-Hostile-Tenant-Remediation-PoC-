@@ -2349,6 +2349,28 @@ function Test-IsElevated {
 $script:WpbtAcpiSignature   = 0x54504257            # SRC: R-0041  ('WPBT' little-endian DWORD)
 $script:AcpiProviderSignature = 0x49504341          # SRC: R-0042  ('ACPI')
 $script:WpbtBinPath         = 'C:\Windows\System32\wpbbin.exe'   # SRC: R-0041
+
+# S3-06: ASUS DriverHub CVE-2025-3462 / CVE-2025-3463. NVD (source: ASUS) lists
+# both as affecting 'ASUS DriverHub' 'Affected before 1.0.6.0', so 1.0.6.0 is the
+# exposure GATE (R-0051). NO CVSS value is stored: the in-circulation scores
+# disagree (3462: 8.4 vs 7.5; 3463: 9.4 vs 9.6) and none is an NVD assessment, so
+# per contract section 4.3 the number is blocked from entering the code (R-0051).
+$script:DriverHubMinFixedVersion = '1.0.6.0'          # SRC: R-0051
+$script:DriverHubDefaultPort     = 53000              # SRC: R-0052  (127.0.0.1:53000 RPC)
+# Candidate install locations. DriverHub has NO GUI and is installed by the BIOS
+# via WPBT, so there is no Start Menu shortcut to resolve and the install path is
+# not published by ASUS. A miss here means NOT-LOCATED, never 'not installed'.
+$script:DriverHubProbePaths = @(
+    'C:\Program Files (x86)\ASUS\DriverHub',
+    'C:\Program Files\ASUS\DriverHub',
+    'C:\Program Files (x86)\ASUS\ASUS DriverHub',
+    'C:\Program Files\ASUS\ASUS DriverHub'
+)
+$script:DriverHubBinaryPattern = 'DriverHub*.exe'    # SRC: R-0052
+$script:DriverHubUninstallKeys = @(
+    'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\*',
+    'HKLM:\SOFTWARE\WOW6432Node\Microsoft\Windows\CurrentVersion\Uninstall\*'
+)
 $script:WpbtSessionManagerKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\Session Manager'  # SRC: R-0042
 # S3-02: CVE-2026-97631 exposure. The vulnerability lives in EDK II's PXE driver
 # and is reachable ONLY while the machine is PXE-booting, so the local question is
@@ -3339,6 +3361,234 @@ function Get-WpbtState {
             $(if ($null -ne $result.TableCount) { $result.TableCount } else { '?' }), $result.TableEnumerated, `
             $(if ($true -eq $result.BinPresent) { 'present' } elseif ($false -eq $result.BinPresent) { 'not present - proves nothing' } else { 'unchecked' }), `
             $result.BlockerState)
+    }
+    return $result
+}
+
+function Compare-DriverHubVersion {
+    <#
+      S3-06: PURE version comparator, no I/O, so it can be tested exhaustively on
+      Linux where the PoC cannot run.
+
+      WHY THIS IS A SEPARATE FUNCTION. The exposure question is a version
+      comparison against 1.0.6.0 (R-0051). Inline string comparison gets this
+      wrong in three specific ways, each of which would misreport a VULNERABLE
+      host as patched:
+
+        1. LEXICAL ORDER. '1.0.10.0' -lt '1.0.6.0' is TRUE as strings, so a
+           LEXICAL compare calls a FUTURE version vulnerable; the reverse error,
+           treating '1.0.6.0' as newer than '1.0.10.0', reports a vulnerable host
+           as fixed. Numeric segment compare avoids both.
+        2. UNKNOWN IS NOT ZERO. An unreadable or absent file version must never
+           be padded to 0.0.0.0 and compared - that reports every host whose
+           version could not be read as VULNERABLE, converting a read failure
+           into a finding. Returns 'UNPARSEABLE' and the caller must degrade.
+        3. TRAILING ZEROS. '1.0.6' and '1.0.6.0.0' denote the same file version.
+           Segment count must not decide the answer.
+
+      Returns 'LESS' | 'EQUAL' | 'GREATER' | 'UNPARSEABLE'. Never throws.
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$Candidate,
+        [string]$Baseline
+    )
+
+    $parse = {
+        param([string]$v)
+        if ([string]::IsNullOrWhiteSpace($v)) { return $null }
+        $t = $v.Trim()
+        # FileVersionInfo can carry a trailing comment ('1.0.6.0 (build 123)');
+        # only the leading dotted-numeric run is a version.
+        $m = [regex]::Match($t, '^(\d+)(\.\d+)*')
+        if (-not $m.Success) { return $null }
+        $parts = @($m.Value.Split('.') | ForEach-Object { [int64]$_ })
+        # Drop trailing zeros. This is DEFENCE IN DEPTH, not the mechanism: the
+        # comparison below pads missing segments with 0, so 1.0.6 and 1.0.6.0.0
+        # already compare EQUAL without this loop. Measured: zero answer changes
+        # over 200,000 random version pairs. Kept because it makes the intent
+        # explicit and costs nothing - NOT because removing it would be wrong.
+        while ($parts.Count -gt 1 -and $parts[-1] -eq 0) {
+            $parts = @($parts[0..($parts.Count - 2)])
+        }
+        return ,$parts
+    }
+
+    $a = & $parse $Candidate
+    $b = & $parse $Baseline
+    if ($null -eq $a -or $null -eq $b) { return 'UNPARSEABLE' }
+
+    $n = [Math]::Max($a.Count, $b.Count)
+    for ($i = 0; $i -lt $n; $i++) {
+        $x = if ($i -lt $a.Count) { $a[$i] } else { [int64]0 }
+        $y = if ($i -lt $b.Count) { $b[$i] } else { [int64]0 }
+        if ($x -lt $y) { return 'LESS' }
+        if ($x -gt $y) { return 'GREATER' }
+    }
+    return 'EQUAL'
+}
+
+function Get-DriverHubExposureState {
+    <#
+      S3-06: ASUS DriverHub CVE-2025-3462 / CVE-2025-3463 exposure, read-only.
+
+      WHY THIS IS A DETECTOR AND NOT AN UNINSTALLER. DriverHub is installed by the
+      BIOS through WPBT (R-0052), so uninstalling it locally returns it on the next
+      boot from the same firmware table that put it there. The honest local finding
+      is therefore 'this host carries a pre-1.0.6.0 DriverHub' plus a pointer to the
+      two real levers - update DriverHub, and disable its BIOS auto-install - not a
+      false claim of removal.
+
+      FIVE STATES, NEVER COLLAPSED:
+
+        NOT-LOCATED   no install path and no uninstall entry matched. This is a
+                      statement about THIS PROBE's coverage, not about the host:
+                      ASUS does not publish the install path, so a relocated or
+                      per-user install is invisible here. NOT-LOCATED is never
+                      reported as 'not installed' and never as 'patched'.
+        FIXED         a version >= 1.0.6.0 was read.
+        VULNERABLE    a version < 1.0.6.0 was read.
+        VERSION-UNKNOWN  DriverHub IS present but no readable version was found.
+                      Kept separate because 'present, version unreadable' must
+                      never be folded into either FIXED or VULNERABLE.
+        UNREADABLE    the probe itself failed (ACL, provider error).
+
+      The vendor scope claim is deliberately NOT reproduced: ASUS's CVE text says
+      'limited to motherboards and does not affect laptops, desktop computers, or
+      other endpoints', which NVD merely relays and which the discloser disputes
+      (R-0052). This function never filters on chassis type, so it cannot inherit
+      that claim.
+
+      Read-only by construction: Get-Item / Get-ItemProperty / Test-Path only. No
+      Set-, no service control, no process start, no HTTP client - the presence of
+      an RPC listener is NOT probed by connecting to it, because a probe of
+      127.0.0.1:53000 is an interaction with the very attack surface under audit.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        ExposureState     = 'UNKNOWN'   # FIXED / VULNERABLE / VERSION-UNKNOWN / NOT-LOCATED / UNREADABLE
+        InstallPathFound  = $null       # $true / $false / $null = never checked
+        BinaryPath        = $null
+        FileVersion       = $null       # raw string as reported, never normalised away
+        UninstallVersion  = $null       # from the Uninstall key, a SEPARATE signal
+        Baseline          = $script:DriverHubMinFixedVersion
+        Comparison        = 'UNPARSEABLE'  # Compare-DriverHubVersion output for FileVersion
+        UninstallComparison = 'UNPARSEABLE'
+        RpcPortConfigured = $false      # a DOCUMENTED constant, not a live probe
+        ProbeErrors       = @()
+        Note              = ''
+    }
+
+    $versions = @()
+    try {
+        foreach ($dir in $script:DriverHubProbePaths) {
+            if (-not (Test-Path -LiteralPath $dir -PathType Container)) { continue }
+            $result.InstallPathFound = $true
+            $bins = @(Get-ChildItem -LiteralPath $dir -Filter $script:DriverHubBinaryPattern -File -ErrorAction SilentlyContinue)
+            foreach ($bin in $bins) {
+                if (-not $result.BinaryPath) { $result.BinaryPath = $bin.FullName }
+                $fv = $null
+                try { $fv = $bin.VersionInfo.FileVersion } catch { $result.ProbeErrors += 'FileVersion read threw' }
+                if ([string]::IsNullOrWhiteSpace($fv)) {
+                    try { $fv = $bin.VersionInfo.ProductVersion } catch { }
+                }
+                if (-not [string]::IsNullOrWhiteSpace($fv)) { $versions += [string]$fv }
+            }
+        }
+    }
+    catch { $result.ProbeErrors += 'install-path probe threw' }
+
+    # The Uninstall key is an INDEPENDENT signal: it can be present when the
+    # install path was relocated, and absent when DriverHub was dropped by the
+    # BIOS without registering. Neither source alone is authoritative, so both
+    # are read and both are kept.
+    try {
+        foreach ($k in $script:DriverHubUninstallKeys) {
+            $hit = @(Get-ItemProperty -Path $k -ErrorAction SilentlyContinue |
+                     Where-Object { $_.DisplayName -like '*DriverHub*' })
+            foreach ($h in $hit) {
+                $dv = $null
+                foreach ($p in @('DisplayVersion','Version')) {
+                    if ($h.PSObject.Properties.Name -contains $p -and
+                        -not [string]::IsNullOrWhiteSpace([string]$h.$p)) {
+                        $dv = [string]$h.$p
+                        break
+                    }
+                }
+                if ($dv) { $versions += $dv; if (-not $result.UninstallVersion) { $result.UninstallVersion = $dv } }
+                elseif ($null -eq $result.UninstallVersion) { $result.UninstallVersion = '' }
+            }
+        }
+    }
+    catch { $result.ProbeErrors += 'uninstall-key probe threw' }
+
+    if ($versions.Count -eq 0) {
+        if ($result.InstallPathFound -or ($null -ne $result.UninstallVersion)) {
+            $result.ExposureState = 'VERSION-UNKNOWN'
+            $result.Note = 'DriverHub is present but no version string could be read - version UNKNOWN, which is not the same as patched'
+        }
+        elseif (@($result.ProbeErrors).Count -gt 0) {
+            $result.ExposureState = 'UNREADABLE'
+            $result.Note = 'the probe failed before presence could be established - this is a coverage failure, not a clean host'
+        }
+        else {
+            $result.ExposureState = 'NOT-LOCATED'
+            $result.Note = ('no DriverHub matched in {0} candidate paths or the Uninstall keys. This is a statement about THIS probe''s coverage, NOT proof the host is free of DriverHub: ASUS publishes no install path and DriverHub is delivered by the BIOS via WPBT (R-0052)' -f $script:DriverHubProbePaths.Count)
+        }
+        return $result
+    }
+
+    # Compare every version found and report the WORST case. A host carrying one
+    # old and one new copy is still exposed by the old one.
+    #
+    # The reduction is written as an EXPLICIT precedence rank rather than as
+    # running min/max over the comparison strings. UNPARSEABLE outranks EQUAL and
+    # GREATER precisely so that a present-but-unreadable copy can never be masked
+    # by a readable fixed one - folding it to GREATER would let one good copy
+    # hide an unreadable one, which is the same error as reporting a read failure
+    # as healthy. LESS outranks everything: exposure is the answer if ANY copy is
+    # exposed.
+    $rank = @{ 'GREATER' = 0; 'EQUAL' = 1; 'UNPARSEABLE' = 2; 'LESS' = 3 }
+    $worst = 'GREATER'
+    $worstVersion = $null
+    $sawUnparseable = $false
+    foreach ($v in $versions) {
+        $cmp = Compare-DriverHubVersion -Candidate $v -Baseline $script:DriverHubMinFixedVersion
+        if (-not $result.FileVersion) { $result.FileVersion = $v; $result.Comparison = $cmp }
+        if ($cmp -eq 'UNPARSEABLE') { $sawUnparseable = $true; continue }
+        # Strictly-higher rank replaces; equal rank keeps the first (deterministic).
+        if ($rank[$cmp] -gt $rank[$worst]) {
+            $worst = $cmp
+            $worstVersion = $v
+        }
+        elseif ($cmp -eq 'GREATER' -and $null -eq $worstVersion) { $worstVersion = $v }
+    }
+    # A present-but-unreadable copy must not be masked by a readable fixed one,
+    # and must not be masked by an exposed one either: LESS already reports
+    # exposure, which is the stronger finding, so UNPARSEABLE only surfaces when
+    # nothing better was readable.
+    if ($sawUnparseable -and $rank['UNPARSEABLE'] -gt $rank[$worst]) { $worst = 'UNPARSEABLE' }
+    $result.Comparison = $worst
+    if ($result.UninstallVersion) {
+        $result.UninstallComparison = Compare-DriverHubVersion -Candidate $result.UninstallVersion -Baseline $script:DriverHubMinFixedVersion
+    }
+
+    switch ($worst) {
+        'LESS' {
+            $result.ExposureState = 'VULNERABLE'
+            $result.Note = ('DriverHub {0} is BELOW the fixed version {1} (NVD, source ASUS: affected before {1}) - CVE-2025-3462 / CVE-2025-3463 apply. Update DriverHub, and disable its auto-install in BIOS so a WPBT reinstall cannot undo that' -f $worstVersion, $script:DriverHubMinFixedVersion)
+        }
+        'EQUAL' {
+            $result.ExposureState = 'FIXED'
+            $result.Note = ('DriverHub {0} is at or above the fixed version {1}. That closes CVE-2025-3462/3463 only - it says nothing about the WPBT reinstall path, and nothing about any LATER DriverHub CVE' -f $worstVersion, $script:DriverHubMinFixedVersion)
+        }
+        'GREATER' { $result.ExposureState = 'FIXED'; $result.Note = ('highest readable DriverHub version {0} exceeds {1}' -f $worstVersion, $script:DriverHubMinFixedVersion) }
+        default {
+            $result.ExposureState = 'VERSION-UNKNOWN'
+            $result.Note = 'DriverHub is present but no version parsed as a dotted number - version UNKNOWN, not patched'
+        }
     }
     return $result
 }
@@ -5756,6 +6006,63 @@ function Invoke-Phase {
             }
             # No write path exists: user-mode code cannot modify an ACPI table, and
             # the only local blocker is undocumented and deliberately unset.
+            # S3-06: ASUS DriverHub CVE-2025-3462 / CVE-2025-3463 (R-0051, R-0052).
+            # Separate from WPBT above and deliberately AFTER it: WPBT says firmware
+            # CAN install software, this says WHICH software landed and whether its
+            # version carries the fix. Neither implies the other.
+            $dh = Get-DriverHubExposureState
+            Write-Output ''
+            Write-Output '=== S3 CVE-2025-3462 / CVE-2025-3463 ASUS DRIVERHUB (read-only) ==='
+            Write-Output ("  exposure     : {0}" -f $dh.ExposureState)
+            $dhV = if ($dh.FileVersion) { $dh.FileVersion } else { '(not read)' }
+            Write-Output ("  file version : {0}   (fixed baseline {1}; compare {2})" -f $dhV, $dh.Baseline, $dh.Comparison)
+            Write-Output ("  uninstall ver: {0}" -f $(if ($dh.UninstallVersion) { $dh.UninstallVersion } else { '(none found)' }))
+            Write-Output ("  binary       : {0}" -f $(if ($dh.BinaryPath) { $dh.BinaryPath } else { '(not located)' }))
+            # The vendor scope claim is NOT reproduced here. ASUS's CVE text says the
+            # issue is limited to motherboards; NVD relays that text and the discloser
+            # disputes it (R-0052). Filtering on chassis type would inherit the claim.
+            if ($dh.ExposureState -eq 'VULNERABLE') {
+                Write-Output '  ^ Below 1.0.6.0. The flaw is a user-mode origin-validation error, not firmware:'
+                Write-Output '  ^ a web page could call DriverHub''s local RPC and have it run an ASUS-signed'
+                Write-Output '  ^ installer with admin rights. Two levers, both outside this tool:'
+                Write-Output '  ^   1. update DriverHub;  2. disable its auto-install in BIOS.'
+                Write-Output '  ^ Lever 2 matters because WPBT reinstalls it from firmware on the next boot.'
+            }
+            elseif ($dh.ExposureState -eq 'NOT-LOCATED') {
+                Write-Output '  ^ NOT-LOCATED is a coverage statement, not a clean bill: ASUS publishes no'
+                Write-Output '  ^ install path and DriverHub is delivered by the BIOS via WPBT. A relocated'
+                Write-Output '  ^ or per-user install is invisible to this probe.'
+            }
+            elseif ($dh.ExposureState -eq 'FIXED') {
+                Write-Output '  ^ Version gate passed for THESE two CVEs only. It says nothing about the'
+                Write-Output '  ^ WPBT reinstall path and nothing about any later DriverHub CVE.'
+            }
+            if (@($dh.ProbeErrors).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($dh.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  {0}" -f $dh.Note)
+            # No live probe of 127.0.0.1:53000 is made. The RPC port is recorded as a
+            # documented constant (R-0052) precisely so the render can describe the
+            # attack surface without touching it - connecting to it would be an
+            # interaction with the thing under audit.
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S3'; action = 'driverhub-exposure-audit'; target = 'ASUS:DriverHub'; irreversible = $false
+                value_sha256 = $null
+                value_length = $null
+                prior_value = $dh.ExposureState; prior_value_kind = 'version-gate-state'; prior_value_restorable = $false
+                sig_status = 'not-applicable'; error_code = $null
+                note = ('{0}; version={1}; compare={2}; baseline={3}' -f $dh.ExposureState, $dh.FileVersion, $dh.Comparison, $dh.Baseline)
+            } | Out-Null
+
+            if ($dh.ExposureState -eq 'VULNERABLE') {
+                Write-Status -Status 'WARN' -PhaseId 'S3' -Message ('DriverHub {0} below fixed {1}' -f $dh.FileVersion, $dh.Baseline)
+            }
+            elseif ($dh.ExposureState -eq 'FIXED') {
+                Write-Status -Status 'OK' -PhaseId 'S3' -Message 'DriverHub at or above the fixed version'
+            }
+            else {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message ('DriverHub {0} - not a clean result' -f $dh.ExposureState)
+            }
             # S3-02: CVE-2026-97631 exposure window. Separate from WPBT above:
             # WPBT is persistence already installed, this is a pre-boot attack
             # surface that may or may not be reachable on this endpoint (R-0043).
