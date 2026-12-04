@@ -7,8 +7,8 @@ disagree.
 ## Totals
 
 - Rows: **4**
-- Detected: **2**
-- No detector: **2** — each one a stated decision, not an
+- Detected: **3**
+- No detector: **1** — each one a stated decision, not an
   omission. See the section below for why each is empty.
 - Executed on Windows: **0** — no S2 row has run on firmware.
 
@@ -17,12 +17,11 @@ disagree.
 | S2-01 | UEFI Device Link namespace {B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7} | logic | NONE (irreversible; gated) | `test_buffer_parameter_is_a_marshalled_array_not_an_intptr` | L0 |
 | S2-02 | DeviceLinkJwtCompressed (signed association token) | logic | NONE | `test_phase_renders_the_forensic_read` | L0 |
 | S2-03 | Autopilot OOBE network guard ({616e2ea6-...} / FORCED_NETWORK_FLAG / Autopilot_Marker) | **NONE** | NONE | `test_excluded_marker_namespace_never_reaches_code` | L0 |
-| S2-04 | DFCI settings / identity / permission variables | **NONE** | NONE (highest-consequence surface in the PoC) | `test_phase_is_registered_and_its_hazard_flags_survive` | L0 |
+| S2-04 | DFCI settings / identity / permission variables | logic | NONE (highest-consequence surface in the PoC) | `test_every_variable_carries_its_own_namespace` | L0 |
 
 ## Why rows are deliberately empty
 
 - **S2-03** — DELIBERATELY NOT IMPLEMENTED. Two non-Microsoft sources assert a GUID and a name and disagree about the name (R-0033, L1). Shipping it would mean asserting a firmware location from one blog. The test asserts the namespace is absent from executable code, so it cannot be added back without a new source.
-- **S2-04** — NOT IMPLEMENTED. Only the DFCI hazard banner exists, and it is unconditional for any firmware phase so that an operator reading a plan is warned before touching Intune. Every DFCI constant in the contract is L1 until sourced.
 
 ## What this matrix does NOT establish
 

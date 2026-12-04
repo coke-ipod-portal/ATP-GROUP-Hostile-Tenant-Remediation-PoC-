@@ -509,6 +509,145 @@ class AssociationTokenSurfacingTest(unittest.TestCase):
                              f"{banned} belongs in the reader, not the phase branch")
 
 
+class DfciProbeTest(unittest.TestCase):
+    """S2-04: the DFCI probe.
+
+    DFCI is the highest-consequence surface in the contract, and the specific way
+    this probe could be wrong is not exotic: DFCI's seven variables span FIVE
+    namespaces (R-0036). A probe that reuses one GUID per name returns not-found
+    on a fully DFCI-managed device and reports a confident, permanent false
+    absence. That is the defect these tests exist to prevent.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.code = strip_comments(self.src)
+        i = self.src.index("function Get-DfciState")
+        self.fn = self.src[i:i + self.src[i:].index("\nfunction Get-DeviceLinkState")]
+        self.fncode = strip_comments(self.fn)
+        j = self.src.index("'S2' {")
+        self.seg = self.src[j:self.src.index("'S5' {", j)]
+
+    # ---- the namespace trap ----
+
+    def test_every_variable_carries_its_own_namespace(self):
+        i = self.src.index("$script:DfciVariableNames = @(")
+        block = self.src[i:self.src.index("\n)\n", i)]
+        entries = [l for l in block.splitlines() if "@{" in l]
+        self.assertEqual(len(entries), 7, "the probe must cover all seven names")
+        for e in entries:
+            self.assertRegex(e, r"Namespace = \$script:DfciNamespace",
+                             f"entry has no namespace of its own: {e.strip()}")
+        # "has A namespace" is not "has the RIGHT namespace". The mutant that
+        # pointed DfciIdentityCurrent at the Settings GUID left every other test
+        # green, because they only asked that some namespace constant be present.
+        # Pin the exact mapping that R-0036 sources.
+        expected = {
+            "UEFISettingsCurrent": "DfciNamespaceSettings",
+            "DfciSettingsCurrent": "DfciNamespaceSettings",
+            "DfciPermissionCurrent": "DfciNamespacePermission",
+            "DfciIdentityCurrent": "DfciNamespaceIdentity",
+            "DfciDeviceIdentifier": "DfciNamespaceDeviceIdentifier",
+            "_SPP": "DfciNamespaceSpp",
+            "_IPCVN": "DfciNamespaceSpp",
+        }
+        seen = {}
+        for e in entries:
+            nm = re.search(r"Name\s*=\s*'([^']+)'", e)
+            ns = re.search(r"Namespace\s*=\s*\$script:(\w+)", e)
+            self.assertIsNotNone(nm, e)
+            self.assertIsNotNone(ns, e)
+            seen[nm.group(1)] = ns.group(1)
+        self.assertEqual(seen, expected, "a DFCI name is bound to the wrong namespace")
+
+    def test_the_five_namespaces_are_distinct_and_sourced(self):
+        for const in ("DfciNamespaceSettings", "DfciNamespacePermission",
+                      "DfciNamespaceIdentity", "DfciNamespaceDeviceIdentifier",
+                      "DfciNamespaceSpp"):
+            m = re.search(rf"\$script:{const}\s*=\s*'(\{{[0-9A-Fa-f-]+\}})'", self.src)
+            self.assertIsNotNone(m, f"{const} missing or malformed")
+            self.assertIn("R-0036", self.src[m.end():m.end() + 40],
+                          f"{const} must carry its source id")
+        guids = re.findall(r"\$script:DfciNamespace\w+\s*=\s*'\{([0-9A-Fa-f-]+)\}'", self.src)
+        self.assertEqual(len(set(guids)), 5, f"expected five distinct namespaces, got {guids}")
+
+    def test_probe_never_reuses_the_Device_Link_namespace(self):
+        # The single most likely copy-paste error, and the one that fails
+        # silently: Device Link's GUID is not a DFCI namespace.
+        self.assertNotIn("DeviceLinkNamespace", self.fncode)
+
+    def test_probe_passes_the_per_entry_namespace_to_the_api(self):
+        call = [l for l in self.fncode.splitlines() if "GetFirmwareEnvironmentVariableW" in l]
+        self.assertEqual(len(call), 1)
+        self.assertIn("$ns", call[0], "the API call must use the entry's own namespace")
+        self.assertIn("$name", call[0])
+
+    # ---- three-valued honesty ----
+
+    def test_spp_variables_are_not_counted_as_a_dfci_control(self):
+        # _SPP/_IPCVN live in their own namespace and store SPP counters. Counting
+        # them as DFCI would report DFCI-MANAGED on a device that has none.
+        self.assertIn("Dfci = $false", self.src)
+        i = self.src.index("$script:DfciVariableNames = @(")
+        block = self.src[i:self.src.index("\n)\n", i)]
+        for name in ("_SPP", "_IPCVN"):
+            line = [l for l in block.splitlines() if f"'{name}'" in l][0]
+            self.assertIn("Dfci = $false", line, f"{name} must not be a DFCI control")
+        self.assertIn("$result.SppPresent", self.fncode)
+        self.assertNotIn("$result.VariablesPresent += $name\n                }\n                else { $result.SppPresent", self.fn)
+
+    def test_absent_names_are_not_reported_as_no_dfci(self):
+        # Absence of a five-name vendor list is not proof the firmware lacks DFCI.
+        self.assertIn("NO-KNOWN-DFCI-VARIABLE-PRESENT", self.fn)
+        self.assertNotIn("'NO-DFCI'", self.fn)
+        self.assertNotIn("'CLEAN'", self.fn)
+
+    def test_all_probes_failing_is_unknown_not_absent(self):
+        self.assertIn("$result.VariablesUnreadable.Count -ge $dfciTotal", self.fncode)
+        self.assertIn("$result.DfciEnabled = $null", self.fncode)
+        self.assertIn("$result.DfciVerdict = 'UNKNOWN'", self.fncode)
+
+    def test_some_probes_failing_also_blocks_a_negative_verdict(self):
+        # Partial blindness must not become "absent" by elimination.
+        self.assertIn("$result.VariablesUnreadable.Count -gt 0", self.fncode)
+        n = self.fncode.count("$result.DfciVerdict = 'UNKNOWN'")
+        self.assertGreaterEqual(n, 2, "both the all-failed and some-failed paths must say UNKNOWN")
+
+    # ---- no content, no writes ----
+
+    def test_probe_reads_no_variable_content(self):
+        for banned in ("FromBase64String", "ConvertFrom-Json", "ReadToEnd",
+                       "GetString", "[xml]", "XmlDocument", "SelectSingleNode"):
+            self.assertNotIn(banned, self.fncode, f"{banned} would parse the settings XML")
+
+    def test_probe_cannot_write_firmware_or_touch_dfci_state(self):
+        for banned in ("SetFirmwareEnvironmentVariable", "Unenroll", "Mailbox",
+                       "DeleteFirmwareEnvironmentVariable", "DfciProfile"):
+            self.assertNotIn(banned, self.fncode)
+        self.assertIn("No write", self.fn)
+
+    # ---- surfaced, and surfaced with the warning ----
+
+    def test_dfci_reaches_the_operator(self):
+        self.assertIn("$dfci = Get-DfciState", self.seg)
+        for f in ("DfciVerdict", "NamespacesProbed", "SppPresent"):
+            self.assertIn(f, self.seg, f"{f} never reaches the report")
+
+    def test_managed_verdict_prints_the_unlock_guidance(self):
+        # Presence of DFCI means somebody else controls the firmware. The report
+        # must say what NOT to do, because the intuitive cleanup causes a brick.
+        self.assertIn("Do NOT delete the DFCI profile", self.seg)
+        self.assertIn("EDITING the profile", self.seg)
+        self.assertIn("order 0", self.seg)
+
+    def test_dfci_is_journaled_by_names_only(self):
+        i = self.seg.index("action = 'dfci-audit'")
+        entry = self.seg[i:i + 900]
+        self.assertIn("prior_value_kind = 'variable-names'", entry)
+        self.assertIn("value_sha256 = $null", entry)
+        self.assertIn("value_length = $null", entry)
+
+
 class FirmwareMarshallingTest(unittest.TestCase):
     """The P/Invoke declarations must match how PowerShell actually calls them.
 

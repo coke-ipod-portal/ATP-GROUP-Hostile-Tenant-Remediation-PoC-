@@ -2383,6 +2383,30 @@ namespace AtpIr {
 #      union is probed, and which list a name came from is recorded so a future
 #      maintainer can see the disagreement rather than rediscover it.
 $script:DeviceLinkNamespace = '{B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7}'   # SRC: R-0031
+# S2-04: DFCI. FIVE namespaces, not one. Reading a DFCI variable with the Device
+# Link namespace returns ERROR_ENVVAR_NOT_FOUND on a device that HAS DFCI, so a
+# single-namespace probe reports a confident, permanent false absence. Each name
+# below carries its own GUID for that reason.  # SRC: R-0036
+$script:DfciNamespaceSettings         = '{D41C8C24-3F5E-4EF4-8FDD-073E1866CD01}'  # SRC: R-0036
+$script:DfciNamespacePermission       = '{3A9777EA-0D9F-4B65-9EF3-7CAA7C41994B}'  # SRC: R-0036
+$script:DfciNamespaceIdentity         = '{DE6A8726-05DF-43CE-B600-92BD5D286CFD}'  # SRC: R-0036
+$script:DfciNamespaceDeviceIdentifier = '{4123A1A9-6F50-4B58-9C3D-56FC24C6C89E}'  # SRC: R-0036
+$script:DfciNamespaceSpp              = '{C6BBD941-BFE0-44B8-BEDC-04D3A7E90AD9}'  # SRC: R-0036
+
+$script:DfciVariableNames = @(
+    # Dfci = $true means the variable is a DFCI CONTROL and its presence means the
+    # firmware is under DFCI management. _SPP/_IPCVN are Secure Platform Protocol
+    # storage in their own namespace - related hardware, NOT a DFCI control - so
+    # they are probed and labelled but never counted as DFCI enabled.  # SRC: R-0036
+    @{ Name = 'UEFISettingsCurrent';   Namespace = $script:DfciNamespaceSettings;         Dfci = $true;  Source = 'microsoft-mu+oss-sec' }  # SRC: R-0036
+    @{ Name = 'DfciSettingsCurrent';   Namespace = $script:DfciNamespaceSettings;         Dfci = $true;  Source = 'microsoft-mu+oss-sec' }  # SRC: R-0036
+    @{ Name = 'DfciPermissionCurrent'; Namespace = $script:DfciNamespacePermission;       Dfci = $true;  Source = 'microsoft-mu+oss-sec' }  # SRC: R-0036
+    @{ Name = 'DfciIdentityCurrent';   Namespace = $script:DfciNamespaceIdentity;         Dfci = $true;  Source = 'microsoft-mu+oss-sec' }  # SRC: R-0036
+    @{ Name = 'DfciDeviceIdentifier';  Namespace = $script:DfciNamespaceDeviceIdentifier; Dfci = $true;  Source = 'microsoft-mu+oss-sec' }  # SRC: R-0036
+    @{ Name = '_SPP';                  Namespace = $script:DfciNamespaceSpp;              Dfci = $false; Source = 'microsoft-mu+oss-sec' }  # SRC: R-0036
+    @{ Name = '_IPCVN';                Namespace = $script:DfciNamespaceSpp;              Dfci = $false; Source = 'microsoft-mu+oss-sec' }  # SRC: R-0036
+)
+
 $script:DeviceLinkVariableNames = @(
     @{ Name = 'DeviceLinkId';                Source = 'microsoft+community'; Doc = $true  }  # SRC: R-0031
     @{ Name = 'DeviceLinkJwtCompressed';     Source = 'microsoft+tooling';   Doc = $true  }  # SRC: R-0031
@@ -2736,6 +2760,118 @@ function Read-DeviceLinkAssociationToken {
     }
     $text = $null
     return $r
+}
+
+function Get-DfciState {
+    <#
+      S2-04: read-only DFCI probe, contract §8 S2.
+
+      WHY THIS IS NOT A COPY OF THE DEVICE LINK PROBE. DFCI's seven variables live
+      in FIVE namespaces (R-0036). Reusing the Device Link GUID for all of them
+      returns ERROR_ENVVAR_NOT_FOUND on a device that is fully DFCI-managed, and
+      the probe would report "no DFCI" with complete confidence, forever. Each
+      entry therefore carries its own GUID.
+
+      WHY PRESENCE MATTERS MORE THAN ANY SETTING VALUE. If DFCI variables exist,
+      the firmware is under DFCI management by SOMEBODY - and per §8 S2 the
+      supported unlock is to EDIT the controlling profile so it permits local UEFI
+      changes, then let the device check in. Deleting the profile does not unlock
+      anything. So this function reports presence and says nothing about content:
+      parsing the settings XML would put boot-order, USB-boot and camera state in
+      the report, and none of it changes what the operator must do.  # SRC: R-0036
+
+      WHAT IT WILL NOT DO. No write. No mailbox. No unenroll packet. No DFCI
+      profile interaction. §2.4 and the S2 hazard block put every DFCI mutation
+      behind a human, and DFCI is the highest-consequence surface in this PoC.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        ApiAvailable        = $false
+        NamespacesProbed    = 0
+        VariablesProbed     = 0
+        VariablesPresent    = @()
+        VariablesAbsent     = @()
+        VariablesUnreadable = @()
+        SppPresent          = @()      # _SPP/_IPCVN - storage, NOT a DFCI control
+        DfciEnabled         = $null    # $true / $false / $null = UNKNOWN
+        DfciVerdict         = 'UNKNOWN'
+        IsPartialRead       = $true
+        ProbeErrors         = @()
+        Note                = ''
+    }
+
+    if ($null -eq (Get-FirmwareApiProbe)) {
+        $result.Note = 'no firmware API on this host - DFCI state UNKNOWN, which is NOT the same as absent'
+        return $result
+    }
+    $result.ApiAvailable = $true
+
+    $bufferSize = 8192
+    $seenNs = @()
+
+    foreach ($entry in $script:DfciVariableNames) {
+        $result.VariablesProbed++
+        $name = [string]$entry.Name
+        $ns   = [string]$entry.Namespace
+        if ($seenNs -notcontains $ns) { $seenNs += $ns }
+        $win32 = 0
+        try {
+            $buf = New-Object byte[] $bufferSize
+            # Value length is returned, NOT a status; contents are never read.
+            $rc = [AtpIr.FirmwareApi]::GetFirmwareEnvironmentVariableW($name, $ns, $buf, $bufferSize)
+            $win32 = [int][System.Runtime.InteropServices.Marshal]::GetLastWin32Error()
+            if ($rc -gt 0) {
+                if ($entry.Dfci) { $result.VariablesPresent += $name }
+                else             { $result.SppPresent += $name }
+            }
+            elseif ($win32 -eq $script:UefiErrorNotFound) {
+                $result.VariablesAbsent += $name
+            }
+            else {
+                $result.VariablesUnreadable += $name
+                $result.ProbeErrors += ('{0} win32={1}' -f $name, $win32)
+            }
+        }
+        catch {
+            $result.VariablesUnreadable += $name
+            $result.ProbeErrors += ('{0} threw' -f $name)
+        }
+    }
+    $result.NamespacesProbed = $seenNs.Count
+
+    $dfciTotal = @($script:DfciVariableNames | Where-Object { $_.Dfci }).Count
+    if ($result.VariablesPresent.Count -gt 0) {
+        $result.DfciEnabled = $true
+        $result.DfciVerdict = 'DFCI-MANAGED'
+        $result.IsPartialRead = $false
+    }
+    elseif ($result.VariablesUnreadable.Count -ge $dfciTotal) {
+        # Every DFCI probe failed. That is a blind spot, NOT a clean device.
+        $result.DfciEnabled = $null
+        $result.DfciVerdict = 'UNKNOWN'
+    }
+    elseif ($result.VariablesUnreadable.Count -gt 0) {
+        # Some failed, some said absent: cannot conclude DFCI is off.
+        $result.DfciEnabled = $null
+        $result.DfciVerdict = 'UNKNOWN'
+    }
+    else {
+        $result.DfciEnabled = $false
+        $result.IsPartialRead = $false
+        # Absence of the KNOWN names is not proof the firmware lacks DFCI: this is
+        # a five-name list from a vendor discussion and a lab dump (R-0036), and
+        # DFCI is OEM-optional. Say what was searched, not what is true.
+        $result.DfciVerdict = 'NO-KNOWN-DFCI-VARIABLE-PRESENT'
+    }
+
+    if (-not $result.Note) {
+        $result.Note = ('probed {0} names across {1} namespaces; DFCI control {2} present, {3} absent, {4} unreadable; _SPP/_IPCVN present: {5}' -f `
+            $result.VariablesProbed, $result.NamespacesProbed, @($result.VariablesPresent).Count, `
+            @($result.VariablesAbsent).Count, @($result.VariablesUnreadable).Count, @($result.SppPresent).Count)
+    }
+    return $result
 }
 
 function Get-DeviceLinkState {
@@ -3619,6 +3755,36 @@ function Invoke-Phase {
                 Write-Output '  -- association token: PRESENT but NOT READ (internal inconsistency) --'
             }
 
+            # S2-04: DFCI is a SEPARATE probe with its own five namespaces. It is
+            # run unconditionally and rendered here so an operator planning a
+            # firmware step sees the lock state BEFORE they act, not after.
+            $dfci = Get-DfciState
+            Write-Output ''
+            Write-Output '=== S2 DFCI (read-only) ==='
+            Write-Output ("  api available: {0}" -f $dfci.ApiAvailable)
+            Write-Output ("  probed {0} name(s) across {1} namespace(s) :: DFCI control present {2} / absent {3} / unreadable {4}" -f `
+                $dfci.VariablesProbed, $dfci.NamespacesProbed, @($dfci.VariablesPresent).Count, @($dfci.VariablesAbsent).Count, @($dfci.VariablesUnreadable).Count)
+            if (@($dfci.VariablesPresent).Count -gt 0) {
+                Write-Output ("  PRESENT      : {0}" -f (@($dfci.VariablesPresent) -join ', '))
+            }
+            if (@($dfci.SppPresent).Count -gt 0) {
+                Write-Output ("  _SPP/_IPCVN  : {0}  (Secure Platform Protocol storage - NOT a DFCI control)" -f (@($dfci.SppPresent) -join ', '))
+            }
+            if (@($dfci.VariablesUnreadable).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($dfci.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  verdict      : {0}" -f $dfci.DfciVerdict)
+            if ($dfci.DfciVerdict -eq 'DFCI-MANAGED') {
+                # The sentence that must not be missed. Presence of DFCI means the
+                # firmware is under somebody else's control RIGHT NOW.
+                Write-Output '  ^ This firmware is under DFCI management by the controlling tenant.'
+                Write-Output '  ^ Do NOT delete the DFCI profile as cleanup: that does not unlock the'
+                Write-Output '  ^ firmware and can make recovery require OEM physical steps (see above).'
+                Write-Output '  ^ The supported unlock is EDITING the profile to allow local UEFI'
+                Write-Output '  ^ changes, then letting the device check in. Companion action 6, order 0.'
+            }
+            Write-Output ("  {0}" -f $dfci.Note)
+
             Add-JournalEntry -Journal $Journal -Entry @{
                 phase = 'S2'; action = 'device-link-audit'; target = $dl.Namespace; irreversible = $false
                 # §8 S2 step 3 requires length + SHA-256 in the journal, and a hash
@@ -3637,6 +3803,17 @@ function Invoke-Phase {
                 note = $(if ($null -ne $at) { 'token:' + $at.Format + '; claims:' + (@($at.ClaimsDocumented) -join '|') } else { $dl.AssociationVerdict })
             } | Out-Null
 
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S2'; action = 'dfci-audit'; target = $script:DfciNamespaceSettings; irreversible = $false
+                # Presence only. The DFCI settings XML holds boot order, USB-boot
+                # and camera state; none of it is needed to decide the next step,
+                # and this tool reads no variable content.  # SRC: R-0036
+                value_sha256 = $null; value_length = $null
+                prior_value = (@($dfci.VariablesPresent) -join ','); prior_value_kind = 'variable-names'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = $dfci.DfciVerdict
+            } | Out-Null
+
             if (-not $dl.ApiAvailable) {
                 Write-Status -Status 'NOT RUN' -PhaseId 'S2' -Message 'no firmware API on this host - association state UNKNOWN, not clean'
             }
@@ -3645,6 +3822,9 @@ function Invoke-Phase {
             }
             else {
                 Write-Status -Status 'OK' -PhaseId 'S2' -Message $dl.AssociationVerdict
+            }
+            if ($dfci.DfciVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S2' -Message 'DFCI state UNKNOWN (probes failed) - not clean'
             }
             # The removal path does not exist, so the phase cannot claim one ran.
             Write-Status -Status 'NOT RUN' -PhaseId 'S2' -Message 'Device Link / DFCI removal NOT IMPLEMENTED - this phase is detection only'

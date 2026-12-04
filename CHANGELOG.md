@@ -9,6 +9,32 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S2-04 — DFCI presence probe, with per-variable namespaces.** R-0036 binds all
+  seven DFCI variable names to their **five distinct** namespace GUIDs, confirmed
+  independently by an OEM engineer's C header and an oss-security firmware dump.
+  The contract lists the names and the GUIDs as separate flat lists, which invites
+  the worst available mistake: probing all seven names against **one** namespace.
+  That returns `ERROR_ENVVAR_NOT_FOUND` on a fully DFCI-managed device, so the
+  probe would report a confident, **permanent false absence** on the
+  highest-consequence surface in the PoC. Therefore:
+  - each name carries its own sourced GUID, and the exact name→GUID mapping is
+    pinned by test — asserting that *a* namespace field exists was not enough, and
+    the mutant that pointed one name at the wrong GUID survived the first pass;
+  - `_SPP`/`_IPCVN` are probed but labelled **SPP storage, not a DFCI control**,
+    so their presence cannot render as `DFCI-MANAGED`;
+  - the verdict is three-valued — `DFCI-MANAGED` / `UNKNOWN` /
+    `NO-KNOWN-DFCI-VARIABLE-PRESENT` — and the settings XML is deliberately
+    **not parsed** (boot order, USB-boot and camera state are not needed to act);
+  - when DFCI is present the report prints the supported unlock path and what
+    **not** to do, because deleting the profile is the intuitive cleanup and it
+    bricks recovery.
+  An IBV report that erasing these variables by firmware reflash triggers
+  **unenrolment** is printed as a warning, not asserted (single reporter).
+  13 tests (362 total), 10/10 mutants killed. **G-009 is tightened, not newly
+  earned** — it was already PASSING via V-076 (the unconditional firmware-phase
+  banner); this turn extends it to fire on *actual* DFCI presence with the
+  verified unlock text. I wrote "PLANNED → PASSING" first and V-060 caught the
+  duplicate guard id that claim came with.
 - **S2-02B — the forensic read now reaches the operator, and a false claim was
   removed.** Turn 34 built `Read-DeviceLinkAssociationToken` and stored its result
   on an object field that **nothing consumed**: the report printed a bare verdict

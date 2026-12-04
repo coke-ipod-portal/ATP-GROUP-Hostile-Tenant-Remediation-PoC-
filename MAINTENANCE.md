@@ -13,14 +13,15 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (52 checks, 349 tests) · S5 reviewed + runbook written, unrun ·
-  S3/S10/S4/S6 not started · **S2: 4 coverage rows, 2 carrying a detector (S2-01,
-  S2-02 read+rendered-not-validated), 2 NONE by
+  (L1) · S8 strong (52 checks, 362 tests) · S5 reviewed + runbook written, unrun ·
+  S3/S10/S4/S6 not started · **S2: 4 coverage rows, 3 carrying a detector (S2-01,
+  S2-02 read+rendered-not-validated, S2-04 DFCI presence), 1 NONE by
   deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: S2-02B surface the forensic read + kill the false sig_status
-  literal (10/10 mutation) · S2-02 pre-removal JWT forensic read (10/10 mutation) ·
+- last 3 completed: S2-04 DFCI presence probe, per-name namespaces (10/10 mutation;
+  G-009 extended) · S2-02B surface the forensic read (10/10) · S2-02 pre-removal
+  JWT forensic read (10/10) ·
   S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
   S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
   S1-17 rogue-device artifacts, 15/15
@@ -32,6 +33,17 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a4. **Turn 36 built the DFCI presence probe (S2-04) and closed G-009.** The
+   contract's DFCI block lists seven names and five GUIDs as separate flat lists,
+   which invites the worst available mistake: reading all seven names against ONE
+   namespace. That returns `ERROR_ENVVAR_NOT_FOUND` on a fully DFCI-managed device,
+   so the probe reports a confident, permanent false absence. R-0036 binds each
+   name to its own GUID and 13 tests pin the exact mapping. `_SPP`/`_IPCVN` are
+   probed but labelled SPP storage, never counted as a DFCI control. The settings
+   XML is deliberately not parsed. A single IBV report that erasing these variables
+   by firmware reflash causes UNENROLMENT is printed as a warning, not asserted.
+   Remaining S2 row: S2-03 (Autopilot OOBE marker) stays NONE - R-0033 is L1 and
+   its two sources disagree on the variable name.
 0a3. **Turn 35 made turn 34's read reach the operator (S2-02B).** Turn 34 built the
    forensic reader, called it, stored the result — and nothing consumed it. The
    report printed a bare verdict and the journal kept writing a hardcoded
@@ -184,9 +196,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 33 (2026-12-04T00s180, ADOPT): **drift 2** — advisory_debt 2
 - turn 34 (2026-12-04T00s190, ADOPT): **drift 2** — advisory_debt 2
 - turn 35 (2026-12-04T00s200, ADOPT): **drift 2** — advisory_debt 2
+- turn 36 (2026-12-04T00s210, ADOPT): **drift 2** — advisory_debt 2
+- turn 36b (2026-12-04T00s211, ADOPT): **drift 2** — advisory_debt 2 (correction record;
+  +1 false_claim self-logged for the G-009 claim, scored in the next stabilization)
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **35 claims, 34 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **36 claims, 35 VALID, 1 EXPIRED**. R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and

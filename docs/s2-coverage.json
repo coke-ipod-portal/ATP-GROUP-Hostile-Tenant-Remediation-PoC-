@@ -32,11 +32,11 @@
   {
    "id": "S2-04",
    "artifact": "DFCI settings / identity / permission variables",
-   "detector": "NONE",
+   "detector": "Get-DfciState: read-only presence probe of all SEVEN DFCI names across their FIVE distinct namespaces (R-0036), with _SPP/_IPCVN labelled as SPP storage rather than a DFCI control; three-valued verdict DFCI-MANAGED / UNKNOWN / NO-KNOWN-DFCI-VARIABLE-PRESENT; rendered with the unlock guidance and journaled by name only",
    "remediation": "NONE (highest-consequence surface in the PoC)",
    "evidence": "L0",
-   "test": "tests/test_device_link.py::DeviceLinkSafetyTest::test_phase_is_registered_and_its_hazard_flags_survive",
-   "note": "NOT IMPLEMENTED. Only the DFCI hazard banner exists, and it is unconditional for any firmware phase so that an operator reading a plan is warned before touching Intune. Every DFCI constant in the contract is L1 until sourced."
+   "test": "tests/test_device_link.py::DfciProbeTest::test_every_variable_carries_its_own_namespace",
+   "note": "PRESENCE ONLY, NO CONTENT, NO WRITE. The hazard the row was built around turned out to be narrower than expected and a different one turned out to be sharper: the contract's flat name list makes it easy to probe all seven names against ONE namespace, which returns ERROR_ENVVAR_NOT_FOUND on a fully DFCI-managed device and reports a confident permanent false absence - so each name is bound to its own sourced GUID and the exact mapping is pinned by test (PB-0092). The settings XML is deliberately NOT parsed; it holds boot order, USB-boot and camera state that no operator needs in order to act. A single IBV report that erasing these variables by firmware reflash triggers unenrolment is printed as a WARNING, not asserted (PB-0093). Every DFCI write remains out of scope: companion action 6, order 0."
   }
  ]
 }

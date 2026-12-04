@@ -59,9 +59,9 @@
   {
    "clause": "S2",
    "id": "G-009",
-   "pid": null,
+   "pid": "PB-0093",
    "status": "PASSING",
-   "where": "validate.py::V-076 (printed-output check, mutation-tested)"
+   "where": "validate.py::V-076 (printed-output check, mutation-tested) + DfciProbeTest::test_managed_verdict_prints_the_unlock_guidance - the DFCI unlock guidance now prints whenever DFCI is actually PRESENT; mutation MT-06"
   },
   {
    "clause": "S3",
@@ -468,6 +468,13 @@
    "pid": "PB-0091",
    "status": "PASSING",
    "where": "AssociationTokenSurfacingTest - no Write-Output indexes or enumerates the claims object, so no claim value can reach scrollback; mutation MT-07"
+  },
+  {
+   "clause": "§8 S2",
+   "id": "G-067",
+   "pid": "PB-0092",
+   "status": "PASSING",
+   "where": "DfciProbeTest - each DFCI name is bound to the exact namespace R-0036 sources; the Device Link GUID is unusable for DFCI; mutation MT-01/MT-09"
   }
  ],
  "version": 1

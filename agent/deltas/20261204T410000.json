@@ -1,0 +1,64 @@
+{
+ "turn": "2026-12-04T410000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0092",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0036"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2"
+    ],
+    "severity": "HIGH",
+    "trigger": "A surface's variables are listed in the contract as a flat set of names, and a probe already exists for a neighbouring namespace.",
+    "wrong_assumption": "Variables in one feature share one UEFI namespace, so the existing probe's GUID is reusable.",
+    "root_cause": "DFCI's seven variables span FIVE distinct namespaces (R-0036): UEFISettingsCurrent/DfciSettingsCurrent share one GUID, but DfciPermissionCurrent, DfciIdentityCurrent, DfciDeviceIdentifier and the _SPP/_IPCVN pair each live in their own. A probe that reads every name with a single GUID gets ERROR_ENVVAR_NOT_FOUND for the four that are in other namespaces - indistinguishable from 'the variable is not there' - so a fully DFCI-managed device reports 'no known DFCI variable present' with complete confidence, on every run, forever. The contract's flat list actively invites this because it groups the names and the GUIDs separately.",
+    "correction": "Bind each variable name to its namespace as a SINGLE record, not to a shared constant, and test the exact name-to-GUID mapping rather than the presence of a namespace field. When a probe of one feature is copied for another feature, the namespace - not the API call - is the part that must be re-derived from sources.",
+    "oracle": "bash: python3 /tmp/mut36.py -> 10/10; MT-01 (shared Device Link GUID) and MT-09 (one entry on the wrong GUID) both die",
+    "guard": "tests/test_device_link.py::DfciProbeTest (13 tests)",
+    "sig": "5d8e2f1a7c04b93e6af8d0271b5c93e40a7f6d21"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0093",
+    "kind": "CONSTRAINT",
+    "status": "ACTIVE",
+    "src": [
+     "R-0036"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2",
+     "S7"
+    ],
+    "severity": "HIGH",
+    "trigger": "Building or reviewing any remediation path that touches firmware variables, or any recovery advice that involves reflashing firmware.",
+    "wrong_assumption": "Erasing the DFCI variables is a neutral way to clear firmware management state.",
+    "root_cause": "An IBV reported that erasing exactly these seven variables by flashing a UEFI image causes the device to be UNENROLLED and to require re-registration with Windows Autopilot. That is the opposite of the intended outcome for a device being removed FROM a hostile tenant, and it is the same class as the documented DFCI lifecycle (deleting the profile does not unlock, and removing records first can make recovery require OEM physical steps). Deleting a DFCI variable is not a cleanup; it is a state change with its own enrolment consequence.",
+    "correction": "Never present firmware-variable deletion or a firmware reflash as a recovery or cleanup step. Report DFCI PRESENCE and the supported unlock path (edit the profile to allow local UEFI changes, then let the device check in), and route every DFCI mutation to companion action 6, order 0. Note in the report that the mechanism here is single-reporter and is printed as a WARNING, not asserted as fact.",
+    "oracle": "bash: python3 /tmp/mut36.py MT-06 - removing the unlock guidance fails the suite",
+    "guard": "tests/test_device_link.py::DfciProbeTest::test_managed_verdict_prints_the_unlock_guidance",
+    "sig": "a1f47c9b2e805d3670cb9e41d8f2a7053b6e9c48"
+   }
+  }
+ ]
+}
