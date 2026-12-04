@@ -1,9 +1,11 @@
 cursor: S1 / Lap 3 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: b40c8cb
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: 8c52ee2
 next action (single): S1-11 (dmwappushservice) in docs/s1-coverage.json — its service half is ALREADY measured by Get-MdmPushTaskState (PushServicePresent/Status/StartType/Disabled, plus the three-valued guard), so wiring that into the S1-11 row and asserting it is the cheap half; only the dmwappushservice registry/presence widening is new. Do NOT start S1-17: its artifact list is file extensions only with no Microsoft source, so §7.4 makes it L1 — it needs a sourced pattern table FIRST, not a filename glob. After S1-11: S1-10 (root\cimv2\mdm\dmmap), then S1-16, then S1-17 with research.
 start command: python3 tools/state.py && /tmp/tsvenv/bin/python tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift -- never hand-type a number (PB-0016, V-097, V-107). V-109 fails if validation/records.json digests go stale.
 PS syntax: V-031 via tree-sitter-powershell. Without it V-031 is NOT RUN, never PASS. V-030 needs real pwsh.
+trap: a code table inherits its author's arithmetic — convert every code to ONE radix before keying a table (2149056522 == 0x8018000a; the contract lists that integer twice), separate families by prefix not by prose (0x8018 MENROLL vs 0x8019 MREGISTER), and never invent a name for an undocumented value (PB-0066).
+trap: a FALSE CLAIM in a comment is invisible to code_only()/code_strings_stripped() — strip literals for forbidden-API scans, but scan RAW source when prohibiting a *statement*. Do not let the retraction allowance match 'not', or 'is NOT valid' passes as a retraction (N7).
 trap: a status code is not a verdict — classify BY VALUE against a citable table, mask to 32 bits (LastTaskResult is Int32, so 0x82AC0204 arrives as -2102656508), and give every uncovered code UNRECOGNISED. `-ne 0` and `-ne 0x82AC0204` are the SAME bug twice (R-0017, PB-0063).
 trap: assert a branch is REACHABLE and a probe's RESULT IS USED, not that they exist — else-guards with a `$true` condition, and probes whose field is separately assignable, both survive (M7/M9/M10, PB-0064).
 trap: in a Python RAW string `\\$` is an escaped backslash plus an END ANCHOR, not a dollar — such a pattern matches nothing forever, and every negative assertion then passes vacuously (PB-0065).
