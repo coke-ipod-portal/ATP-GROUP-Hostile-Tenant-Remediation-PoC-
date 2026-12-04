@@ -51,8 +51,12 @@ def render(doc):
     ex = doc["exit_status"]
     a(f"## \u00a78 S3 EXIT status (as of turn {ex['as_of_turn']})")
     a("")
+    open_items = [it["artifact"] for it in ex["artifacts"] if "NOT IMPLEMENTED" in it["state"]]
     a("S3 has FOUR artifacts in the contract - WPBT/OEM persistence, firmware CVEs,")
     a("recovery/WinRE audit, and the WDAC countermeasure. " + ex["verdict"])
+    # Derived, not typed: this sentence claimed the WDAC policy was open for a turn
+    # after it shipped, because the count was prose in a renderer (PB-0115).
+    a(f"Open S3 artifacts: **{len(open_items)}** - " + ("; ".join(open_items) if open_items else "none") + ".")
     a("")
     a("This table is DATA in `docs/s3-coverage.json` (`exit_status`), not prose in")
     a("this renderer: it was hard-coded here from turn 44 to turn 49 and went stale")

@@ -2783,3 +2783,260 @@ class BatonDropRevocationStateTest(unittest.TestCase):
         tail = code[j:j + 300]
         self.assertIn("'NOT RUN'", tail,
                       "non-REVOKED states must not be reported as OK")
+
+
+def resolve_wdac_policy_posture(rule_options):
+    """Python reference implementation of Resolve-WdacPolicyPosture (R-0055).
+
+    Written first, per PB-0112: the PowerShell cannot execute here, so the
+    CONTRACT is expressed in a language that can. Each branch below is a claim
+    about Microsoft's rule-option table, not a restatement of my PowerShell.
+
+    Rules:
+      * absent input          -> UNKNOWN   (unread is not unconfigured)
+      * any unparseable value -> UNKNOWN   (one bad option could be the UMCI one)
+      * audit option present  -> AUDIT-MODE, blocks nothing, EVEN IF UMCI is set
+      * enforced + UMCI       -> ENFORCED-UMCI, the only blocking posture
+      * enforced, no UMCI     -> ENFORCED-KERNEL-ONLY, user mode exempt
+    """
+    if rule_options is None:
+        return {"umci": None, "audit": None, "posture": "UNKNOWN", "blocks": False}
+    opts = []
+    for o in rule_options:
+        try:
+            opts.append(int(str(o).strip()))
+        except (TypeError, ValueError):
+            return {"umci": None, "audit": None, "posture": "UNKNOWN", "blocks": False}
+    umci = 0 in opts
+    audit = 3 in opts
+    if audit:
+        return {"umci": umci, "audit": True, "posture": "AUDIT-MODE", "blocks": False}
+    if umci:
+        return {"umci": True, "audit": False, "posture": "ENFORCED-UMCI", "blocks": True}
+    return {"umci": False, "audit": False, "posture": "ENFORCED-KERNEL-ONLY", "blocks": False}
+
+
+class WdacPolicyPostureTest(unittest.TestCase):
+    """S3-08: App Control rule-option interpretation (R-0055)."""
+
+    def test_umci_absent_means_user_mode_is_not_covered(self):
+        # The whole point: an enforced policy WITHOUT option 0 does not see
+        # wpbbin.exe. A default-configured device is in this state.
+        r = resolve_wdac_policy_posture([2, 6, 9])
+        self.assertEqual(r["posture"], "ENFORCED-KERNEL-ONLY")
+        self.assertFalse(r["blocks"])
+
+    def test_umci_present_and_enforced_is_the_only_clean_posture(self):
+        r = resolve_wdac_policy_posture([0, 2, 6])
+        self.assertEqual(r["posture"], "ENFORCED-UMCI")
+        self.assertTrue(r["blocks"])
+
+    def test_audit_mode_outranks_umci(self):
+        # 0 AND 3 is the trap: the policy enables UMCI and blocks nothing.
+        r = resolve_wdac_policy_posture([0, 3])
+        self.assertEqual(r["posture"], "AUDIT-MODE")
+        self.assertFalse(r["blocks"])
+        self.assertTrue(r["umci"], "the UMCI bit is still reported, just not as coverage")
+
+    def test_audit_alone_blocks_nothing(self):
+        self.assertFalse(resolve_wdac_policy_posture([3])["blocks"])
+
+    def test_unread_is_not_unconfigured(self):
+        r = resolve_wdac_policy_posture(None)
+        self.assertEqual(r["posture"], "UNKNOWN")
+        self.assertIsNone(r["umci"])
+        self.assertFalse(r["blocks"])
+
+    def test_one_unparseable_option_poisons_the_set(self):
+        # If the bad value MIGHT have been the UMCI flag, guessing is the error.
+        r = resolve_wdac_policy_posture([0, "enabled", 3])
+        self.assertEqual(r["posture"], "UNKNOWN")
+        self.assertFalse(r["blocks"])
+
+    def test_string_options_parse_like_the_xml_gives_them(self):
+        self.assertEqual(resolve_wdac_policy_posture(["0", " 6 "])["posture"], "ENFORCED-UMCI")
+
+    def test_no_option_set_is_not_audit(self):
+        # 0 options = enforced with nothing enabled = kernel-only, NOT audit.
+        self.assertEqual(resolve_wdac_policy_posture([])["posture"], "ENFORCED-KERNEL-ONLY")
+
+    def test_every_posture_is_reachable(self):
+        seen = {resolve_wdac_policy_posture(v)["posture"]
+                for v in (None, [3], [0], [2])}
+        self.assertEqual(seen, {"UNKNOWN", "AUDIT-MODE", "ENFORCED-UMCI", "ENFORCED-KERNEL-ONLY"})
+
+
+class WdacWpbtCoverageTest(unittest.TestCase):
+    """S3-08: the detector binds to the reference contract and claims no less."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-WdacWpbtCoverageState")
+        cls.code = strip_comments(cls.fn)
+        cls.resolver = strip_comments(function_body(cls.src, "Resolve-WdacPolicyPosture"))
+        k = cls.src.index("=== S3 WDAC WPBT COVERAGE")
+        end = cls.src.index("=== S3 CVE-2025-3462 / CVE-2025-3463 ASUS DRIVERHUB", k)
+        cls.seg = cls.src[k - 400:end]
+        cls.segcode = strip_comments(cls.seg)
+
+    def test_documented_rule_option_numbers(self):
+        umci = re.search(r"\$script:WdacRuleOptionUmci\s*=\s*(\d+)", self.src)
+        audit = re.search(r"\$script:WdacRuleOptionAuditMode\s*=\s*(\d+)", self.src)
+        self.assertEqual(umci.group(1), "0", "Enabled:UMCI is rule option 0")
+        self.assertEqual(audit.group(1), "3", "Enabled:Audit Mode is rule option 3")
+
+    def test_audit_branch_is_checked_before_umci(self):
+        """Order is the logic here, not decoration.
+
+        If the UMCI branch came first, a policy with BOTH 0 and 3 would be
+        reported as enforced - the exact false-clean this detector exists to
+        prevent. Anchor on the branch order in the resolver.
+        """
+        i_audit = self.resolver.index("if ($out.AuditPresent)")
+        i_umci = self.resolver.index("elseif ($out.UmciPresent)")
+        self.assertLess(i_audit, i_umci, "audit must be evaluated before UMCI")
+
+    def test_no_comparison_of_raw_value_to_integer(self):
+        """The classic bitmask error, banned in its dangerous form only.
+
+        `-contains 0` on a parsed int list is correct. What must never appear is a
+        comparison of a RAW value against a rule-option integer, because that is
+        equality on a bitmask and gets multi-option policies wrong.
+        """
+        self.assertNotRegex(self.resolver, r"\$RuleOptions\s*-(?:eq|gt|lt)\s*\d")
+
+    def test_resolver_never_returns_blocks_true_for_unknown_or_audit(self):
+        """Only the UMCI arm may claim coverage - bounded on BOTH sides.
+
+        The first version only checked the assignment came AFTER the UMCI branch
+        opened, which the kernel-only arm also satisfies. An arm has two edges.
+        """
+        i_umci = self.resolver.index("elseif ($out.UmciPresent)")
+        i_else = self.resolver.index("else {", i_umci)
+        for m in re.finditer(r"\$out\.BlocksWpbt\s*=\s*\$true", self.resolver):
+            self.assertGreater(m.start(), i_umci,
+                               "only the enforced-UMCI branch may claim coverage")
+            self.assertLess(m.start(), i_else,
+                            "the kernel-only arm must not claim coverage")
+
+    def test_coverage_state_maps_every_posture(self):
+        """Each posture must MAP to its own coverage state.
+
+        Two wrong versions preceded this one. The first assigned 'UNKNOWN' in
+        every branch (three dead states). The second only asserted the posture
+        strings APPEAR in the function - which the switch LABELS satisfy while
+        every arm writes 'UNKNOWN'. Presence is not mapping: pin the assignment.
+        """
+        for posture in ("ENFORCED-UMCI", "ENFORCED-KERNEL-ONLY", "AUDIT-MODE"):
+            self.assertRegex(
+                self.code,
+                r"'" + re.escape(posture) + r"'\s*\{\s*\$result\.CoverageState\s*=\s*'" + re.escape(posture) + r"'\s*\}",
+                f"{posture} must map to itself, not be relabelled on the way out")
+
+    def test_posture_comes_from_the_resolver_not_a_literal(self):
+        """BlocksWpbt must be DERIVED. A literal $false is always 'no coverage'.
+
+        A mutant replacing the assignment with `$false` survived, because every
+        test that asked 'does it ever claim coverage' was answered by the
+        resolver's own branch instead of by this call site.
+        """
+        m = re.search(r"\$result\.BlocksWpbt\s*=\s*(.+)$", self.code, re.MULTILINE)
+        self.assertIsNotNone(m, "the detector must set BlocksWpbt")
+        self.assertIn("$posture.BlocksWpbt", m.group(1),
+                      "coverage must be read from the posture, not restated")
+
+    def test_unobserved_path_sets_no_posture(self):
+        """PB-0113/PB-0114 property form: NOTHING sets a posture when unread.
+
+        The mutant inserted `$out.Posture = 'ENFORCED-KERNEL-ONLY'` into the
+        null-input branch, and every 'are the postures reachable' test still
+        passed because they only asked whether the strings exist somewhere.
+        """
+        i = self.resolver.index("if ($null -eq $RuleOptions) {")
+        j = self.resolver.index("return $out", i)
+        early = self.resolver[i:j]
+        self.assertNotIn("$out.Posture", early,
+                         "the unobserved path must not assign a posture at all")
+        self.assertNotIn("BlocksWpbt", early)
+
+    def test_unparseable_option_is_rejected_not_defaulted_to_zero(self):
+        """`$n = 0` on a parse failure is the bug: it invents an option.
+
+        Option 0 is UMCI, so defaulting to zero would FABRICATE the very flag
+        under inspection. The failure path must flag and skip.
+        """
+        i = self.resolver.index("TryParse")
+        branch = self.resolver[i:i + 200]
+        self.assertIn("$parseFailed = $true", branch)
+        self.assertIn("continue", branch)
+        self.assertNotRegex(branch, r"\$n\s*=\s*0",
+                            "a failed parse must never substitute option 0")
+
+    def test_only_enforced_umci_reaches_an_ok_status(self):
+        code = self.segcode
+        i = code.index("$wd.CoverageState -eq 'ENFORCED-UMCI'")
+        self.assertIn("'OK'", code[i:i + 400])
+        j = code.index("else", i)
+        self.assertIn("'NOT RUN'", code[j:j + 400],
+                      "installed-but-not-enforcing must never report OK")
+
+    def test_detector_never_deploys_a_policy(self):
+        """Read-only, pinned by command - not by prose.
+
+        Deploying WDAC wrongly can prevent boot, so no refresh, no CiTool, no
+        policy copy, no WMI activation may appear in the detector.
+        """
+        for banned in ("ConvertFrom-CIPolicy", "CiTool", "PS_UpdateAndCompareCIPolicy",
+                       "Copy-Item", "Set-Content", "Out-File",
+                       "Remove-Item", "Set-Service", "Start-Service"):
+            self.assertNotIn(banned, self.code, f"{banned} would deploy or mutate a boot control")
+
+    def test_unreadable_log_is_not_an_empty_log(self):
+        # PB-0079: no SilentlyContinue inside the try, and the catch must record.
+        self.assertNotIn("SilentlyContinue", self.code.split("Get-WinEvent")[0][-200:]
+                         if "Get-WinEvent" in self.code else "")
+        i = self.code.index("Get-WinEvent")
+        self.assertIn("ErrorAction Stop", self.code[i:i + 300])
+        self.assertIn("ProbeErrors +=", self.code[i:i + 900],
+                      "an unreadable log must surface, not read as zero events")
+
+    def test_policy_file_list_is_built_through_the_dedupe_map(self):
+        """One assignment, and it goes through $seen.
+
+        SiPolicy.p7b matches both the *.p7b pattern and the merged Active view,
+        so counting raw hits twice reports two policies where one exists. The
+        invariant is 'the list is produced by the de-duplicating loop', so pin
+        that there is exactly one producer and nothing else assigns the list.
+        """
+        self.assertEqual(self.code.count("$result.PolicyFiles = @("), 1,
+                         "exactly one statement may build the policy file list")
+        i = self.code.index("$result.PolicyFiles = @(")
+        self.assertIn("$seen", self.code[i:i + 400],
+                      "the list must be produced through the de-duplicating map")
+
+    def test_no_policy_is_distinguished_from_unknown(self):
+        self.assertIn("'NO-POLICY'", self.code)
+        self.assertIn("'UNKNOWN'", self.code)
+        i = self.code.index("PolicyDirState -eq 'ABSENT'")
+        self.assertIn("'NO-POLICY'", self.code[i:i + 200],
+                      "an absent directory is its own state, not UNKNOWN")
+
+    def test_render_states_the_installed_is_not_enforced_trap(self):
+        """The warning must be GATED on AUDIT-MODE, not merely present.
+
+        Deleting the warning text is not the only mutation that removes it:
+        `if ($false)` keeps the words and silently never prints them. Assert the
+        condition guards the sentence.
+        """
+        low = self.segcode.lower()
+        self.assertIn("audit", low)
+        self.assertTrue("blocks nothing" in low or "not enforced" in low,
+                        "the audit-mode trap must be stated where the operator reads it")
+        i = self.segcode.index("$wd.CoverageState -eq 'AUDIT-MODE'")
+        guarded = self.segcode[i:i + 700].lower()
+        self.assertTrue("blocks nothing" in guarded or "not enforced" in guarded,
+                        "the audit warning must sit inside the AUDIT-MODE branch, not beside it")
+        self.assertNotRegex(self.segcode, r"\(\s*\$false\s*\)", "")
+        self.assertNotIn("if ($false)", self.segcode,
+                         "a disabled branch keeps the text and removes the warning")

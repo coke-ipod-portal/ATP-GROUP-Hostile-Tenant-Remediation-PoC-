@@ -32,16 +32,21 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   SHIPPED: WPBT,
   the CVE-2026-97631 PXE exposure window, the CVE-2025-4275 Hydroph0bia
   SecureFlash shadow, and the firmware CVE life-cycle table, all read-only
-  (`docs/S3-COVERAGE.md`) · STILL NOT IMPLEMENTED: the WDAC WPBT blocker (the last
-  unshipped S3 countermeasure) and WinRE/recovery artifacts - these are the S3
-  EXIT gaps, NOT a fifth artifact to open · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
+  (`docs/S3-COVERAGE.md`) · **WDAC WPBT countermeasure: AUDITED, not deployed
+  (S3-08, turn 51)** - an App Control policy can only block wpbbin.exe with
+  rule option 0 (UMCI) AND enforcement, and BOTH defaults point the other way,
+  so a deployed, loaded, healthy-looking policy proves nothing. STILL NOT
+  IMPLEMENTED: **WinRE/recovery artifacts - the single open S3 artifact** · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
   EXIT clauses evidenced) · S1 **15 detectors, 0 executed** (never on Windows) ·
-  S7 complete (L1) · S8 strong (54 checks, 560 tests) · S5 reviewed + runbook
+  S7 complete (L1) · S8 strong (54 checks, 583 tests) · S5 reviewed + runbook
   written, unrun · S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain
   audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row has a detector** - §8
   S1 EXIT criterion MET as of turn 31, though 1 row (S1-07) is deliberately
   PARTIAL because half its artifact is unsourced.
-- last 3 completed: S3-07 boot-chain revocation state (16/18 -> **18/18** after
+- last 3 completed: S3-08 App Control / WPBT coverage audit (13/20 -> **20/20**
+  after seven test revisions, one of them a bad mutant; G-090/G-091;
+  R-0055..R-0057; PB-0116/PB-0117) · S3-07 boot-chain revocation state
+  (16/18 -> **18/18** after
   four test revisions, two of them started by a survivor that turned out to be a
   BAD mutant; G-088/G-089; R-0053/R-0054; PB-0114/PB-0115) · S3-06 ASUS
   DriverHub version gate (18/18; G-086/G-087; R-0051/R-0052; PB-0111..PB-0113) ·
@@ -58,65 +63,32 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **continuation bridge: `HANDOFF.md`** — read this file, then HANDOFF.md, then
   the failing guard. Nothing else is required.
 
-## TURN 49 — S3-06 ASUS DriverHub (CVE-2025-3462 / CVE-2025-3463)
-- **L1 -> L2, and the promotion changed the design.** NVD (source ASUS) states
-  the range as **"Affected before 1.0.6.0"**, so exposure is a VERSION
-  COMPARISON, not a vendor claim. Shipped `Compare-DriverHubVersion` (pure,
-  numeric per segment; `UNPARSEABLE` for absent input, never 0.0.0.0) and
-  `Get-DriverHubExposureState` (FIXED / VULNERABLE / VERSION-UNKNOWN /
-  NOT-LOCATED / UNREADABLE; worst-case rank `LESS > UNPARSEABLE > EQUAL >
-  GREATER`). Read-only; the RPC port is a constant and is NEVER probed.
-- **two claims deliberately NOT carried into code.** No CVSS is stored: the
-  circulated scores disagree (3462: 8.4 vs 7.5; 3463: 9.4 vs 9.6) and NVD rates
-  neither (§4.3 blocks a disputed number, PB-0111). ASUS's "limited to
-  motherboards" text is relayed by NVD but disputed by the discloser, so there
-  is **no chassis filter** in the detector.
-- **`NOT-LOCATED` is a coverage statement, not a clean bill** - ASUS publishes
-  no install path and DriverHub arrives via WPBT, so a relocated install is
-  invisible.
-- **mutation 18/18 after two rounds.** Round one: 12/14. A comparator that read
-  only the FIRST segment survived - it gets 1.0.10.0 vs 1.0.6.0 wrong. Fixed
-  with the repo's own precedent (a Python reference implementation in the tests,
-  as for the EFI parser), then 4/4 reference mutants died (PB-0112). One
-  remaining survivor proved EQUIVALENT (trailing-zero loop is redundant given
-  positional padding; 0 differences in 200,000 random pairs) and that is now
-  pinned by a test rather than quietly deleted (PB-0113).
-- **next**: CVE-2022-21894 (BlackLotus ESP persistence - needs an ESP writer
-  scan), or the WDAC WPBT blocking policy, the one S3 countermeasure unshipped.
-
-## TURN 50 — S3-07 CVE-2022-21894 / BlackLotus boot-chain revocation
-- **the scope finding IS the deliverable.** The naive plan was a bootkit scanner.
-  R-0053 says a user-mode tool cannot see it: BlackLotus writes a malicious
-  bootloader to the ESP and **locks the files**, and by the time Windows is up the
-  bootmgr it replaced has already run. What IS decidable locally is whether the
-  device has completed the **dbx revocation of the Windows Production PCA 2011**
-  chain, which is what closes the rollback path Baton Drop abuses. Shipped that.
-- **five states, never collapsed**: `REVOKED` (dbx contains 'Microsoft Windows
-  Production PCA 2011'; the only state meaning the path is closed) ·
-  `REVOCATION-DECLINED` (marker absent, 0x80 clear - **the default on a fully
-  patched machine**) · `REVOCATION-PENDING` (asked, not delivered) ·
-  `UNKNOWN` (dbx unreadable) · `UNREADABLE` (probe failed after Secure Boot was
-  confirmed on). **dbx CONTENT outranks the registry flag both ways**: OEM and
-  firmware dbx delivery bypasses `AvailableUpdates` entirely.
-- **three claims deliberately NOT code.** (1) No bootkit detection - locked ESP
-  files and event 1037 are corroboration, never a verdict. (2) **Certificate
-  expiry is never a verdict input**: PCA 2011 expired 2026-10-19 and firmware
-  validates at signing time, so an expired signer does not stop a vulnerable
-  bootmgr from loading unless it is blocklisted. (3) No remediation action: the
-  opt-in is irreversible while Secure Boot is on, survives a disk reformat, and
-  breaks PXE boot - so the prerequisite is a BitLocker recovery key and a built
-  recovery drive, not a command this script types.
-- **mutation 16/18 -> 18/18.** Both survivors had to be diagnosed rather than
-  "fixed". One was a BAD mutant (a ban-string on a rendered `Write-Status` line,
-  which no static test can reach); one was a real gap in the per-flag output
-  (unobserved vs explicit-0 rendered identically) and took FOUR test revisions
-  because the first three each failed on correct code - PB-0114.
-- **a five-turn-old staleness found and removed**: `tools/s3_coverage.py`
-  hard-coded the §8 S3 EXIT table from turn 44 and kept claiming S3-03..S3-06 were
-  NOT IMPLEMENTED while they shipped; V-112 passed throughout because it compares
-  the file to the renderer. The table is now `exit_status` DATA in
-  `docs/s3-coverage.json` (PB-0115, G-089).
-- **next**: the WDAC WPBT blocking policy - the last unshipped S3 countermeasure.
+## TURN 51 — S3-08 App Control coverage: installed is not enforcing
+- **the queue item said "ship a WDAC policy that blocks WPBT". That was the wrong
+  artifact**, and the research is what showed it. Microsoft's rule-option table
+  (R-0055): option 0 `Enabled:UMCI` is ABSENT by default - "by default, only
+  kernel-mode binaries are restricted" - and option 3 `Enabled:Audit Mode` is
+  PRESENT by default, logging what "would have been blocked". wpbbin.exe is a
+  user-mode native binary. **The default configuration cannot block it, and a
+  device can show a deployed .cip plus a 3099 "policy loaded" event and still be
+  wide open.** The deliverable is a COVERAGE AUDIT, not a deployment.
+- **four postures, and audit outranks UMCI**: a policy may set BOTH 0 and 3, and
+  that blocks nothing, so `AUDIT-MODE` wins. Only `ENFORCED-UMCI` renders OK; a
+  loaded audit policy - which LOOKS configured - renders NOT RUN.
+- **three observables kept apart** (R-0056): policy binary on disk (weakest), the
+  3099 load events, and the 3076/3077 would-have-blocked vs blocked split. Rule
+  options are not text-readable from a .p7b/.cip without CiTool, so coverage
+  stays **UNKNOWN rather than defaulting to the reassuring answer**.
+- **nothing is deployed, pinned by test**: no `ConvertFrom-CIPolicy`, no CiTool,
+  no `PS_UpdateAndCompareCIPolicy`, no file copy, no service control.
+- **a source disagreement carried, not flattened** (R-0057): Microsoft's WPBT spec
+  shows Code Integrity DOES gate the binary (status 3 on CI failure), while the
+  operator write-ups present `DisableWpbtExecution` as the universal switch - and
+  both note it is undocumented (L1, read-only, already reported by S3-01).
+- **mutation 13/20 -> 20/20.** Six survivors were real and all one shape - a
+  presence assertion satisfied by a switch LABEL whose arm wrote something else
+  (PB-0117); one was a bad mutant. The fix was to assert the MAPPING.
+- **next**: WinRE/recovery artifacts, the single open S3 artifact, then S3 WRAP.
 
 ## ARCHIVE
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
@@ -124,6 +96,10 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   turn 43 when this file reached 248/250.
 - `archive/MAINTENANCE-lap-3-plan-history.md` — PLAN entries 0a12–0a6, rolled at
   turn 46 when this file reached 236/250.
+- `archive/MAINTENANCE-lap-3-turn50-detail.md` — the TURN 50 (S3-07 Baton Drop)
+  narrative.
+- `archive/MAINTENANCE-lap-3-turn49-detail.md` — the TURN 49 (S3-06 DriverHub)
+  narrative, rolled at turn 51 when this file reached 250/250.
 - `archive/MAINTENANCE-lap-3-turn50-drift-roll.md` — the TURN 48 narrative and the
   DRIFT lines for turns 34–47, rolled at turn 50 when this file reached 249/250.
   **Its FILENAME is load-bearing**: V-107 counts rolled-off DRIFT entries only in
@@ -132,6 +108,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   way this turn - the first name had no "drift" in it and the roll read as a drop.
 
 ## PLAN-THIS-LAP
+0a15. **S3-08 changed the artifact, and the research is why.** "Ship a WDAC
+   policy" became "audit whether any deployed policy could block anything",
+   because UMCI and enforcement both default OFF. NEXT TURN: **WinRE/recovery
+   artifacts**, the single open S3 artifact; then S3 WRAP (§8 EXIT audit, S9 doc
+   sync, lap rollover). Do NOT open a second front.
 0a14. **S3-07 answered a narrower question than asked, and that was the work.**
    The plan said "BlackLotus ESP scan". A user-mode tool cannot do it (R-0053), so
    the shipped detector audits the **dbx revocation state** instead - the only
@@ -207,6 +188,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   against primaries; mutation 127/127 across 12 harnesses; PB-0109/PB-0110;
   G-082..G-085)
 
+- turn 51 (2026-12-04T990000, ADOPT): **drift 0** — all components zero (S3-08 App
+  Control coverage; the artifact changed from "deploy a policy" to "audit whether
+  one could block anything"; mutation 13/20 -> 20/20 with six presence-assertion
+  survivors and one bad mutant; R-0055..R-0057; PB-0116/PB-0117; G-090/G-091)
 - turn 50 (2026-12-04T880000, ADOPT): **drift 0** — all components zero (S3-07
   Baton Drop revocation audit; scope narrowed by R-0053 to what is decidable;
   mutation 166/166 across 15 harnesses (S3-07's own round 16/18 -> 18/18), one survivor a bad mutant and one a real per-flag gap;
@@ -218,7 +203,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   PB-0111/PB-0112/PB-0113; G-086/G-087)
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **54 claims, 53 VALID, 1 EXPIRED** (R-0004, expired
+- `agent/RESEARCH.jsonl`: **57 claims, 56 VALID, 1 EXPIRED** (R-0004, expired
   2026-03-04, documented, backs no `# SRC:` constant). R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.

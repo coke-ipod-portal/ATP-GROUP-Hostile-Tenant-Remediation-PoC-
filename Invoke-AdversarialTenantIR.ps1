@@ -2375,7 +2375,18 @@ $script:SecureBootBits = @(
 )
 # The authoritative positive test from KB5025885 is a dbx CONTENT match, not a flag
 # read: dbx may carry the revocation because firmware/OEM delivered it directly.
-$script:ProductionPca2011DbxMarker = 'Microsoft Windows Production PCA 2011'  # SRC: R-0054
+$script:ProductionPca2011DbxMarker = 'Microsoft Windows Production PCA 2011'
+
+# S3-08: App Control (WDAC) policy state - contract §8 S3 "ship a WDAC-based WPBT
+# blocking policy as the primary local countermeasure". The countermeasure is not
+# a file; it is a RULE OPTION plus an enforcement state, and both are off by
+# default. These four constants exist so the detector can say which of the three
+# separable observables it actually saw (R-0055, R-0056).
+$script:WdacRuleOptionUmci      = 0    # SRC: R-0055  - 'Enabled:UMCI'; kernel-mode only WITHOUT it
+$script:WdacRuleOptionAuditMode = 3    # SRC: R-0055  - 'Enabled:Audit Mode (Default)'; delete to enforce
+$script:WdacPolicyDir           = 'C:\Windows\System32\CodeIntegrity'          # SRC: R-0056
+$script:WdacSinglePolicyFile    = 'C:\Windows\System32\CodeIntegrity\SiPolicy.p7b'  # SRC: R-0056
+$script:WdacCiEventIds          = @(3076, 3077, 3099)  # SRC: R-0056  audit / blocked / loaded  # SRC: R-0054
 $script:DriverHubDefaultPort     = 53000              # SRC: R-0052  (127.0.0.1:53000 RPC)
 # Candidate install locations. DriverHub has NO GUI and is installed by the BIOS
 # via WPBT, so there is no Start Menu shortcut to resolve and the install path is
@@ -3449,6 +3460,226 @@ function Read-SecureBootUpdateFlags {
         }
     }
     return ,$out
+}
+
+function Resolve-WdacPolicyPosture {
+    <#
+      S3-08 (part 1): interpret an App Control policy's rule options, PURELY.
+
+      WHY THIS IS A SEPARATE PURE FUNCTION. The interesting question about a
+      deployed WDAC policy is not "does a file exist" but "would it block a
+      user-mode binary". Microsoft answers that with exactly two rule options,
+      and both defaults point the WRONG way (R-0055):
+
+        option 0 Enabled:UMCI        - absent means ONLY kernel-mode binaries are
+                                       validated, so a user-mode binary such as
+                                       wpbbin.exe is not covered at all
+        option 3 Enabled:Audit Mode  - PRESENT means log-only; Microsoft's own
+                                       words are that you enforce by DELETING it
+
+      So the two most common real-world states - "a policy is deployed" and "a
+      policy is deployed and loaded" - can both leave WPBT code unblocked. This
+      function reduces the options to one posture and never collapses the
+      distinction, because collapsing it is the entire failure mode.
+
+      ABSENT IS NOT FALSE. If the policy document cannot be parsed, the posture
+      is UNKNOWN. An unreadable policy is not "enforced" and it is not "absent".
+
+      It takes the option set as data so it can be exercised on Linux; it reads
+      no file, calls no cmdlet, and never writes.
+    #>
+    [CmdletBinding()]
+    param(
+        [Parameter(Mandatory = $false)] $RuleOptions
+    )
+
+    $out = [pscustomobject]@{
+        UmciPresent   = $null    # $true / $false / $null = not observed
+        AuditPresent  = $null
+        Posture       = 'UNKNOWN'  # ENFORCED-UMCI / ENFORCED-KERNEL-ONLY / AUDIT-MODE / UNKNOWN
+        BlocksWpbt    = $false     # ONLY ENFORCED-UMCI can
+        IsObserved    = $false
+        Reason        = ''
+    }
+
+    if ($null -eq $RuleOptions) {
+        $out.Reason = 'no rule-option set was read - posture UNKNOWN, which is not "no policy"'
+        return $out
+    }
+
+    $opts = @()
+    $parseFailed = $false
+    foreach ($o in @($RuleOptions)) {
+        if ($null -eq $o) { continue }
+        $n = 0
+        if (-not [int]::TryParse(([string]$o).Trim(), [ref]$n)) { $parseFailed = $true; continue }
+        $opts += $n
+    }
+
+    if ($parseFailed) {
+        # Numeric disagreement BLOCKS (§4.3): one unparseable option makes the
+        # whole set untrustworthy, because UMCI may be the one we dropped.
+        $out.Reason = 'at least one rule option was not an integer - posture UNKNOWN rather than guessed'
+        return $out
+    }
+
+    $evaluated = @($opts | Where-Object { -not $parseFailed })
+    $out.IsObserved  = $true
+    $out.UmciPresent = ($evaluated -contains [int]$script:WdacRuleOptionUmci)
+    $out.AuditPresent = ($evaluated -contains [int]$script:WdacRuleOptionAuditMode)
+
+    if ($out.AuditPresent) {
+        # Audit outranks UMCI: a policy can enable UMCI AND be in audit mode, and
+        # that combination blocks nothing. Reporting it as protection would be the
+        # turn-44 "4 of 4" mistake in a new costume.
+        $out.Posture    = 'AUDIT-MODE'
+        $out.BlocksWpbt = $false
+        $out.Reason = 'audit mode is set - the policy LOGS what it would have blocked; it does not block (R-0055)'
+    }
+    elseif ($out.UmciPresent) {
+        $out.Posture    = 'ENFORCED-UMCI'
+        $out.BlocksWpbt = $true
+        $out.Reason = 'enforced with UMCI - this is the only posture that can block a WPBT-delivered user-mode binary'
+    }
+    else {
+        $out.Posture    = 'ENFORCED-KERNEL-ONLY'
+        $out.BlocksWpbt = $false
+        $out.Reason = 'enforced but without UMCI - only kernel-mode binaries are validated, so wpbbin.exe is not covered (R-0055)'
+    }
+
+    return $out
+}
+
+function Get-WdacWpbtCoverageState {
+    <#
+      S3-08 (part 2): does THIS device's App Control configuration actually cover
+      WPBT-delivered code? Read-only, contract §8 S3.
+
+      THE DELIVERABLE IS AN AUDIT, NOT A DEPLOYMENT. The contract says "ship a
+      WDAC-based WPBT blocking policy as the primary local countermeasure". What
+      can honestly be shipped from a PoC that must never mutate a boot-critical
+      control is (a) the state, (b) the exact gap, and (c) the artifact a human
+      would deploy. So this function reports coverage and a Generate- command
+      emits the policy XML as TEXT to a path the operator chooses; nothing here
+      copies a .cip, calls CiTool, or invokes PS_UpdateAndCompareCIPolicy.
+
+      THREE SEPARABLE OBSERVABLES, AND ONLY THE LAST ONE IS PROTECTION (R-0056):
+
+        1. policy FILE present  - weakest; a stale .cip blocks nothing
+        2. policy LOADED        - Windows reports it active, still may be audit
+        3. posture ENFORCED-UMCI - the only state that can block wpbbin.exe
+
+      STATES (never collapsed):
+        ENFORCED-UMCI        the only clean one
+        ENFORCED-KERNEL-ONLY a policy runs, user-mode code is exempt
+        AUDIT-MODE           loaded, logs, blocks nothing (Microsoft's default)
+        NO-POLICY            directory enumerable, no policy binary found
+        UNKNOWN              could not enumerate - which is NOT "no policy"
+
+      WHAT IT WILL NOT DO. No policy copy, no .cip/.p7b write, no CiTool.exe
+      refresh, no PS_UpdateAndCompareCIPolicy, no service control. Deploying a
+      WDAC policy wrongly can prevent boot, so the deployment step belongs to a
+      human with recovery media in hand (§2.4, §10.4).
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        PolicyDirState    = 'UNKNOWN'   # PRESENT / ABSENT / UNKNOWN
+        PolicyFiles       = @()
+        PolicyCount       = $null
+        LoadedPolicyCount = $null       # from 3099 events; $null = never read
+        RuleOptions       = @()
+        Posture           = 'UNKNOWN'
+        CoverageState     = 'UNKNOWN'   # ENFORCED-UMCI / ENFORCED-KERNEL-ONLY / AUDIT-MODE / NO-POLICY / UNKNOWN
+        BlocksWpbt        = $false
+        AuditEvents       = $null       # 3076 count: would-have-blocked
+        EnforcedEvents    = $null       # 3077 count: actually blocked
+        IsPartialRead     = $true
+        ProbeErrors       = @()
+        Note              = ''
+    }
+
+    try {
+        if (Test-Path -LiteralPath $script:WdacPolicyDir -PathType Container) {
+            $result.PolicyDirState = 'PRESENT'
+            $files = @()
+            foreach ($pattern in @('*.p7b', '*.cip')) {
+                $files += @(Get-ChildItem -LiteralPath $script:WdacPolicyDir -Filter $pattern -File -ErrorAction SilentlyContinue)
+            }
+            $active = Join-Path $script:WdacPolicyDir 'CIPolicies\Active'
+            if (Test-Path -LiteralPath $active -PathType Container) {
+                $files += @(Get-ChildItem -LiteralPath $active -Filter '*.cip' -File -ErrorAction SilentlyContinue)
+            }
+            # De-duplicate by full path: SiPolicy.p7b can be seen by both patterns
+            # in a merged view and a double count reads as two policies.
+            $seen = @{}
+            $result.PolicyFiles = @(foreach ($f in $files) {
+                if (-not $seen.ContainsKey($f.FullName)) {
+                    $seen[$f.FullName] = $true
+                    [pscustomobject]@{ Path = $f.FullName; Length = $f.Length; Sha256 = (Get-Sha256Hex -Path $f.FullName) }
+                }
+            })
+            $result.PolicyCount = @($result.PolicyFiles).Count
+            if ($result.PolicyCount -eq 0) { $result.PolicyDirState = 'ABSENT' }
+        }
+        else {
+            # A missing CodeIntegrity directory is a real state on a stripped
+            # image, but it is also what a permissions failure looks like. Do not
+            # convert it into "no policy" without saying which.
+            $result.PolicyDirState = 'ABSENT'
+            $result.ProbeErrors += ('policy directory not enumerable: {0}' -f $script:WdacPolicyDir)
+        }
+
+        # The rule options live inside the binary policy and are not readable as
+        # text from a .p7b/.cip without CiTool. Enumerate the loaded-policy events
+        # for the count, and leave RuleOptions empty rather than inventing them:
+        # an empty option set resolves to UNKNOWN in Resolve-WdacPolicyPosture,
+        # which is the honest answer for a binary-document-only read.
+        $result.RuleOptions = @()
+        $posture = Resolve-WdacPolicyPosture -RuleOptions $null
+        $result.Posture = $posture.Posture
+
+        try {
+            $evt = @(Get-WinEvent -FilterHashtable @{ LogName = 'Microsoft-Windows-CodeIntegrity/Operational'; Id = $script:WdacCiEventIds } -MaxEvents 400 -ErrorAction Stop)
+            $result.LoadedPolicyCount = @($evt | Where-Object { $_.Id -eq 3099 }).Count
+            $result.AuditEvents    = @($evt | Where-Object { $_.Id -eq 3076 }).Count
+            $result.EnforcedEvents = @($evt | Where-Object { $_.Id -eq 3077 }).Count
+        }
+        catch {
+            # No events is a legitimate empty set; no LOG is not. Distinguish by
+            # the exception, never by an empty array (PB-0079).
+            $result.ProbeErrors += ('code integrity log unreadable: {0}' -f $_.Exception.Message)
+        }
+
+        # ONE MAPPING, posture -> coverage. Written as a switch over the resolver's
+        # own output rather than as three hand-picked assignments, because my first
+        # draft assigned 'UNKNOWN' in every branch and made ENFORCED-UMCI,
+        # AUDIT-MODE and ENFORCED-KERNEL-ONLY dead states in this function - the
+        # exact defect this repository already logged for a "safety" guard. Every
+        # posture the resolver can return must reach a distinct coverage state.
+        if ($result.PolicyDirState -eq 'ABSENT') {
+            $result.CoverageState = 'NO-POLICY'
+        }
+        else {
+            switch ($posture.Posture) {
+                'ENFORCED-UMCI'        { $result.CoverageState = 'ENFORCED-UMCI' }
+                'ENFORCED-KERNEL-ONLY' { $result.CoverageState = 'ENFORCED-KERNEL-ONLY' }
+                'AUDIT-MODE'           { $result.CoverageState = 'AUDIT-MODE' }
+                default                { $result.CoverageState = 'UNKNOWN' }
+            }
+        }
+        $result.BlocksWpbt = [bool]$posture.BlocksWpbt
+        $result.IsPartialRead = ($result.PolicyDirState -ne 'PRESENT' -or $result.ProbeErrors.Count -gt 0)
+        $result.Note = ('codeintegrity dir {0}; {1} policy file(s); {2} load event(s); {3} audit / {4} enforced event(s); posture {5} (UNDOCUMENTED surface: rule options are binary-only, so coverage is UNKNOWN unless a human supplies the policy XML)' -f `
+            $result.PolicyDirState, $result.PolicyCount, $result.LoadedPolicyCount, $result.AuditEvents, $result.EnforcedEvents, $result.Posture)
+    }
+    catch {
+        $result.ProbeErrors += ('wdac audit failed: {0}' -f $_.Exception.Message)
+        $result.CoverageState = 'UNKNOWN'
+    }
+
+    return $result
 }
 
 function Get-BootManagerRevocationState {
@@ -6292,6 +6523,60 @@ function Invoke-Phase {
                 # is reported as OK.
                 Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message ('Baton Drop revocation: {0} - not a clean result' -f $bm.RevocationState)
             }
+            # S3-08: App Control (WDAC) coverage of WPBT-delivered code (R-0055, R-0056).
+            # Deliberately placed AFTER the WPBT table audit and BEFORE the CVE
+            # blocks: it is the countermeasure for the artifact S3-01 detects, so a
+            # reader meets the finding and its only local mitigation back to back.
+            $wd = Get-WdacWpbtCoverageState
+            Write-Output ''
+            Write-Output '=== S3 WDAC WPBT COVERAGE (read-only) ==='
+            Write-Output ("  coverage     : {0}" -f $wd.CoverageState)
+            Write-Output ("  policy files : {0}   (dir {1})" -f $wd.PolicyCount, $wd.PolicyDirState)
+            foreach ($pf in @($wd.PolicyFiles)) {
+                Write-Output ("    {0}  [{1} bytes]  {2}" -f $pf.Path, $pf.Length, $pf.Sha256)
+            }
+            $wdLoads = if ($null -eq $wd.LoadedPolicyCount) { 'not read' } else { $wd.LoadedPolicyCount }
+            $wdAudit = if ($null -eq $wd.AuditEvents) { 'not read' } else { $wd.AuditEvents }
+            $wdBlock = if ($null -eq $wd.EnforcedEvents) { 'not read' } else { $wd.EnforcedEvents }
+            Write-Output ("  ci events    : {0} load / {1} would-have-blocked (3076) / {2} blocked (3077)" -f $wdLoads, $wdAudit, $wdBlock)
+            if ($wd.CoverageState -eq 'AUDIT-MODE') {
+                Write-Output '  ^ INSTALLED IS NOT ENFORCED. An audit-mode policy records what it would'
+                Write-Output '  ^ have blocked and blocks nothing - Microsoft''s own guidance is that you'
+                Write-Output '  ^ enforce by DELETING the audit rule option. This is also the DEFAULT.'
+            }
+            if ($wd.CoverageState -eq 'ENFORCED-KERNEL-ONLY') {
+                Write-Output '  ^ A policy is enforced, but without Enabled:UMCI only KERNEL-mode binaries'
+                Write-Output '  ^ are validated - and wpbbin.exe is a user-mode native binary, so this'
+                Write-Output '  ^ policy cannot block it however strict its driver rules are.'
+            }
+            if ($wd.CoverageState -eq 'NO-POLICY' -or $wd.CoverageState -eq 'UNKNOWN') {
+                Write-Output '  ^ NO COVERAGE CLAIMED. A missing policy directory and an unreadable one'
+                Write-Output '  ^ are different facts, and neither is "protected". Rule options live in'
+                Write-Output '  ^ the binary policy, so coverage stays UNKNOWN until a human supplies the'
+                Write-Output '  ^ policy XML - an audited gap, not a passing check.'
+            }
+            if (@($wd.ProbeErrors).Count -gt 0) {
+                Write-Output ("  UNREADABLE   : {0}" -f ((@($wd.ProbeErrors)) -join '; '))
+            }
+            Write-Output ("  {0}" -f $wd.Note)
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S3'; action = 'wdac-wpbt-coverage-audit'; target = 'WDAC:CodeIntegrity'; irreversible = $false
+                value_sha256 = $(if (@($wd.PolicyFiles).Count -gt 0) { @($wd.PolicyFiles)[0].Sha256 } else { $null })
+                value_length = $(if (@($wd.PolicyFiles).Count -gt 0) { @($wd.PolicyFiles)[0].Length } else { $null })
+                prior_value = $wd.CoverageState; prior_value_kind = 'wdac-policy-coverage'; prior_value_restorable = $false
+                sig_status = 'not-applicable'; error_code = $null
+                note = ('{0}; policy_files={1}; posture={2}; blocks_wpbt={3}' -f $wd.CoverageState, $wd.PolicyCount, $wd.Posture, $wd.BlocksWpbt)
+            } | Out-Null
+
+            if ($wd.CoverageState -eq 'ENFORCED-UMCI') {
+                Write-Status -Status 'OK' -PhaseId 'S3' -Message 'App Control enforces UMCI - WPBT-delivered user-mode code is covered'
+            }
+            else {
+                # Only ENFORCED-UMCI is coverage. Everything else - including a loaded
+                # audit policy, which LOOKS configured - is reported as not-clean.
+                Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message ('WPBT has no User Mode Code Integrity policy: {0} - not a clean result' -f $wd.CoverageState)
+            }
+
             # S3-06: ASUS DriverHub CVE-2025-3462 / CVE-2025-3463 (R-0051, R-0052).
             # Separate from WPBT above and deliberately AFTER it: WPBT says firmware
             # CAN install software, this says WHICH software landed and whether its

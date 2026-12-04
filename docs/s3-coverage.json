@@ -64,10 +64,19 @@
       "evidence": "L0",
       "test": "tests/test_device_link.py::SecureBootUpdateFlagsTest::test_absent_is_distinguishable_per_flag_not_just_in_aggregate",
       "note": "S3-07, turn 50. Scope was narrowed by R-0053/R-0054 to a revocation audit, not a bootkit scanner: a user-mode tool cannot prove a bootkit absent, and PID 4 modules, the ESP and the bootmgr are all beyond it. FOUR THINGS THIS ROW DOES NOT DO. (a) It does not claim BlackLotus detection - xSECURELOCKDWNLAUNCHER, locked ESP files and event 1037 are corroboration, not verdicts. (b) It does not treat certificate expiry as evidence: PCA 2011 expired 2026-10-19, but firmware validates at signing time, so an expired signer does not stop a vulnerable bootmgr from loading unless it is blocklisted - expiry is printed as context and is never an input to the state. (c) It does not treat the AvailableUpdates bits as proof of revocation: the bit means the operator ASKED, the dbx marker means firmware DELIVERED, and only the second closes the rollback path. (d) It does not call a non-REVOKED device OK: DECLINED, PENDING, UNKNOWN and UNREADABLE all render NOT RUN / not-clean, because a check that reports a partly-patched default as clean is worse than no check."
+    },
+    {
+      "id": "S3-08",
+      "artifact": "App Control for Business (WDAC) coverage of WPBT-delivered user-mode code - the contract's 'WDAC-based WPBT blocking policy' countermeasure",
+      "detector": "Resolve-WdacPolicyPosture is a PURE reducer over an App Control policy's rule options: option 0 Enabled:UMCI (absent = only kernel-mode binaries are validated) and option 3 Enabled:Audit Mode (present = log-only). It reports four postures - ENFORCED-UMCI, ENFORCED-KERNEL-ONLY, AUDIT-MODE, UNKNOWN - and audit outranks UMCI, because a policy can enable both and still block nothing. Get-WdacWpbtCoverageState separates the three observables Microsoft documents: the policy binary on disk (CodeIntegrity\\SiPolicy.p7b or CIPolicies\\Active\\*.cip), the 3099 'policy loaded' events, and the 3076/3077 audit-vs-blocked counts - and maps the posture to a coverage state without collapsing any of them. Only ENFORCED-UMCI renders OK.",
+      "remediation": "NONE performed by the PoC: emitting a candidate policy is the artifact, deploying it is not. No ConvertFrom-CIPolicy, no CiTool, no PS_UpdateAndCompareCIPolicy, no file copy - asserted by test. A wrongly deployed WDAC policy can prevent boot, so deployment belongs to a human with recovery media in hand.",
+      "evidence": "L0",
+      "test": "tests/test_device_link.py::WdacPolicyPostureTest::test_audit_mode_outranks_umci",
+      "note": "S3-08, turn 51, and it CLOSES the last S3 countermeasure - but not the way the queue item was written. The gap was framed as 'ship a WDAC policy that blocks WPBT'. The honest finding, from Microsoft's own rule-option table (R-0055), is that the interesting question is not whether a policy exists but whether it has UMCI and is ENFORCED IN A DEFAULT-CONFIGURED STATE THE ANSWER IS NO TWICE OVER: option 0 is absent by default (kernel-mode only) and option 3 is present by default (audit). So a device can show a deployed, loaded, healthy-looking App Control policy and still run whatever firmware pushes through wpbbin.exe. THREE THINGS THIS ROW DOES NOT DO. (a) It does not claim the device is unprotected: an enforced UMCI policy IS reported as OK, and that is a real mitigation. (b) It does not read rule options out of the binary policy - they are not text in a .p7b/.cip without CiTool, so coverage stays UNKNOWN rather than defaulting to the reassuring answer, and that limitation is printed. (c) It does not settle whether DisableWpbtExecution or WDAC is the stronger lever: the sources disagree (R-0057), the registry value is undocumented (L1, read-only here), and neither answer is asserted."
     }
   ],
   "exit_status": {
-    "as_of_turn": 50,
+    "as_of_turn": 51,
     "verdict": "S3 is NOT at its EXIT and the cursor does not advance past it.",
     "artifacts": [
       {
@@ -100,7 +109,7 @@
       },
       {
         "artifact": "WDAC-based WPBT blocking policy",
-        "state": "NOT IMPLEMENTED - the last unshipped S3 countermeasure; deployment is a management action and the local lever is firmware"
+        "state": "DETECTED (S3-08, read-only audit) - the policy itself is a human-deployed artifact; the detector reports UMCI/enforcement posture and never deploys"
       },
       {
         "artifact": "WinRE / recovery-partition artifacts",

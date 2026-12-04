@@ -698,6 +698,20 @@
       "pid": "PB-0115",
       "status": "PASSING",
       "where": "tools/s3_coverage.py renders the §8 S3 EXIT table from docs/s3-coverage.json::exit_status; V-112 fails on staleness, V-114 cross-checks the matrix against the contract-named CVEs"
+    },
+    {
+      "clause": "§8 S3",
+      "id": "G-090",
+      "pid": "PB-0116",
+      "status": "PASSING",
+      "where": "tests/test_device_link.py::WdacPolicyPostureTest (9) + WdacWpbtCoverageTest (11) - posture mapping, audit-outranks-UMCI, no-deploy, unreadable-log; 20/20 mutants killed incl. 4 against the Python reference"
+    },
+    {
+      "clause": "§4.3",
+      "id": "G-091",
+      "pid": "PB-0117",
+      "status": "PASSING",
+      "where": "docs/s3-coverage.json S3-08 row + tools/s3_coverage.py derives the open-artifact count (V-112 regenerates; V-114 cross-checks the contract CVE list)"
     }
   ],
   "version": 1

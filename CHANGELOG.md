@@ -10,6 +10,47 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 51 — S3-08 App Control coverage of WPBT code, the last S3 countermeasure)
+- **The contract asked for "a WDAC-based WPBT blocking policy". The shipped
+  artifact is a COVERAGE AUDIT, and the difference is the finding.** On
+  Microsoft's own rule-option table (R-0055), the two options that decide whether
+  App Control can see a WPBT-delivered binary both default to the permissive
+  side: option 0 `Enabled:UMCI` is **absent** by default, so "by default, only
+  kernel-mode binaries are restricted", and option 3 `Enabled:Audit Mode` is
+  **present** by default, so a policy logs what it "would have been blocked".
+  `wpbbin.exe` is a user-mode native binary. **A device can therefore show a
+  deployed `.cip`, a successful 3099 "policy loaded" event, and zero enforcement
+  — and that is the default configuration, not an edge case.**
+- `Resolve-WdacPolicyPosture` — a **pure** rule-option reducer. Four postures
+  (`ENFORCED-UMCI`, `ENFORCED-KERNEL-ONLY`, `AUDIT-MODE`, `UNKNOWN`), and
+  **audit outranks UMCI**: a policy may set both 0 and 3, and that combination
+  blocks nothing, so reporting it as protection would be the turn-46 "4 of 4"
+  mistake in a new costume. `UNKNOWN` is returned for absent input and for any
+  unparseable option, because a bad value might be the UMCI flag.
+- `Get-WdacWpbtCoverageState` — keeps Microsoft's **three separable observables**
+  apart (R-0056): the policy binary on disk (`CodeIntegrity\SiPolicy.p7b` or
+  `CIPolicies\Active\*.cip`), the 3099 load events, and the 3076
+  would-have-blocked vs 3077 blocked split. Rule options are not text-readable
+  from a binary policy without CiTool, so coverage stays **`UNKNOWN`** rather
+  than defaulting to the reassuring answer — and that limitation is printed.
+- `tools/s3_coverage.py` now **derives** the open-artifact count from
+  `exit_status` instead of printing a typed sentence. The same PB-0115 class that
+  produced turn 50's five-turn staleness was caught in this file before it could
+  drift a second time.
+
+### Deliberately not added (turn 51)
+- **No policy deployment of any kind.** No `ConvertFrom-CIPolicy`, no CiTool, no
+  `PS_UpdateAndCompareCIPolicy`, no file copy, no service control — each asserted
+  absent by test. A wrongly deployed WDAC policy can prevent boot, so deployment
+  stays a human action with recovery media in hand (§10.4).
+- **No "protected" verdict from a loaded policy.** Audit mode is a real
+  configuration that LOOKS configured; it renders `NOT RUN`, not `OK`.
+- **No resolution of the WPBT suppression question.** Microsoft's specification
+  shows Code Integrity does gate the binary (execution status 3 on CI failure),
+  while operator write-ups present the undocumented `DisableWpbtExecution` value
+  as the universal switch (R-0057). Both are recorded; neither is asserted, and
+  the registry value remains L1, read-only.
+
 ### Added (turn 50 — S3-07 CVE-2022-21894 "Baton Drop" / BlackLotus boot-chain revocation)
 - **The scope change is the change.** The queued task was an ESP writer scan for
   BlackLotus. A user-mode tool cannot do that: the bootkit writes a malicious
