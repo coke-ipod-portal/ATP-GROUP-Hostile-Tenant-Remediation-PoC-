@@ -159,6 +159,77 @@ class ReturnShapeTest(unittest.TestCase):
                       "the absent-root path must return, or S1 reports NOT RUN and OK together")
 
 
+class MmpcChannelTest(unittest.TestCase):
+    """MMP-C / Declared Configuration is a second management channel (R-0008).
+
+    The contract calls a surviving MMP-C enrollment a first-class persistence:
+    clearing the classic enrollment while the linked one lives on leaves an
+    active channel. So the detector must be able to SEE it, and the fixture must
+    carry the shape - otherwise the code is untested even by proxy.
+
+    R-0008 is INFERENCE, not DOCUMENTED FACT: the registry value names are
+    community-reverse-engineered. These tests therefore assert that the PoC
+    reads the NAMES and refuses to interpret them, not that the names are right.
+    Whether the names are right is a Windows question and stays NOT RUN.
+    """
+
+    def setUp(self):
+        self.src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        self.doc = json.loads(FIXTURE.read_text(encoding="utf-8"))
+
+    def test_detector_function_exists_and_is_called(self):
+        self.assertIn("function Get-MmpcChannelState", self.src)
+        self.assertIn("Get-MmpcChannelState -EnrollmentGuid", self.src,
+                      "the MMP-C helper is defined but never invoked (PB-0037)")
+
+    def test_all_known_linked_value_names_are_read(self):
+        for v in ("EnrollStatus", "LastError", "MMPCLocked",
+                   "LinkedEnrollmentId", "DiscoveryEndpoint"):
+            self.assertIn(v, self.src, f"{v} is not read - MMP-C detection is incomplete")
+            self.assertIn(f"'{v}'", self.src, f"{v} must be a quoted constant, not prose")
+
+    def test_every_mmpc_constant_carries_a_live_source(self):
+        # §4.4: a path or value name without provenance is a rumour.
+        block = self.src[self.src.index("$script:MmpcLinkedValues"):]
+        block = block[:block.index(")")]
+        for line in block.splitlines():
+            if line.strip().startswith("'"):
+                self.assertIn("# SRC: R-", line, f"unsourced MMP-C constant: {line.strip()}")
+
+    def test_last_error_is_never_interpreted(self):
+        # LastError semantics are unsourced (R-0008). Reading it is allowed;
+        # deciding what it means is not.
+        #
+        # The first version of this test grepped for four specific phrasings, and
+        # a comparison written as `$linkedKey.GetValue($v) -eq 0` walked straight
+        # past all four (mutation D, 2026-12-04). Invert the check: LastError may
+        # appear ONLY in the constant list and in a bare read. Any line that both
+        # mentions LastError and carries a comparison or a branch is a finding.
+        fn = self.src[self.src.index("function Get-MmpcChannelState"):]
+        fn = fn[:fn.index("\nfunction ", 10)]
+        for line in fn.splitlines():
+            if "LastError" not in line:
+                continue
+            stripped = line.strip()
+            if stripped.startswith("#"):
+                continue
+            for op in (" -eq ", " -ne ", " -gt ", " -lt ", " -like ", " -match ", "if ("):
+                self.assertNotIn(op, stripped,
+                                 f"LastError is being interpreted: {stripped[:90]}")
+
+    def test_fixture_carries_a_dual_enrollment_case(self):
+        linked = [r for r in self.doc["Records"] if r.get("MmpcLinked")]
+        self.assertTrue(linked, "no record exercises the MMP-C link; the shape is untested")
+        self.assertTrue(all("MmpcEvidence" in r for r in self.doc["Records"]))
+
+    def test_detection_does_not_remove_anything(self):
+        # S1-A1 is audit-only. A detector that grew a delete is a scope breach.
+        fn = self.src[self.src.index("function Get-MmpcChannelState"):]
+        fn = fn[:fn.index("\nfunction ", 10)]
+        for forbidden in ("Remove-Item", "Remove-ItemProperty", "Set-ItemProperty", "New-Item"):
+            self.assertNotIn(forbidden, fn, f"MMP-C detector must not mutate: {forbidden}")
+
+
 if __name__ == "__main__":
     unittest.main()
 

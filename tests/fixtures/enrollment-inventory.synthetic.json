@@ -4,7 +4,8 @@
     "SYNTHETIC": true,
     "WARNING": "Every GUID below is invented. Every UPN hash is of a placeholder. This is NOT a capture from any real device or tenant, and it is NOT evidence about any host.",
     "EVIDENCE_CLASS": "L0 - synthetic test vector. Never cite as a measurement.",
-    "GUID_NAMING": "Deliberately patterned (aaaa..., bbbb...) so a reader cannot mistake them for real enrollment ids."
+    "GUID_NAMING": "Deliberately patterned (aaaa..., bbbb...) so a reader cannot mistake them for real enrollment ids.",
+    "MMPC_CASE": "The final record carries MmpcLinked=true: a classic enrollment with a LinkedEnrollment subkey. Synthetic - it encodes the SHAPE described in R-0008, not a measurement of any device."
   },
   "RootPresent": true,
   "Root": "HKLM:\\SOFTWARE\\Microsoft\\Enrollments",
@@ -30,7 +31,9 @@
       ],
       "EnterpriseMgmtTask": true,
       "StaleCandidate": false,
-      "StaleReasons": []
+      "StaleReasons": [],
+      "MmpcLinked": false,
+      "MmpcEvidence": "no LinkedEnrollment subkey - no MMP-C link recorded for this enrollment"
     },
     {
       "EnrollmentId": "aaaa0000-0000-4000-8000-000000000002",
@@ -50,7 +53,9 @@
       ],
       "EnterpriseMgmtTask": true,
       "StaleCandidate": false,
-      "StaleReasons": []
+      "StaleReasons": [],
+      "MmpcLinked": false,
+      "MmpcEvidence": "no LinkedEnrollment subkey - no MMP-C link recorded for this enrollment"
     },
     {
       "EnrollmentId": "aaaa0000-0000-4000-8000-000000000003",
@@ -69,7 +74,9 @@
       ],
       "EnterpriseMgmtTask": true,
       "StaleCandidate": false,
-      "StaleReasons": []
+      "StaleReasons": [],
+      "MmpcLinked": false,
+      "MmpcEvidence": "no LinkedEnrollment subkey - no MMP-C link recorded for this enrollment"
     },
     {
       "EnrollmentId": "aaaa0000-0000-4000-8000-000000000014",
@@ -89,7 +96,9 @@
       ],
       "EnterpriseMgmtTask": true,
       "StaleCandidate": false,
-      "StaleReasons": []
+      "StaleReasons": [],
+      "MmpcLinked": false,
+      "MmpcEvidence": "no LinkedEnrollment subkey - no MMP-C link recorded for this enrollment"
     },
     {
       "EnrollmentId": "aaaa0000-0000-4000-8000-000000000005",
@@ -109,7 +118,9 @@
       ],
       "EnterpriseMgmtTask": true,
       "StaleCandidate": false,
-      "StaleReasons": []
+      "StaleReasons": [],
+      "MmpcLinked": false,
+      "MmpcEvidence": "no LinkedEnrollment subkey - no MMP-C link recorded for this enrollment"
     },
     {
       "EnrollmentId": "aaaa0000-0000-4000-8000-000000000077",
@@ -128,7 +139,9 @@
       ],
       "EnterpriseMgmtTask": false,
       "StaleCandidate": false,
-      "StaleReasons": []
+      "StaleReasons": [],
+      "MmpcLinked": false,
+      "MmpcEvidence": "no LinkedEnrollment subkey - no MMP-C link recorded for this enrollment"
     },
     {
       "EnrollmentId": "aaaa0000-0000-4000-8000-0000000000de",
@@ -148,7 +161,9 @@
       "StaleReasons": [
         "no ProviderID",
         "no OMADM account for this GUID"
-      ]
+      ],
+      "MmpcLinked": false,
+      "MmpcEvidence": "no LinkedEnrollment subkey - no MMP-C link recorded for this enrollment"
     },
     {
       "EnrollmentId": "aaaa0000-0000-4000-8000-0000000000ab",
@@ -167,7 +182,31 @@
       ],
       "EnterpriseMgmtTask": true,
       "StaleCandidate": false,
-      "StaleReasons": []
+      "StaleReasons": [],
+      "MmpcLinked": false,
+      "MmpcEvidence": "no LinkedEnrollment subkey - no MMP-C link recorded for this enrollment"
+    },
+    {
+      "EnrollmentId": "aaaa0000-0000-0000-0000-00000000c001",
+      "EnrollmentTypeRaw": 6,
+      "EnrollmentTypeLabel": "Intune OMA-DM (ProviderID \"MS DM Server\")",
+      "TypeConfidence": "OBSERVED",
+      "EnrollmentStateRaw": 0,
+      "ProviderID": "MS DM Server",
+      "DiscoveryHost": "enrollment.manage.microsoft.com",
+      "UpnSha256": "9f2c1e7a4b6d8035c1e9a7b3d5f208461b9c7e2a1d4f6079b2c5e8a3d1f40692",
+      "UpnLength": 24,
+      "UpnDomain": "lab.example.invalid",
+      "ValueCount": 11,
+      "SiblingScopes": [
+        "SOFTWARE\\Microsoft\\Enrollments\\Status",
+        "SOFTWARE\\Microsoft\\Provisioning\\OMADM\\Accounts"
+      ],
+      "EnterpriseMgmtTask": true,
+      "StaleCandidate": false,
+      "StaleReasons": [],
+      "MmpcLinked": true,
+      "MmpcEvidence": "MMP-C link present: 5 of 5 known value(s) recorded"
     }
   ]
 }

@@ -167,6 +167,18 @@ $script:EnrollmentSiblingScopes = @(
     'SOFTWARE\Microsoft\Provisioning\OMADM\Sessions'           # SRC: R-0002
 )
 
+# MMP-C linked-enrollment value names (R-0008). Community-reverse-engineered, not
+# Microsoft-published, so they are read as EVIDENCE OF A CHANNEL and never
+# interpreted beyond "present" / "absent". LastError in particular is recorded
+# verbatim and never read as success or failure without a source (contract §8 S1).
+$script:MmpcLinkedValues = @(
+    'EnrollStatus'          # SRC: R-0008
+    'LastError'             # SRC: R-0008
+    'MMPCLocked'            # SRC: R-0008
+    'LinkedEnrollmentId'    # SRC: R-0008
+    'DiscoveryEndpoint'     # SRC: R-0008
+)
+
 function Get-EnrollmentTypeLabel {
     <#
       Returns a label plus the confidence in that label. UNVERIFIED is a real
@@ -231,6 +243,78 @@ function Get-RedactedUpnFingerprint {
         Length = $Upn.Length
         Domain = $domain
     }
+}
+
+function Get-MmpcChannelState {
+    <#
+      Reads the MMP-C / Declared Configuration linked-enrollment state for ONE
+      classic enrollment GUID.
+
+      Why this exists: clearing HKLM\SOFTWARE\Microsoft\Enrollments\{GUID}
+      while a linked MMP-C enrollment survives leaves an ACTIVE management
+      channel. The contract calls that a first-class persistence, and a detector
+      that only enumerates classic enrollment GUIDs cannot see it. Presence of
+      the linked state is the finding; the PoC does not attempt to say whether
+      the channel is healthy, because LastError semantics are unsourced (R-0008).
+
+      Returns a shape with FIXED keys on every path (V-103).
+    #>
+    param([Parameter(Mandatory)][string]$EnrollmentGuid)
+
+    $result = [pscustomobject]@{
+        LinkedEnrollmentFound = $false
+        LinkedValuesPresent   = @()
+        LinkedValuesAbsent    = @()
+        LinkedDiscoveryHost   = $null
+        MmpcEnrollmentGuid    = $null
+        MmpcTaskFolderPresent = $null
+        Note                  = ''
+    }
+
+    $linkedPath = 'HKLM:\SOFTWARE\Microsoft\Enrollments\{0}\LinkedEnrollment' -f $EnrollmentGuid
+    if (-not (Test-Path -LiteralPath $linkedPath)) {
+        $result.Note = 'no LinkedEnrollment subkey - no MMP-C link recorded for this enrollment'
+        return $result
+    }
+    $result.LinkedEnrollmentFound = $true
+
+    $linkedKey = Get-Item -LiteralPath $linkedPath -ErrorAction SilentlyContinue
+    if ($null -eq $linkedKey) {
+        $result.Note = 'LinkedEnrollment subkey exists but could not be opened - unreadable is NOT absent'
+        return $result
+    }
+
+    foreach ($v in $script:MmpcLinkedValues) {
+        $present = $null -ne $linkedKey.GetValue($v)
+        if ($present) { $result.LinkedValuesPresent += $v }
+        else { $result.LinkedValuesAbsent += $v }
+    }
+
+    # The linked enrollment's own discovery host distinguishes the MMP-C endpoint
+    # family (discovery.dm.microsoft.com) from the classic one
+    # (enrollment.manage.microsoft.com). Host only - never the path, which carries
+    # a tenant identifier (same rule as Get-UrlHostOnly).
+    $disc = $linkedKey.GetValue('DiscoveryEndpoint')
+    if (-not [string]::IsNullOrWhiteSpace([string]$disc)) {
+        $result.LinkedDiscoveryHost = Get-UrlHostOnly -Url ([string]$disc)
+    }
+
+    $linkedId = $linkedKey.GetValue('LinkedEnrollmentId')
+    if (-not [string]::IsNullOrWhiteSpace([string]$linkedId)) {
+        $result.MmpcEnrollmentGuid = [string]$linkedId
+        # Is the linked GUID itself a real enrollment key? That distinguishes a
+        # live second enrollment from a stale pointer, and it needs no
+        # ScheduledTasks module. (The EnterpriseMgmt task folder named after it is
+        # corroboration only; a human confirms that in the runbook.)
+        try {
+            $linkedGuidKey = 'HKLM:\SOFTWARE\Microsoft\Enrollments\' + [string]$linkedId
+            $result.MmpcTaskFolderPresent = [bool](Test-Path -LiteralPath $linkedGuidKey)
+        }
+        catch { $result.MmpcTaskFolderPresent = $null }
+    }
+
+    $result.Note = ("MMP-C link present: {0} of {1} known value(s) recorded" -f @($result.LinkedValuesPresent).Count, @($script:MmpcLinkedValues).Count)
+    return $result
 }
 
 function Get-EnrollmentInventory {
@@ -310,6 +394,8 @@ function Get-EnrollmentInventory {
         # Stale candidate is a HYPOTHESIS with its reasoning attached, never a verdict.
         # A record with no ProviderID and no OMADM account and a tiny value set is
         # what a leftover looks like - but only a human can confirm it is dead.
+        $mmpc = Get-MmpcChannelState -EnrollmentGuid $guid
+
         $staleReasons = @()
         if ([string]::IsNullOrWhiteSpace([string]$provider)) { $staleReasons += 'no ProviderID' }
         if (-not ($siblings -contains 'SOFTWARE\Microsoft\Provisioning\OMADM\Accounts')) { $staleReasons += 'no OMADM account for this GUID' }
@@ -329,6 +415,8 @@ function Get-EnrollmentInventory {
             ValueCount          = $key.ValueCount
             SiblingScopes       = $siblings
             EnterpriseMgmtTask  = $taskPresent
+            MmpcLinked          = $mmpc.LinkedEnrollmentFound
+            MmpcEvidence        = $mmpc.Note
             StaleCandidate      = ($staleReasons.Count -ge 2)
             StaleReasons        = $staleReasons
         }

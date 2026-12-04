@@ -223,6 +223,13 @@
    "pid": "PB-0047",
    "status": "PASSING",
    "where": "tools/validate.py::V-104 (matrix matches its data source; every named test resolves; no evidence claim above L0 without lab attestation; a NONE detector may not claim a test; mutation-tested 5/5 with regeneration so staleness cannot mask the semantic rule) + tests/test_enrollment_fixture.py::CoverageMatrixTest"
+  },
+  {
+   "clause": "\u00a78 S1, \u00a74.4",
+   "id": "G-032",
+   "pid": "PB-0049",
+   "status": "PASSING",
+   "where": "tests/test_enrollment_fixture.py::MmpcChannelTest (6 tests: detector invoked not just defined, all five R-0008 value names read, every MMP-C constant carries a live SRC tag, LastError never interpreted, fixture carries a dual-enrollment case, detector holds no mutation verb); mutation-tested 7/7"
   }
  ],
  "version": 1

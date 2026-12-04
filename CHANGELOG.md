@@ -9,6 +9,17 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-06 MMP-C second channel detected.** `Get-MmpcChannelState` reads the
+  `LinkedEnrollment` subkey on each classic enrollment (`EnrollStatus`, `LastError`,
+  `MMPCLocked`, `LinkedEnrollmentId`, `DiscoveryEndpoint`), classifies the linked
+  discovery host, and checks the linked GUID is a real enrollment key. Registry
+  records gain `MmpcLinked` / `MmpcEvidence`. A linked enrollment that survives the
+  classic one being cleared is an active management channel, which S1-A1 could not
+  see at all. New claim **R-0008** (INFERENCE, L2) records that the registry value
+  names and the 4-hour cadence are community-reverse-engineered, not
+  Microsoft-published, so `LastError` is recorded verbatim and never compared.
+  `MmpcChannelTest` (6 tests) plus a dual-enrollment fixture record. Coverage
+  matrix: no-detector 12 → **10**, no-test 14 → **13**.
 - **S5 emission implemented** (`Implemented = $true`): `Read-BlockRules`,
   `Get-NrptPlan`, `Write-CollateralChecklist` and the `'S5'` phase body. Emits
   NRPT rules from `data/block-rules.json` only for rules that are `emittable`,
@@ -36,6 +47,12 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   claim without attestation.
 
 ### Fixed
+- **HANDOFF.md was 22 lines against the §5.4 cap of 20** and carried two
+  `open blocker:` lines where the schema allows one. Two traps merged, blockers
+  combined; the earlier note recording it at the cap was wrong.
+- **A negative test that grepped four forbidden phrasings let a fifth through.** The
+  `LastError` guard is now an allowlist - the token may appear only as a bare read or
+  a comment (PB-0049). Mutation-tested 7/7.
 - **The matrix's own first draft borrowed a test it had no right to.** S1-17
   (rogue-device artifacts) was listed with `tests/test_secret_matrix.py`, which
   guards output *redaction*, not artifact *detection* — a detection row cannot

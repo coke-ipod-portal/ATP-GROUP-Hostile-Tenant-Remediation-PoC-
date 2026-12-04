@@ -55,20 +55,20 @@
     {
       "id": "S1-06",
       "artifact": "MMP-C / MicrosoftManagementPlatformCloud second channel (LinkedEnrollment, EnrollStatus, LastError, MMPCLocked)",
-      "detector": "NONE",
+      "detector": "LOGIC Get-MmpcChannelState reads the LinkedEnrollment subkey values (EnrollStatus, LastError, MMPCLocked, LinkedEnrollmentId, DiscoveryEndpoint), classifies the linked discovery host, and checks the linked GUID is a real enrollment key",
       "remediation": "NONE",
-      "test": null,
+      "test": "tests/test_enrollment_fixture.py::MmpcChannelTest::test_fixture_carries_a_dual_enrollment_case",
       "evidence": "L0",
-      "note": "GAP, and the highest-severity one: contract calls a surviving MMP-C a first-class persistence. Same GUID scope (26) is labelled but the channel is never enumerated."
+      "note": "Detected, not remediated. Reads NAMES only: LastError semantics are unsourced (R-0008) so it is recorded verbatim and never interpreted. Whether these value names are correct on a real build is a Windows question and stays NOT RUN."
     },
     {
       "id": "S1-07",
       "artifact": "Declared Configuration engine (service dcsvc, DCv1/DCv2 cache, RefreshInterval policy, MmpcEnrollmentFlag)",
-      "detector": "NONE",
+      "detector": "CONST Get-MmpcChannelState reads the dcsvc refresh interval path only as prose; the DeclaredConfiguration/ManagementServiceConfiguration/RefreshInterval policy is NOT read",
       "remediation": "NONE",
       "test": null,
       "evidence": "L0",
-      "note": "GAP."
+      "note": "PARTIAL and honestly labelled: the linked enrollment that runs Declared Configuration is detected (S1-06), but the refresh interval policy, DCv1/DCv2 cache and MmpcEnrollmentFlag are not read. R-0008 cites the 4-hour cadence as reverse-engineered, so a hardcoded expectation would be unsafe."
     },
     {
       "id": "S1-08",
