@@ -26,7 +26,7 @@
    "id": "G-004",
    "pid": null,
    "status": "PLANNED",
-   "where": "tools/retrieve.py"
+   "where": "validate.py::V-075 (NOT RUN - retrieval slice unimplemented)"
   },
   {
    "clause": "\u00a717.2",
@@ -60,8 +60,8 @@
    "clause": "S2",
    "id": "G-009",
    "pid": null,
-   "status": "PLANNED",
-   "where": "tests/test_dfci_warning.py"
+   "status": "PASSING",
+   "where": "validate.py::V-076 (printed-output check, mutation-tested)"
   },
   {
    "clause": "S3",
@@ -75,7 +75,7 @@
    "id": "G-011",
    "pid": null,
    "status": "PASSING",
-   "where": "validate.py::V-023"
+   "where": "validate.py::V-077 (call-or-definition scan, mutation-tested)"
   },
   {
    "clause": "S5",
@@ -160,6 +160,13 @@
    "pid": "PB-0015",
    "status": "PASSING",
    "where": "tests/test_playbook.py::RealRepoTest (deltas dir is append-only-valid)"
+  },
+  {
+   "clause": "\u00a76.9",
+   "id": "G-024",
+   "pid": "PB-0016",
+   "status": "PASSING",
+   "where": "validate.py::V-097 + tools/state.py (formula in code, mutation-tested 3 ways)"
   }
  ],
  "version": 1

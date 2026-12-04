@@ -106,3 +106,32 @@ To reproduce V-031 (it is `NOT RUN` without the parser):
 The parser is deliberately **not** a repo dependency: the validator must stay
 runnable on a bare Python 3 install, and an absent oracle must report `NOT RUN`
 rather than be faked.
+
+## 2026-12-04 — STABILIZATION turn (drift 11 → 10)
+
+Triggered by §6.9, not by choice. Two defects in my own bookkeeping:
+
+1. **The drift total was hand-typed and wrong twice.** Turn T04 recorded `4`
+   where its own components sum to `6`, and `advisory_debt: 3` where §6.11
+   defines debt as the PLANNED-guard count (was `8`). True total was `11`. The
+   stabilization decision held either way, which is exactly why it survived.
+2. **`tools/state.py` now owns the formula.** Weights are transcribed once, the
+   working is printed (`3*false_claims(1) + 1*advisory_debt(7)`), and `V-097`
+   re-derives every TURNLOG total. Mutation-tested three ways.
+
+Debt paid: `G-009` (DFCI hazard must be *printed*) and `G-011` (no key-store
+write in any call form) are now PASSING. The PoC had referenced DFCI three times
+without ever carrying the non-unlock warning §8 S2 requires — a real gap, not a
+missing string.
+
+Two checks were written and one was deliberately thrown away:
+
+| Check | Outcome |
+| --- | --- |
+| `V-076` DFCI hazard | first version PASSED after the warning was deleted, because a comment contained "bricked". Rescoped to printed output only. |
+| `V-077` key-store write | PASS, and FAILs when a `SetFirmwareEnvironmentVariableW('db',…)` call is planted. |
+| `V-075` retrieval cap | **reverted to NOT RUN.** It counted ACTIVE entries (15, cap 400) instead of the retrieved slice (cap 12). Shrinking real memory to satisfy it would have been the bug. |
+
+`drift: 10` is still ≥ 4, so **the next turn is also stabilization**. That is the
+mechanism working: debt is now the dominant term, so the loop refuses to build
+new surfaces until the guards are paid.

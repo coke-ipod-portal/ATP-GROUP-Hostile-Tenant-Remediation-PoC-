@@ -8,6 +8,14 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Fixed
+- Drift score was hand-typed and wrong: T04 recorded `4` where the §6.9 formula
+  over its own components gives `6`, with `advisory_debt: 3` against a true
+  PLANNED-guard count of `8`. `tools/state.py` now owns the formula and `V-097`
+  re-derives every recorded total, so a hand-typed metric fails the build.
+- The PoC referenced DFCI three times but never carried the §8 S2 non-unlock
+  hazard warning. A plan-only listing can now not print without it.
+
 ### Changed
 - **Retracted a seed claim that would have shipped as a wrong constant.**
   "DeviceEnrollmentType 14 = app-initiated account-add" is not supported

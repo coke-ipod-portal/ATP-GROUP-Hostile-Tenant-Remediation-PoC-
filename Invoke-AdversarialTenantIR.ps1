@@ -611,6 +611,27 @@ function Write-MutationPlan {
     #>
     param([object[]]$Selected)
 
+    # G-009 / contract S2: this block MUST print before any DFCI-adjacent action,
+    # including a plan-only listing, because an operator who reads a plan and then
+    # deletes the Intune DFCI profile in the portal has bricked their own firmware
+    # recovery path. Printed unconditionally: the cost of showing it when it is not
+    # needed is two seconds of reading; the cost of omitting it once is a device.
+    $dfciSelected = @($Selected | Where-Object { $_.Firmware })
+    if ($dfciSelected.Count -gt 0) {
+        Write-Output ''
+        Write-Output '=== DFCI / FIRMWARE HAZARD - READ BEFORE ACTING ================='
+        Write-Output '  Deleting the Intune DFCI profile does NOT unlock the firmware, and'
+        Write-Output '  removing the device from its group does not either. The device stays'
+        Write-Output '  exactly as locked as it was. The only supported unlock is EDITING the'
+        Write-Output '  profile to allow local UEFI changes, then letting the device check in.'
+        Write-Output '  If the enrollment or Autopilot record is deleted first, the tenant can'
+        Write-Output '  no longer push that unlock, and recovery may need OEM-specific'
+        Write-Output '  physical steps (e.g. a wired-network firmware refresh).'
+        Write-Output '  DFCI changes hardware state and CANNOT be fixed by re-imaging Windows.'
+        Write-Output '  This tool performs NO DFCI write. Treat it as audit-only.'
+        Write-Output '================================================================'
+    }
+
     $reversible = @($Selected | Where-Object { $_.Mutating -and -not $_.Irreversible })
     $irrev = @($Selected | Where-Object { $_.Mutating -and $_.Irreversible })
 

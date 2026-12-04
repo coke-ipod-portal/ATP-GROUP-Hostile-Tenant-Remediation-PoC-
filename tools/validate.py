@@ -404,6 +404,58 @@ def check_guards(report: Report) -> None:
     report.add(Result("V-062", "§6.11", "PASS", f"{len(planned)} planned (learning debt)"))
 
 
+def check_drift_arithmetic(report: Report) -> None:
+    """V-097: every recorded drift total must equal the §6.9 formula.
+
+    Drift gates whether the next turn may do feature work, so a hand-typed
+    total is a safety input, not a cosmetic label. This check re-derives each
+    TURNLOG total from its own recorded components and the contract weights.
+
+    Two real errors motivated it (2026-12-04): a total of 4 recorded against
+    components that sum to 6, and advisory_debt recorded as 3 when §6.11 debt
+    is the number of PLANNED guards in agent/GUARDS.json (8). Both were
+    hand-typed. §12.9 forbids exactly this.
+
+    Note the limits, stated so nobody over-trusts the check: it validates the
+    ARITHMETIC of recorded components, not the TRUTH of those components. A
+    wrongly estimated component that is weighted consistently still passes.
+    That is why tools/state.py re-derives what it can from live files.
+    """
+    weights = {
+        "false_claims": 3, "contested_reliance": 2, "repeated_lesson": 2,
+        "guard_regressions": 2, "unsourced_constants": 2, "stalled_turns": 1,
+        "advisory_debt": 1, "contract_hash_unlogged": 2,
+    }
+    p = ROOT / "agent" / "TURNLOG.jsonl"
+    if not p.exists():
+        report.add(Result("V-097", "§6.9", "NOT RUN", "no turnlog"))
+        return
+    entries, errors = parse_jsonl(p)
+    if errors:
+        report.add(Result("V-097", "§6.9", "FAIL", errors[0]))
+        return
+
+    bad = []
+    for e in entries:
+        drift = e.get("drift") or {}
+        if "total" not in drift:
+            continue
+        # A non-numeric component is a schema violation, not something to skip:
+        # it means prose was written into a field the formula multiplies.
+        nonnumeric = [k for k, v in drift.items()
+                      if k != "total" and not isinstance(v, (int, float))]
+        if nonnumeric:
+            bad.append(f"{e.get('turn')}: non-numeric component(s) {nonnumeric}")
+            continue
+        computed = sum(weights.get(k, 0) * v for k, v in drift.items() if k != "total")
+        if computed != drift["total"]:
+            bad.append(f"{e.get('turn')}: recorded {drift['total']}, formula {computed}")
+
+    report.add(Result("V-097", "§6.9", "FAIL" if bad else "PASS",
+                      f"{len(bad)} bad total(s): {bad[:2]}" if bad
+                      else f"{len(entries)} drift total(s) match the formula"))
+
+
 def check_documentation(report: Report) -> None:
     maint = ROOT / "MAINTENANCE.md"
     if maint.exists():
@@ -432,6 +484,51 @@ def check_documentation(report: Report) -> None:
                       "PASS" if changelog.exists() and "Unreleased" in changelog.read_text(encoding="utf-8")
                       else ("FAIL" if changelog.exists() else "NOT RUN"),
                       "Keep a Changelog Unreleased" if changelog.exists() else "CHANGELOG.md absent"))
+
+    # G-004 (§6.6): the RETRIEVED SLICE is capped at 12 entries plus every
+    # failing-guard entry. §5 separately allows up to 400 ACTIVE entries, so
+    # counting ACTIVE entries is NOT this property - an earlier draft of this
+    # check did exactly that and failed a healthy 15-entry playbook, which is
+    # the PB-0007 mistake (measuring a proxy instead of the property).
+    # The slice is produced by a retrieval function that does not exist yet, so
+    # this is honestly NOT RUN rather than a green tick over nothing.
+    report.add(Result("V-075", "§6.6, G-004", "NOT RUN",
+                      "retrieval slice not implemented - cap is unenforced, G-004 stays PLANNED"))
+
+    # G-009 (S2): the DFCI lock-out warning must be *printed* before any
+    # DFCI-adjacent action. The first version of this check searched the whole
+    # file for words like "brick"/"not unlock" and PASSED after the warning was
+    # deliberately deleted, because a source COMMENT contained the word. That is
+    # the PB-0007 string-presence mistake. This version requires the substantive
+    # claim to appear inside a Write-Output statement, which is the only place
+    # that reaches an operator.
+    poc = ROOT / "Invoke-AdversarialTenantIR.ps1"
+    if poc.exists():
+        printed = "\n".join(
+            line for line in poc.read_text(encoding="utf-8").splitlines()
+            if "Write-Output" in line
+        ).lower()
+        needs = {
+            "non-unlock claim": ("does not unlock" in printed) or ("not unlock" in printed),
+            "supported unlock path": "only supported unlock" in printed,
+            "irreversibility": "cannot be fixed by re-imaging" in printed,
+        }
+        missing = [k for k, ok in needs.items() if not ok]
+        report.add(Result("V-076", "S2, G-009", "FAIL" if missing else "PASS",
+                          f"DFCI hazard missing from printed output: {missing}" if missing
+                          else "DFCI hazard printed: non-unlock, unlock path, irreversibility"))
+
+    # G-011 (S2, §2.4): no Secure Boot key-store WRITE anywhere, call-or-definition.
+    # V-023 only matches SetFirmwareEnvironmentVariable*(dbx|KEK|PK). This is the
+    # broader net: any write API call whose argument list mentions a key-store
+    # name, across the whole file, including helper wrappers.
+    if poc.exists():
+        text = poc.read_text(encoding="utf-8")
+        sb_write = re.search(
+            r"SetFirmwareEnvironmentVariable\w*\s*\([^;]{0,200}?\b(PK|KEK|db|dbx)\b", text)
+        report.add(Result("V-077", "S2, §2.4, G-011", "FAIL" if sb_write else "PASS",
+                          f"key-store write reachable: {sb_write.group(0)[:60]}" if sb_write
+                          else "no key-store write in any call form"))
 
     rec = ROOT / "validation" / "records.json"
     if rec.exists():
@@ -549,7 +646,7 @@ def check_test_suite(report: Report) -> None:
 
 def main() -> int:
     report = Report()
-    for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_research,
+    for fn in (check_contract, check_encoding, check_poc, check_parse, check_parse_alt, check_drift_arithmetic, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
                check_delta_determinism, check_test_suite):
         try:
