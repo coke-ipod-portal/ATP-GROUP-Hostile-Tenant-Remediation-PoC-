@@ -264,6 +264,105 @@ $script:DsregIdentityFields = @(
     'TpmProtected'          # SRC: R-0009
 )
 
+# Multi-account work/school binding scopes (R-0010). Machine-hive first, then
+# per-user. Enumerated read-only: S1-A1 never removes, and a blind delete of a
+# WorkplaceJoin key or an MS-Organization-Access certificate forces
+# re-registration (R-0010).
+$script:WorkplaceJoinScopes = @(
+    'SOFTWARE\Microsoft\Windows NT\CurrentVersion\WorkplaceJoin'                 # SRC: R-0010
+    'SYSTEM\CurrentControlSet\Control\CloudDomainJoin\JoinInfo'                  # SRC: R-0010
+)
+
+$script:WorkplaceJoinUserScopes = @(
+    'SOFTWARE\Microsoft\Windows NT\CurrentVersion\WorkplaceJoin\JoinInfo'       # SRC: R-0010
+    'SOFTWARE\Microsoft\Windows NT\CurrentVersion\WorkplaceJoin\TenantInfo'     # SRC: R-0010
+    'SOFTWARE\Microsoft\Windows\CurrentVersion\AAD\Storage'                     # SRC: R-0010
+)
+
+# Microsoft documents a hard ceiling of 3 Entra accounts per user session (R-0010).
+# It is recorded as a documented boundary, NOT as a health verdict: a device with
+# 1 binding and a device whose 2nd binding was already removed look identical here.
+$script:WorkplaceJoinAccountLimit = 3   # SRC: R-0010
+
+function Get-WorkplaceJoinInventory {
+    <#
+      Read-only inventory of multi-account work/school (WorkplaceJoin) bindings.
+
+      Why a count alone is not a finding: Microsoft documents that Windows caps
+      Entra accounts at 3 per user session to keep token requests small (R-0010).
+      So "1 account" does not prove single-account and "2" is not automatically
+      suspicious - a hostile second binding and a legitimate one are
+      indistinguishable from counts. This function therefore reports the
+      EVIDENCE (which scopes exist, how many subkeys each holds, whether the
+      tenant identifiers collide with the machine hive) and leaves the judgement
+      to the operator.
+
+      Subkey names under JoinInfo are thumbprints, under TenantInfo are tenant
+      GUIDs. Both are identifiers: they are hashed, never emitted (§17.2).
+    #>
+    param([switch]$IncludeUserHive)
+
+    $scopes = @()
+    $subkeyCount = 0
+    $machineTenantHashes = @()
+    $userTenantHashes = @()
+
+    foreach ($scope in $script:WorkplaceJoinScopes) {
+        $path = 'HKLM:\' + $scope
+        $present = Test-Path -LiteralPath $path
+        $names = @()
+        if ($present) {
+            try { $names = @(Get-ChildItem -LiteralPath $path -ErrorAction Stop | Select-Object -ExpandProperty PSChildName) }
+            catch { $names = @() }
+        }
+        $subkeyCount += $names.Count
+        $scopes += [pscustomobject]@{ Hive = 'HKLM'; Scope = $scope; Present = $present; SubKeyCount = $names.Count }
+        if ($present -and $scope -like '*JoinInfo*') {
+            foreach ($n in $names) { $machineTenantHashes += (Get-StringSha256 -Text $n) }
+        }
+    }
+
+    if ($IncludeUserHive) {
+        foreach ($scope in $script:WorkplaceJoinUserScopes) {
+            $path = 'HKCU:\' + $scope
+            $present = Test-Path -LiteralPath $path
+            $names = @()
+            if ($present) {
+                try { $names = @(Get-ChildItem -LiteralPath $path -ErrorAction Stop | Select-Object -ExpandProperty PSChildName) }
+                catch { $names = @() }
+            }
+            $subkeyCount += $names.Count
+            $scopes += [pscustomobject]@{ Hive = 'HKCU'; Scope = $scope; Present = $present; SubKeyCount = $names.Count }
+            if ($present -and $scope -like '*TenantInfo*') {
+                foreach ($n in $names) { $userTenantHashes += (Get-StringSha256 -Text $n) }
+            }
+        }
+    }
+
+    # A user-context tenant that is absent from the machine context is the
+    # documented "device in one tenant, signed-in account from another" shape
+    # (R-0010). Reported as a boolean alignment fact, not as an accusation.
+    $tenantMismatch = $false
+    if ($machineTenantHashes.Count -gt 0 -and $userTenantHashes.Count -gt 0) {
+        $overlap = @($userTenantHashes | Where-Object { $machineTenantHashes -contains $_ })
+        $tenantMismatch = ($overlap.Count -eq 0)
+    }
+
+    return [pscustomobject]@{
+        Scopes                 = @($scopes)
+        ScopeCount             = @($scopes).Count
+        BindingsObserved       = $subkeyCount
+        AccountLimit           = $script:WorkplaceJoinAccountLimit
+        AtOrOverLimit          = ($subkeyCount -ge $script:WorkplaceJoinAccountLimit)
+        TenantHiveMismatch     = $tenantMismatch
+        UserHiveEnumerated     = [bool]$IncludeUserHive
+        Note                   = $(
+            if (-not ($subkeyCount -gt 0)) { 'no WorkplaceJoin subkeys found - absence is NOT proof the device is unbound; a user-context binding cannot be seen from SYSTEM (R-0010)' }
+            elseif (-not $IncludeUserHive) { 'machine hive only: per-user bindings live in HKCU and were NOT enumerated, so this count UNDERCOUNTS' }
+            else { 'machine and user hives enumerated; counts are evidence, not a verdict (R-0010 caps accounts at 3)' })
+    }
+}
+
 function ConvertFrom-DsregStatus {
     <#
       Parses a SAVED `dsregcmd /status` capture. Pure: no I/O, no execution.

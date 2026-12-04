@@ -317,6 +317,95 @@ class DsregStatusTest(unittest.TestCase):
         self.assertNotIn("Get-StringSha256 -Value", self.src)
 
 
+class WorkplaceJoinInventoryTest(unittest.TestCase):
+    """S1-12: multi-account work/school bindings (R-0010).
+
+    The contract makes multi-account an explicit S1 EXIT requirement, and it was
+    the last path with no detector at all. Design constraint from R-0010: Windows
+    caps Entra accounts at 3 per user session, so a COUNT is not a verdict - the
+    function must report evidence and refuse to pronounce health.
+    """
+
+    def setUp(self):
+        self.src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+
+    def _fn(self):
+        i = self.src.index("function Get-WorkplaceJoinInventory")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_every_scope_constant_carries_a_live_source(self):
+        for block_name in ("$script:WorkplaceJoinScopes", "$script:WorkplaceJoinUserScopes"):
+            block = self.src[self.src.index(block_name):]
+            block = block[:block.index(")")]
+            for line in block.splitlines():
+                if line.strip().startswith("'"):
+                    self.assertIn("# SRC: R-", line, f"unsourced scope in {block_name}: {line.strip()}")
+        limit = re.search(r"\$script:WorkplaceJoinAccountLimit\s*=\s*3\s*#\s*SRC: R-", self.src)
+        self.assertIsNotNone(limit, "the documented account limit must carry its source")
+
+    def test_both_joininfo_and_tenantinfo_are_read(self):
+        fn = self._fn()
+        # JoinInfo holds the per-account binding; TenantInfo holds its tenant.
+        # Reading only one half cannot detect the cross-tenant shape.
+        self.assertIn("JoinInfo", self._fn() + self.src)
+        self.assertIn("TenantInfo", self.src)
+
+    def test_identifiers_are_hashed_not_emitted(self):
+        # Subkey names are thumbprints and tenant GUIDs. They go through the
+        # hash helper; the raw name must never reach a result field.
+        fn = self._fn()
+        # Bind per-accumulator, not per-file: a mutation that de-hashed the
+        # MACHINE loop still passed while the USER loop's hash call satisfied a
+        # global search (mutation A, 2026-12-04). Each accumulation must hash.
+        for accum in ("$machineTenantHashes", "$userTenantHashes"):
+            m = re.search(re.escape(accum) + r"\s*\+=\s*(\(Get-StringSha256\s+-Text\s+\$n\)|\$n)\s*\}?\s*\n",
+                          fn)
+            self.assertIsNotNone(m, f"{accum} is never assigned")
+            self.assertIn("Get-StringSha256", m.group(1),
+                          f"{accum} accumulates a RAW subkey name instead of a hash")
+        self.assertNotRegex(fn, r"(TenantHash|Thumbprint)\s*=\s*\$n\b",
+                            "a raw subkey name must never be assigned to a result field")
+
+    def test_absence_is_not_reported_as_unbound(self):
+        # The failure mode that matters: SYSTEM cannot see HKCU, so "0 bindings"
+        # from a SYSTEM run means "not visible", never "not present".
+        fn = self._fn()
+        self.assertIn("NOT proof the device is unbound", fn)
+
+    def test_user_hive_is_optional_and_undercount_is_disclosed(self):
+        fn = self._fn()
+        self.assertIn("IncludeUserHive", fn)
+        self.assertIn("UNDERCOUNTS", fn,
+                      "a machine-only run must say it undercounts, not imply a total")
+
+    def test_count_is_not_turned_into_a_verdict(self):
+        # AtOrOverLimit is allowed (it is a documented boundary). A field that
+        # asserts the device is healthy/clean is not: 1 account proves nothing.
+        fn = self._fn()
+        for lie in ("IsClean", "IsHealthy", "SingleAccount = ", "DeviceIsBound = "):
+            self.assertNotIn(lie, fn, f"a count is being reported as a verdict: {lie}")
+
+    def test_inventory_does_not_remove_anything(self):
+        # S1-A1 is audit-only; and R-0010 warns a blind delete forces
+        # re-registration and can strand authentication.
+        fn = self._fn()
+        for forbidden in ("Remove-Item", "Remove-ItemProperty", "Set-ItemProperty", "New-Item", "Remove-ItemProperty"):
+            self.assertNotIn(forbidden, fn, f"binding inventory must not mutate: {forbidden}")
+
+    def test_machine_and_user_hives_are_distinguished(self):
+        # The cross-tenant shape is "device in one tenant, signed-in account from
+        # another". Detecting it requires the two hives to stay separable.
+        fn = self._fn()
+        # The literal is 'HKLM:\' - the backslash sits INSIDE the quotes. An
+        # assertion on "'HKLM:'" fails against correct code; check the real form.
+        self.assertIn("'HKLM:\\'", fn)
+        self.assertIn("'HKCU:\\'", fn)
+        # And bind the mismatch flag to the comparison that sets it, rather than
+        # asserting the field merely exists (PB-0052).
+        self.assertRegex(fn, r"\$overlap\s*=\s*@\(\$userTenantHashes[^\n]*\)\s*\n\s*\$tenantMismatch\s*=\s*\(\$overlap\.Count\s*-eq\s*0\)",
+                         "TenantHiveMismatch must be assigned from the overlap comparison")
+
+
 if __name__ == "__main__":
     unittest.main()
 

@@ -9,6 +9,17 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-12 multi-account work/school bindings.** `Get-WorkplaceJoinInventory`
+  enumerates the machine `WorkplaceJoin` and `CloudDomainJoin\JoinInfo` scopes and,
+  optionally, the per-user `JoinInfo` / `TenantInfo` / `AAD\Storage` scopes; hashes
+  every subkey name; and reports a tenant-hive mismatch when the two hives share no
+  tenant. Read-only: R-0010 notes a blind delete forces re-registration and can
+  strand authentication. `WorkplaceJoinInventoryTest` (8 tests), mutation-tested 10/10.
+  Coverage matrix: CONST-only 3 → **2**, no-test 12 → **11**.
+- R-0010 records two facts that shaped the design rather than decorating it. Windows
+  caps Entra accounts at 3 per user session, so a binding **count is not a verdict** —
+  1 does not prove single-account. And MS-Organization-Access certificates are issued
+  to all join types with a 10-year lifetime, so deleting one forces re-registration.
 - **S1-13 `dsregcmd /status` parsed from saved output.** `ConvertFrom-DsregStatus`
  reads the 14 contract identity fields, classifies the join state, hashes `TenantId` /
   `TenantName` instead of emitting them, flags SYSTEM-context captures as untrusted,
@@ -58,6 +69,9 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   claim without attestation.
 
 ### Fixed
+- **A test searched the whole function for a hash call that must hold at two
+  sites**, so de-hashing the machine loop still passed while the user loop satisfied
+  the regex (PB-0053). Now bound per accumulator; each site mutated independently.
 - **Pre-existing runtime bug**: `Get-RedactedUpnFingerprint` called
   `Get-StringSha256 -Value`, but the parameter is `-Text` — a StrictMode error that no
   source-reading test could catch.

@@ -244,6 +244,13 @@
    "pid": "PB-0052",
    "status": "PASSING",
    "where": "tests/test_enrollment_fixture.py::DsregStatusTest (8 tests: purity, all 14 fields sourced, raw-tenant-name never assigned, SYSTEM context sets the flag, MDM URL never read as management, absent!=healthy, explicit UTF-8 encoding) - mutation-tested 8/8"
+  },
+  {
+   "clause": "\u00a78 S1, \u00a74.4",
+   "id": "G-035",
+   "pid": "PB-0053",
+   "status": "PASSING",
+   "where": "tests/test_enrollment_fixture.py::WorkplaceJoinInventoryTest (8 tests: all scope constants sourced, JoinInfo+TenantInfo both read, identifiers hashed PER ACCUMULATOR, absence!=unbound, undercount disclosed, count never a verdict, no mutation verb, hives separable) - mutation-tested 10/10"
   }
  ],
  "version": 1

@@ -13,8 +13,8 @@ than to argue it away.
 - Rows: **18**
 - No detector: **9** — the artifact is named in the contract
   and nothing in the PoC looks for it.
-- Detector is a constant only (path string held, never queried): **3**
-- No test: **12**
+- Detector is a constant only (path string held, never queried): **2**
+- No test: **11**
 - Evidence above L0: **0** — no S1 row has executed on Windows, and
   `validation/records.json::lab_attestation` is null.
 
@@ -37,7 +37,7 @@ be the defect.
 | S1-09 | MDM certificates (SCEP, PKCS, device, identity, MSOrga, 'Microsoft Intune MDM Device CA') | **NONE** | NONE | **none** | L0 |
 | S1-10 | root\cimv2\mdm\dmmap | **NONE** | NONE | **none** | L0 |
 | S1-11 | dmwappushservice (absence silently breaks sync; presence indicates channel) | **NONE** | NONE | **none** | L0 |
-| S1-12 | WorkplaceJoin bindings + IdentityStore (multi-account work/school) | constant only | NONE | **none** | L0 |
+| S1-12 | WorkplaceJoin bindings + IdentityStore (multi-account work/school) | logic | NONE | `test_count_is_not_turned_into_a_verdict` | L0 |
 | S1-13 | dsregcmd /status fields (TenantId, TenantName, MDMUrl, MDMToUrl, DeviceAuthStatus, KeySignTest, NgcSet) | logic | NONE | `test_parser_flags_system_context_as_untrusted` | L0 |
 | S1-14 | PRT / WAM token cache / AAD broker plugin state | **NONE** | NONE | **none** | L0 |
 | S1-15 | NGC / Windows Hello for Business keys (HKLM\SOFTWARE\Microsoft\Cryptography\Ngc) | **NONE** | NONE | **none** | L0 |

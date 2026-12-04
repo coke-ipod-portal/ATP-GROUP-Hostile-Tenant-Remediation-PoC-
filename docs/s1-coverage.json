@@ -109,11 +109,11 @@
     {
       "id": "S1-12",
       "artifact": "WorkplaceJoin bindings + IdentityStore (multi-account work/school)",
-      "detector": "CONST path appears in no structure; sibling list covers Enrollments only",
+      "detector": "LOGIC Get-WorkplaceJoinInventory enumerates the machine WorkplaceJoin and CloudDomainJoin\\JoinInfo scopes and, optionally, the per-user JoinInfo/TenantInfo/AAD\\Storage scopes; hashes every subkey name; reports a tenant-hive mismatch when no tenant hash is shared between hives",
       "remediation": "NONE",
-      "test": null,
+      "test": "tests/test_enrollment_fixture.py::WorkplaceJoinInventoryTest::test_count_is_not_turned_into_a_verdict",
       "evidence": "L0",
-      "note": "GAP: multi-account is an explicit EXIT requirement and is entirely uncovered."
+      "note": "Detected, never removed: R-0010 notes a blind delete forces re-registration and can strand authentication. Counts are evidence, not a verdict - Microsoft caps Entra accounts at 3 per user session, so 1 does not prove single-account. A machine-only run says it UNDERCOUNTS, because a user-context binding is invisible from SYSTEM. Mutation-tested 10/10."
     },
     {
       "id": "S1-13",
