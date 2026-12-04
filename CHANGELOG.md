@@ -9,6 +9,23 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Fixed
+- **The rollback promise was false.** `Write-MutationPlan` printed
+  "reverse-apply from journal" for every reversible phase, but `Add-JournalEntry`
+  stored only `value_sha256` of the value *written* and no prior value — and a
+  hash cannot be inverted. The journal now carries `prior_value`,
+  `prior_value_kind` and `prior_value_restorable`; a secret stays hash-only
+  (§17.2) and is therefore irreversible by construction, which the plan now
+  says instead of promising a rollback.
+
+### Added
+- `tools/journal.py` — reference implementation of the journal (hash chain,
+  prior-value capture, reversible apply/reverse, read-only plan).
+- `tests/test_whatif.py` (G-006, PASSING) and `tests/test_rollback.py`
+  (9 tests; the PoC-schema assertion is what exposed the defect).
+- `PB-0026`: hash-chain verification cannot detect truncation of its own tail —
+  every remaining link stays valid when the final entry is removed.
+
+### Fixed (earlier)
 - Drift could never reach 0: `state.py` inherited the previous turn's per-turn
   components, so one `false_claims` taxed every later turn and the §16.3
   completion condition was unreachable. Components are now classified

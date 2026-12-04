@@ -509,6 +509,21 @@ function Add-JournalEntry {
         irreversible   = [bool]$Entry['irreversible']
         value_sha256   = $Entry['value_sha256']
         value_length   = $Entry['value_length']
+        # S7 / G-007: rollback needs what was REPLACED, not the hash of what was
+        # written. A hash cannot be inverted, so a journal holding only
+        # value_sha256 cannot undo a delete or an overwrite - which is exactly
+        # what Write-MutationPlan used to promise ("reverse-apply from journal")
+        # for every reversible phase. Found by building tests/test_rollback.py
+        # against this file on 2026-12-04.
+        #
+        # RAW-VALUE RULE: this field carries a hash or a length, never raw key
+        # material, tokens, or private keys (CI-3 / §17.2). A phase that must
+        # undo a SECRET cannot do so from a hash; it must therefore declare
+        # itself irreversible rather than pretend, and prior_value_restorable
+        # records which case applies so a reviewer can see it.
+        prior_value              = $Entry['prior_value']
+        prior_value_kind         = $Entry['prior_value_kind']
+        prior_value_restorable   = [bool]$Entry['prior_value_restorable']
         sig_status     = $Entry['sig_status']
         error_code     = $Entry['error_code']
         note           = $Entry['note']
@@ -641,7 +656,9 @@ function Write-MutationPlan {
     foreach ($p in $reversible) {
         Write-Output ("  {0}  {1}" -f $p.Id, $p.Name)
         Write-Output ("       implemented : {0}" -f $p.Implemented)
-        Write-Output  '       rollback    : reverse-apply from journal (symmetry unproven until G-007 passes)'
+        Write-Output  '       rollback    : UNPROVEN - the journal now records prior_value, but no'
+        Write-Output  '                     reversal body exists, and secrets are hash-only by'
+        Write-Output  '                     design so they can NEVER be restored (G-007 pending)'
     }
     Write-Output ''
     Write-Output '=== PLANNED MUTATIONS: IRREVERSIBLE ==========================='
@@ -670,7 +687,7 @@ function Invoke-Phase {
         Write-Status -Status 'NOT IMPLEMENTED' -PhaseId $PhaseDef.Id -Message ("{0} - detection logic does not exist yet" -f $PhaseDef.Name)
         Add-JournalEntry -Journal $Journal -Entry @{
             phase = $PhaseDef.Id; action = 'phase-skipped'; target = 'n/a'; irreversible = $false
-            value_sha256 = $null; value_length = $null; sig_status = $null; error_code = $null
+            value_sha256 = $null; value_length = $null; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
             note = 'NOT IMPLEMENTED'
         } | Out-Null
         return
@@ -686,7 +703,7 @@ function Invoke-Phase {
                     Write-Status -Status 'NOT RUN' -PhaseId 'S1' -Message $src.Reason
                     Add-JournalEntry -Journal $Journal -Entry @{
                         phase = 'S1'; action = 'fixture-replay-failed'; target = $script:EnrollmentFixturePath; irreversible = $false
-                        value_sha256 = $null; value_length = $null; sig_status = $null; error_code = $null
+                        value_sha256 = $null; value_length = $null; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
                         note = $src.Reason
                     } | Out-Null
                     return
@@ -716,7 +733,7 @@ function Invoke-Phase {
 
                 Add-JournalEntry -Journal $Journal -Entry @{
                     phase = 'S1'; action = 'enrollment-observed'; target = $r.EnrollmentId; irreversible = $false
-                    value_sha256 = $r.UpnSha256; value_length = $r.UpnLength; sig_status = $null; error_code = $null
+                    value_sha256 = $r.UpnSha256; value_length = $r.UpnLength; prior_value = $null; prior_value_kind = 'hash-only'; prior_value_restorable = $false; sig_status = $null; error_code = $null
                     note = ("type={0};state={1};provider={2};task={3}" -f $r.EnrollmentTypeRaw, $r.EnrollmentStateRaw, $r.ProviderID, $r.EnterpriseMgmtTask)
                 } | Out-Null
             }
@@ -737,7 +754,7 @@ function Invoke-Phase {
             Write-Status -Status 'OK' -PhaseId 'S7' -Message 'journal schema and hash chain available'
             Add-JournalEntry -Journal $Journal -Entry @{
                 phase = 'S7'; action = 'journal-initialised'; target = $Journal.Path; irreversible = $false
-                value_sha256 = $null; value_length = $null; sig_status = $null; error_code = $null
+                value_sha256 = $null; value_length = $null; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
                 note = 'chain seeded'
             } | Out-Null
         }

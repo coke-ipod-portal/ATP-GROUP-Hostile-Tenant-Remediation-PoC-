@@ -1,0 +1,253 @@
+#!/usr/bin/env python3
+"""Reference implementation of the PoC's mutation journal, in pure Python.
+
+Why a second implementation exists
+----------------------------------
+S7 requires three properties that cannot be tested on Linux by running the
+PowerShell: `-WhatIf` mutates nothing (G-006), rollback is symmetrically
+byte-identical (G-007), and the hash chain detects edits (S7). The .ps1 cannot
+execute here, so those properties were untested for the entire life of the
+project and were being reported as PLANNED guards.
+
+This module is not the production artefact - it is the **specification made
+executable**, and a defect found here is a defect in the design that the .ps1
+inherits. It mirrors New-Journal / Add-JournalEntry / Test-JournalChain and adds
+exactly one thing they lack:
+
+    PRIOR-VALUE CAPTURE.
+
+What this module found
+----------------------
+The PoC's `Write-MutationPlan` prints, for every reversible phase:
+
+    "rollback : reverse-apply from journal (symmetry unproven until G-007 passes)"
+
+But `Add-JournalEntry` stores `value_sha256` - the hash of the NEW value - and no
+prior value at all. A hash cannot be inverted. Therefore **reverse-apply is
+impossible for any operation that deletes or overwrites state**, and the printed
+promise is false for every such phase. Recording hashes is correct for SECRETS
+(§17.2: hashes, never raw key material); it is simply not sufficient for
+rollback, and the two requirements were conflated.
+
+The design consequence encoded here: an operation is reversible only if it
+captured enough to undo itself. Everything else must be declared IRREVERSIBLE
+*before* it runs, not discovered afterwards.
+"""
+from __future__ import annotations
+
+import hashlib
+import json
+from dataclasses import dataclass, field
+from datetime import datetime, timezone
+from pathlib import Path
+
+ZERO_HASH = "0" * 64
+SCHEMA = 1
+
+
+def sha256_text(text: str) -> str:
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()
+
+
+def canonical(obj: dict) -> str:
+    """Compact, key-sorted JSON - the bytes that get hashed."""
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False)
+
+
+class IrreversibleOperation(RuntimeError):
+    """Raised when a caller tries to undo something that was never reversible."""
+
+
+@dataclass
+class Mutation:
+    """One intended change to a target.
+
+    `prior` must be captured BEFORE the mutation is applied. If it is None the
+    operation is irreversible and must be declared as such up front.
+    """
+    target: str
+    action: str                 # 'delete' | 'overwrite' | 'create'
+    new_value: str | None = None
+    prior: str | None = None
+    secret: bool = False        # if True, only hashes are retained (§17.2)
+
+    @property
+    def reversible(self) -> bool:
+        if self.action == "create":
+            return True         # undo is delete; nothing needs restoring
+        return self.prior is not None
+
+    def journal_fields(self) -> dict:
+        """Only what may be persisted. Secrets keep hashes, never values."""
+        if self.secret:
+            prior_repr = None if self.prior is None else {"sha256": sha256_text(self.prior),
+                                                          "length": len(self.prior)}
+            new_repr = None if self.new_value is None else {"sha256": sha256_text(self.new_value),
+                                                            "length": len(self.new_value)}
+        else:
+            prior_repr = self.prior
+            new_repr = self.new_value
+        return {
+            "target": self.target,
+            "action": self.action,
+            "secret": self.secret,
+            "prior": prior_repr,
+            "new_value": new_repr,
+            "reversible": self.reversible,
+        }
+
+
+@dataclass
+class Journal:
+    path: Path
+    lines: list[dict] = field(default_factory=list)
+    last_hash: str = ZERO_HASH
+    seq: int = 0
+
+    # ---------------------------------------------------------------- create --
+    @classmethod
+    def create(cls, directory: Path, mode: str, tenant_id: str | None = None,
+               machine: str = "sandbox") -> "Journal":
+        directory = Path(directory)
+        directory.mkdir(parents=True, exist_ok=True)
+        stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ")
+        j = cls(path=directory / f"journal-{stamp}.jsonl")
+        header = {
+            "tool": "Invoke-AdversarialTenantIR",
+            "tool_version": "0.1.0-skeleton",
+            "contract": "3.0.0",
+            "mode": mode,
+            "tenant_id": tenant_id,
+            "machine": machine,
+            "started_utc": datetime.now(timezone.utc).isoformat(),
+            "seq": 0,
+            "prev_hash": ZERO_HASH,
+            "schema": SCHEMA,
+        }
+        header["this_hash"] = sha256_text(canonical(header))
+        j.lines = [header]
+        j.last_hash = header["this_hash"]
+        j.flush()
+        return j
+
+    def flush(self) -> None:
+        self.path.write_text(
+            "".join(json.dumps(r, sort_keys=True, separators=(",", ":")) + "\n"
+                    for r in self.lines),
+            encoding="utf-8")
+
+    # ----------------------------------------------------------------- write --
+    def add(self, phase: str, mutation: Mutation, note: str = "") -> dict:
+        self.seq += 1
+        rec = {
+            "seq": self.seq,
+            "utc": datetime.now(timezone.utc).isoformat(),
+            "phase": phase,
+            "note": note,
+            "prev_hash": self.last_hash,
+        }
+        rec.update(mutation.journal_fields())
+        rec["this_hash"] = sha256_text(canonical({k: v for k, v in rec.items()
+                                                  if k != "this_hash"}))
+        self.lines.append(rec)
+        self.last_hash = rec["this_hash"]
+        self.flush()
+        return rec
+
+    # ---------------------------------------------------------------- verify --
+    @classmethod
+    def verify(cls, path: Path) -> tuple[bool, str, int]:
+        """Recompute the chain. Returns (valid, reason, entries)."""
+        path = Path(path)
+        if not path.exists():
+            return False, "journal not found", 0
+        raw = [ln for ln in path.read_text(encoding="utf-8").splitlines() if ln.strip()]
+        if not raw:
+            return False, "journal empty", 0
+        expected_prev = ZERO_HASH
+        for i, line in enumerate(raw, 1):
+            try:
+                obj = json.loads(line)
+            except json.JSONDecodeError:
+                return False, f"line {i} is not JSON", i - 1
+            if obj.get("prev_hash") != expected_prev:
+                return False, f"chain break at line {i}", i - 1
+            body = {k: v for k, v in obj.items() if k != "this_hash"}
+            if sha256_text(canonical(body)) != obj.get("this_hash"):
+                return False, f"hash mismatch at line {i}", i - 1
+            expected_prev = obj["this_hash"]
+        return True, "chain intact", len(raw)
+
+
+# ------------------------------------------------------------------ apply ---
+
+class Fixture:
+    """A disposable key/value store standing in for the registry or NVRAM."""
+
+    def __init__(self, values: dict[str, str] | None = None):
+        self.values: dict[str, str] = dict(values or {})
+
+    def digest(self) -> str:
+        return sha256_text(canonical(self.values))
+
+    def snapshot(self) -> dict[str, str]:
+        return dict(self.values)
+
+
+def apply_mutations(fixture: Fixture, journal: Journal, phase: str,
+                    mutations: list[Mutation]) -> list[dict]:
+    """Apply for real, journaling each step with its captured prior value."""
+    written = []
+    for m in mutations:
+        if m.action in ("delete", "overwrite") and m.target not in fixture.values:
+            raise KeyError(f"{m.target} absent; refusing to journal a fiction")
+        written.append(journal.add(phase, m))
+        if m.action == "delete":
+            del fixture.values[m.target]
+        else:
+            fixture.values[m.target] = m.new_value if m.new_value is not None else ""
+    return written
+
+
+def reverse_journal(fixture: Fixture, journal: Journal) -> tuple[list[str], list[str]]:
+    """Undo entries newest-first. Returns (reversed, refused).
+
+    A refused entry is not a failure of this function - it is the honest report
+    that the journal never captured enough to undo that step. Callers must
+    surface it, never swallow it.
+    """
+    reversed_ok, refused = [], []
+    for rec in reversed(journal.lines[1:]):
+        target = rec["target"]
+        if not rec.get("reversible"):
+            refused.append(target)
+            continue
+        if rec["action"] == "create":
+            fixture.values.pop(target, None)
+        else:
+            if rec.get("secret"):
+                refused.append(target)   # hash retained, value not restorable
+                continue
+            fixture.values[target] = rec["prior"]
+        reversed_ok.append(target)
+    return reversed_ok, refused
+
+
+# ------------------------------------------------------------------ whatif ---
+
+def plan_readonly(fixture: Fixture, mutations: list[Mutation]) -> dict:
+    """-WhatIf equivalent: describe intent, touch nothing, prove it.
+
+    Returns the planned set plus the fixture digest before and after, so a
+    caller can assert G-006 mechanically instead of trusting a comment.
+    """
+    before = fixture.digest()
+    plan = {
+        "reversible": [m.target for m in mutations if m.reversible],
+        "irreversible": [m.target for m in mutations if not m.reversible],
+        "would_apply": len(mutations),
+    }
+    plan["digest_before"] = before
+    plan["digest_after"] = fixture.digest()
+    plan["mutated"] = plan["digest_before"] != plan["digest_after"]
+    return plan

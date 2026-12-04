@@ -39,15 +39,15 @@
    "clause": "S7",
    "id": "G-006",
    "pid": null,
-   "status": "PLANNED",
-   "where": "pending:tests/test_whatif.py"
+   "status": "PASSING",
+   "where": "tools/journal.py::plan_readonly + tests/test_whatif.py (6 tests; mutation: mutating plan FAILS)"
   },
   {
    "clause": "S7",
    "id": "G-007",
    "pid": null,
    "status": "PLANNED",
-   "where": "pending:tests/test_rollback.py"
+   "where": "pending:tests/test_rollback.py (9 tests GREEN against tools/journal.py; PoC reversal body still absent, secrets unrestorable by design)"
   },
   {
    "clause": "S7",
