@@ -1,5 +1,5 @@
 cursor: S2 / Lap 3 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: 35555e5
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: 2341bb3
 next action (single): S2-04 - probe the DFCI variable set (UEFISettingsCurrent, DfciSettingsCurrent, DfciPermissionCurrent, DfciIdentityCurrent, DfciDeviceIdentifier, _SPP, _IPCVN) read-only, in the same sourced-union style as S2-01, and PRINT THE DFCI UNLOCK/HOOKING WARNING before any DFCI-adjacent output: deleting the Intune DFCI profile does NOT unlock firmware and can make recovery require OEM physical steps. G-009 is in the seed catalog and is still PLANNED.
 start command: python3 tools/state.py && PATH=/tmp/tsvenv/bin:$PATH python3 tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift -- never hand-type a number (PB-0016, V-097, V-107). V-109 fails if validation/records.json digests go stale.
