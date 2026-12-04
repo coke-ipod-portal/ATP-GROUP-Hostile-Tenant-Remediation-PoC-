@@ -37,6 +37,15 @@
    "evidence": "L0",
    "test": "tests/test_device_link.py::DfciProbeTest::test_every_variable_carries_its_own_namespace",
    "note": "PRESENCE ONLY, NO CONTENT, NO WRITE. The hazard the row was built around turned out to be narrower than expected and a different one turned out to be sharper: the contract's flat name list makes it easy to probe all seven names against ONE namespace, which returns ERROR_ENVVAR_NOT_FOUND on a fully DFCI-managed device and reports a confident permanent false absence - so each name is bound to its own sourced GUID and the exact mapping is pinned by test (PB-0092). The settings XML is deliberately NOT parsed; it holds boot order, USB-boot and camera state that no operator needs in order to act. A single IBV report that erasing these variables by firmware reflash triggers unenrolment is printed as a WARNING, not asserted (PB-0093). Every DFCI write remains out of scope: companion action 6, order 0."
+  },
+  {
+   "id": "S10-01",
+   "artifact": "Secure Boot 2023 trust-chain servicing values (UEFICA2023Status, UEFICA2023Error, UEFICA2023ErrorEvent, WindowsUEFICA2023Capable, ConfidenceLevel, AvailableUpdates)",
+   "detector": "Get-SecureBootTrustChainState: read-only. Reports every raw value; verdict (ROTATED / BLOCKED / IN-PROGRESS / NOT-STARTED / UNKNOWN) is derived from UEFICA2023Status ONLY; capable is printed and labelled reference-only",
+   "remediation": "NONE BY CONSTRUCTION - §2.4 forbids Secure Boot key-store writes; a test asserts no mutating cmdlet is reachable",
+   "evidence": "L0",
+   "test": "tests/test_device_link.py::SecureBootTrustChainTest::test_capable_never_drives_the_verdict",
+   "note": "READ-ONLY AUDIT, and the contract's S10 text needed two corrections (R-0037). It presents the four servicing values as interchangeable, but Microsoft disqualifies WindowsUEFICA2023Capable from status use - and branching on it produces a false NEGATIVE, because value 1 means the certificate IS in the DB while Status may still read NotStarted. Second: UEFICA2023Status is a REG_SZ with exactly three values and NO failure member - on failure it stays InProgress with a non-zero UEFICA2023Error, so a detector looking for a 'Failed' status never matches and reports a blocked device as 'in progress, wait'. Both are pinned by mutation (12/12). Absent values and unreadable keys resolve to UNKNOWN, never to a green verdict: VMs and Secure-Boot-disabled devices lack these keys legitimately."
   }
  ]
 }

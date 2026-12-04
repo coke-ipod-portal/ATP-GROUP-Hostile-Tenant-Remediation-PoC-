@@ -109,8 +109,8 @@
    "clause": "S1,S2",
    "id": "G-016",
    "pid": "PB-0006",
-   "status": "PLANNED",
-   "where": "Invoke-AdversarialTenantIR.ps1::phase coverage"
+   "status": "PASSING",
+   "where": "every phase in the registry with Implemented=$true has a matching case branch in the phase switch; S10 added this turn (was the last Implemented=$false phase with code absent)"
   },
   {
    "clause": "S8",
@@ -475,6 +475,20 @@
    "pid": "PB-0092",
    "status": "PASSING",
    "where": "DfciProbeTest - each DFCI name is bound to the exact namespace R-0036 sources; the Device Link GUID is unusable for DFCI; mutation MT-01/MT-09"
+  },
+  {
+   "clause": "§8 S10",
+   "id": "G-068",
+   "pid": "PB-0094",
+   "status": "PASSING",
+   "where": "SecureBootTrustChainTest - the rotation verdict branches only on UEFICA2023Status; WindowsUEFICA2023Capable is reported but never used in a verdict condition; mutation MT-01"
+  },
+  {
+   "clause": "§8 S10",
+   "id": "G-069",
+   "pid": "PB-0095",
+   "status": "PASSING",
+   "where": "SecureBootTrustChainTest - failure is InProgress + non-zero UEFICA2023Error, with the event id carried into the reason; no 'Failed' status exists; mutation MT-02/MT-12"
   }
  ],
  "version": 1

@@ -9,6 +9,25 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S10 — Secure Boot trust-chain audit, read-only, and two contract errors
+  corrected (R-0037).** `Get-SecureBootTrustChainState` reads the servicing
+  values and derives rotation state from `UEFICA2023Status` **only**:
+  - Microsoft labels `WindowsUEFICA2023Capable` *"For reference only — do not use
+    this key when getting status."* Its value **1 means the 2023 certificate IS in
+    the DB**, so a detector branching on it reports a partially-rotated device as
+    untouched — a false negative on the exact question S10 asks. It is read,
+    printed, and labelled, but never drives a verdict.
+  - `UEFICA2023Status` is a **string with three values and no failure member**. On
+    failure it *stays* `InProgress` with a non-zero `UEFICA2023Error` and an
+    `UEFICA2023ErrorEvent` naming the event to open. A detector looking for a
+    "Failed" status never matches and calls a blocked device "in progress, wait".
+  Absent keys and unreadable keys resolve to `UNKNOWN`, never to a green verdict —
+  VMs and Secure-Boot-disabled devices lack them legitimately. The phase is
+  `Implemented = $true` and **has no write path**: a test asserts every cmdlet in
+  the function is a pure read (§2.4, anti-pattern 6).
+  16 tests (378 total). **Mutation found four survivors on the first pass** —
+  every one the same shape: a guard asserting the string I expected near the
+  change rather than the field that decides the outcome. Fixed to 12/12.
 - **S2-04 — DFCI presence probe, with per-variable namespaces.** R-0036 binds all
   seven DFCI variable names to their **five distinct** namespace GUIDs, confirmed
   independently by an OEM engineer's C header and an oss-security firmware dump.

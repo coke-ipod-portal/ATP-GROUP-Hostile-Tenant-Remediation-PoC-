@@ -13,15 +13,16 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **S2 / Lap 3** (S1 EXIT met turn 31; advanced to S2 turn 32).
 - contract: 3.0.0, hash match (3ba5da65…)
 - surface status: S2 **1 detector, audit-only, 0 executed** · S1 **15 detectors, 0 executed** (never on Windows) · S7 complete
-  (L1) · S8 strong (52 checks, 362 tests) · S5 reviewed + runbook written, unrun ·
-  S3/S10/S4/S6 not started · **S2: 4 coverage rows, 3 carrying a detector (S2-01,
-  S2-02 read+rendered-not-validated, S2-04 DFCI presence), 1 NONE by
+  (L1) · S8 strong (52 checks, 378 tests) · S5 reviewed + runbook written, unrun ·
+  S3/S4/S6 not started · **S10 now IMPLEMENTED (read-only trust-chain audit, 5 coverage
+  rows total) · S2: 4 rows, 3 carrying a detector (S2-01, S2-02 read+rendered-not-validated,
+  S2-04 DFCI presence), 1 NONE by
   deliberate choice - docs/s2-coverage.json** · **S1 rows: 19 total, 0 lack a test, and EVERY row
   has a detector** - §8 S1 EXIT criterion MET as of turn 31, though 1 row (S1-07)
   is deliberately PARTIAL because half its artifact is unsourced.
-- last 3 completed: S2-04 DFCI presence probe, per-name namespaces (10/10 mutation;
-  G-009 extended) · S2-02B surface the forensic read (10/10) · S2-02 pre-removal
-  JWT forensic read (10/10) ·
+- last 3 completed: S10 Secure Boot trust-chain audit, read-only (12/12 mutation;
+  G-016 closed) · S2-04 DFCI presence probe (10/10; G-009 extended) · S2-02B surface
+  the forensic read (10/10) ·
   S2 P/Invoke marshalling repair (4 defects, 4/4 mutation) ·
   S2 Device Link detector (read-only, 13/13 + 6/6 mutation) · S1-04 per-GUID task probe + S1-07 Declared Configuration, 10/10 ·
   S1-17 rogue-device artifacts, 15/15
@@ -33,6 +34,20 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 
 ## PLAN-THIS-LAP
+0a5. **Turn 37 implemented S10 read-only and found two contract errors (R-0037).**
+   The contract's S10 block treats the servicing values as interchangeable;
+   Microsoft designates `UEFICA2023Status` alone as the status signal and says of
+   `WindowsUEFICA2023Capable` "do not use this key when getting status" - and its
+   value 1 means the certificate IS present, so branching on it reports a
+   partially-rotated device as untouched. Second, `UEFICA2023Status` is a REG_SZ
+   with THREE values and **no failure member**: on failure it stays `InProgress`
+   with a non-zero `UEFICA2023Error`, so a detector looking for "Failed" never
+   matches and calls a blocked device "in progress". Both pinned by 12 mutants.
+   `Implemented` flipped to `$true`; G-016 (phase coverage) closed. **Mutation
+   found four survivors on the first pass** - my worst ratio - all the same shape:
+   a test asserting the string I expected near the change instead of the field
+   that decides the outcome. That is PB-0089 a fourth time, so it is now the
+   audit target for the next calibration turn (§6.10) rather than a new entry.
 0a4. **Turn 36 built the DFCI presence probe (S2-04) and closed G-009.** The
    contract's DFCI block lists seven names and five GUIDs as separate flat lists,
    which invites the worst available mistake: reading all seven names against ONE
@@ -199,9 +214,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - turn 36 (2026-12-04T00s210, ADOPT): **drift 2** — advisory_debt 2
 - turn 36b (2026-12-04T00s211, ADOPT): **drift 2** — advisory_debt 2 (correction record;
   +1 false_claim self-logged for the G-009 claim, scored in the next stabilization)
+- turn 37 (2026-12-04T00s220, ADOPT): **drift 2** — advisory_debt 2
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **36 claims, 35 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **37 claims, 36 VALID, 1 EXPIRED**. R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and

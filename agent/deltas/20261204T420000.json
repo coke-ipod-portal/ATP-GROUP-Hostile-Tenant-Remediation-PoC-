@@ -1,0 +1,64 @@
+{
+ "turn": "2026-12-04T420000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0094",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0037"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S2",
+     "S10"
+    ],
+    "severity": "HIGH",
+    "trigger": "A documented status field is one of several values in a monitoring key, and one sibling value looks like a progress indicator.",
+    "wrong_assumption": "All the values under the Servicing key are status fields, so any of them can drive the verdict.",
+    "root_cause": "Microsoft labels WindowsUEFICA2023Capable 'For reference only - do not use this key when getting status' and designates UEFICA2023Status instead. The two disagree in a way that manufactures a false NEGATIVE: Capable=1 means the 2023 certificate IS present in the DB but the 2023 boot manager is not in use, while Status is still NotStarted or InProgress. A detector branching on Capable therefore either reports a partially-rotated device as untouched, or reports Capable=2 as fully rotated when KEK and third-party CA steps are outstanding - which is exactly the distinction Microsoft's own 'Status' value exists to cover.",
+    "correction": "Read every documented sibling value for the operator, but branch on exactly the ONE the vendor designates as the status signal, and state in the code comment why the others are excluded. When two fields in the same key disagree, the documented-status field wins; a reference-only field is never a verdict input. Same shape as PB-0092: the risk is not a wrong constant, it is choosing the wrong field to believe.",
+    "oracle": "bash: python3 /tmp/mut37.py -> 12/12; MT-01 (branch on Capable) dies on test_capable_never_drives_the_verdict",
+    "guard": "tests/test_device_link.py::SecureBootTrustChainTest (15 tests)",
+    "sig": "6c2b9f40e7a15d8324be6f0a19d3c75e8b41a206"
+   }
+  },
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0095",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0037"
+    ],
+    "helpful": 0,
+    "harmful": 1,
+    "seen": 1,
+    "rrr": 1,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S10"
+    ],
+    "severity": "HIGH",
+    "trigger": "A status field is documented with a short list of values, and one of them sounds like 'in progress'.",
+    "wrong_assumption": "A failed update will report a distinct 'Failed' status, so the status enum is the place to detect failure.",
+    "root_cause": "UEFICA2023Status has exactly three documented values - NotStarted, InProgress, Updated. On failure it does NOT change to a fourth value: it STAYS at InProgress and UEFICA2023Error is set non-zero, with UEFICA2023ErrorEvent naming which event to open. A detector that looks for a 'Failed' status therefore never matches, and reports a blocked device as 'in progress, wait' - the failure is invisible and the advice is wrong. Worse, treating InProgress as benign hides an error that may need OEM firmware action.",
+    "correction": "When a status enum has no failure member, the failure signal lives in a companion error field - so read BOTH and treat the pair as the state. Assert the absence of invented status values in the code, and test the specific pair (InProgress + non-zero error) that the vendor documents as the failure shape.",
+    "oracle": "bash: python3 /tmp/mut37.py MT-02 - inventing 'Failed' fails test_blocked_is_in_progress_plus_a_nonzero_error",
+    "guard": "tests/test_device_link.py::SecureBootTrustChainTest::test_blocked_is_in_progress_plus_a_nonzero_error",
+    "sig": "9e4d1a7c05b2f83691ac7e0d4f8b2a63c7e59011"
+   }
+  }
+ ]
+}

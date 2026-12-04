@@ -6,8 +6,8 @@ disagree.
 
 ## Totals
 
-- Rows: **4**
-- Detected: **3**
+- Rows: **5**
+- Detected: **4**
 - No detector: **1** — each one a stated decision, not an
   omission. See the section below for why each is empty.
 - Executed on Windows: **0** — no S2 row has run on firmware.
@@ -18,6 +18,7 @@ disagree.
 | S2-02 | DeviceLinkJwtCompressed (signed association token) | logic | NONE | `test_phase_renders_the_forensic_read` | L0 |
 | S2-03 | Autopilot OOBE network guard ({616e2ea6-...} / FORCED_NETWORK_FLAG / Autopilot_Marker) | **NONE** | NONE | `test_excluded_marker_namespace_never_reaches_code` | L0 |
 | S2-04 | DFCI settings / identity / permission variables | logic | NONE (highest-consequence surface in the PoC) | `test_every_variable_carries_its_own_namespace` | L0 |
+| S10-01 | Secure Boot 2023 trust-chain servicing values (UEFICA2023Status, UEFICA2023Error, UEFICA2023ErrorEvent, WindowsUEFICA2023Capable, ConfidenceLevel, AvailableUpdates) | logic | NONE BY CONSTRUCTION - §2.4 forbids Secure Boot key-store writes; a test asserts no mutating cmdlet is reachable | `test_capable_never_drives_the_verdict` | L0 |
 
 ## Why rows are deliberately empty
 

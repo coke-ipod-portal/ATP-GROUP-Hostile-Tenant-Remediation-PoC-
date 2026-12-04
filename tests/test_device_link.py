@@ -648,6 +648,152 @@ class DfciProbeTest(unittest.TestCase):
         self.assertIn("value_length = $null", entry)
 
 
+class SecureBootTrustChainTest(unittest.TestCase):
+    """S10: read-only Secure Boot trust-chain currency.
+
+    Two ways this could be badly wrong. It could become a writer - and a tool
+    that resets firmware keys after rotation can brick a device that no longer
+    trusts its own boot manager. Or it could derive a verdict from the one value
+    Microsoft explicitly says not to use for status, and thereby report a
+    partially-rotated device as untouched.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.code = strip_comments(self.src)
+        i = self.src.index("function Get-SecureBootTrustChainState")
+        self.fn = self.src[i:i + self.src[i:].index("\nfunction Get-DfciState")]
+        self.fncode = strip_comments(self.fn)
+        j = self.src.index("'S10' {")
+        self.seg = self.src[j:self.src.index("'S5' {", j)]
+        self.segcode = strip_comments(self.seg)
+
+    # ---- the prohibition: no key-store write, ever ----
+
+    def test_no_key_store_write_is_reachable(self):
+        # §2.4 / G-011. Not "we choose not to write" - the capability is absent.
+        for banned in ("Set-ItemProperty", "New-ItemProperty", "Remove-ItemProperty",
+                       "reg add", "SetFirmwareEnvironmentVariable", "Set-SecureBootUEFI",
+                       "Reset-SecureBootUEFI", "bcdedit", "Confirm-SecureBootUEFI /e"):
+            self.assertNotIn(banned, self.fncode, f"{banned} is a key-store write path")
+
+    def test_only_read_cmdlets_appear(self):
+        body = self.fncode.split("{", 1)[1]   # skip our own function name
+        reads = re.findall(r"\b(Get-[A-Za-z]+|Test-Path)\b", body)
+        self.assertTrue(reads, "expected at least one read")
+        allowed = {"Get-ItemProperty", "Test-Path"}   # both are pure reads
+        self.assertEqual(set(reads), allowed,
+                         f"unexpected (possibly mutating) cmdlet(s): {set(reads) - allowed}")
+
+    def test_phase_reports_that_it_cannot_mutate(self):
+        self.assertIn("audit only, by construction", self.seg)
+
+    # ---- the status value is a STRING, not an enum of integers ----
+
+    def test_status_values_are_the_three_documented_strings(self):
+        m = re.search(r"\$script:UefiCa2023StatusExpected\s*=\s*@\(([^)]*)\)", self.src)
+        self.assertIsNotNone(m)
+        vals = re.findall(r"'([^']+)'", m.group(1))
+        self.assertEqual(vals, ["NotStarted", "InProgress", "Updated"],
+                         "R-0037: exactly three documented status strings")
+
+    def test_unrecognised_status_is_unknown_not_not_started(self):
+        # A future value must degrade to UNKNOWN, not be treated as 'hasn't run'.
+        self.assertIn("UefiCa2023StatusExpected -notcontains", self.fncode)
+        self.assertIn("unrecognised value", self.fn)
+        # The branch must SET UNKNOWN. Asserting the reason text alone let a
+        # mutant that set NOT-STARTED keep the same explanation and pass.
+        i = self.fncode.index("UefiCa2023StatusExpected -notcontains")
+        window = self.fncode[i:i + 400]
+        self.assertIn("$r.RotationVerdict = 'UNKNOWN'", window,
+                      "an unrecognised status must resolve to UNKNOWN")
+
+    def test_blocked_is_in_progress_plus_a_nonzero_error(self):
+        # The documented failure shape: there is NO 'Failed' status value.
+        self.assertIn("BLOCKED", self.fncode)
+        i = self.fncode.index("'BLOCKED'")
+        window = self.fncode[max(0, i - 400):i]
+        self.assertIn("$r.Error", window, "BLOCKED must come from the error code, not the status")
+        self.assertNotIn("'Failed'", self.fncode)
+        self.assertNotIn("'Failed'", self.src)
+
+    # ---- capable is read but never branched on ----
+
+    def test_capable_never_drives_the_verdict(self):
+        # Microsoft: "do not use this key when getting status". Value 1 means the
+        # certificate IS in the DB; branching on it would read as "not started".
+        # BOTH the value assigned and the CONDITION guarding it. The mutant that
+        # added `elseif ($r.Capable -eq 2) { $r.RotationVerdict = 'ROTATED' }`
+        # survived the first pass because it only inspected assigned values and
+        # the assignment itself said 'ROTATED', not 'Capable'.
+        assigns = [l.strip() for l in self.fncode.splitlines()
+                   if re.search(r"\$r\.(RotationVerdict|RotationReason)\s*=", l)]
+        self.assertTrue(assigns)
+        for l in assigns:
+            self.assertNotIn("Capable", l, f"verdict derived from Capable: {l}")
+        conds = [l.strip() for l in self.fncode.splitlines()
+                 if re.match(r"\s*(if|elseif|elseif\s*\()", l) and "Capable" in l]
+        self.assertEqual(conds, [], f"Capable used in a verdict CONDITION: {conds}")
+
+    def test_capable_is_still_reported_to_the_operator(self):
+        # Read-but-unused must not become read-and-hidden.
+        self.assertIn("Capable", self.seg)
+        self.assertIn("REFERENCE ONLY", self.seg)
+
+    # ---- absent is not a finding ----
+
+    def test_missing_servicing_key_is_unknown_not_not_rotated(self):
+        self.assertRegex(self.fncode, r"ServicingKeyPresent\s*=\s*\$false")
+        i = self.fncode.index("ServicingKeyPresent = $false")
+        window = self.fncode[i:i + 400]
+        self.assertIn("UNKNOWN", window)
+        self.assertNotIn("NOT-STARTED", window)
+
+    def test_absent_status_is_unknown(self):
+        i = self.fncode.index("if ($null -eq $r.Status)")
+        window = self.fncode[i:i + 300]
+        self.assertIn("'UNKNOWN'", window)
+
+    def test_read_failure_is_unknown_not_clean(self):
+        self.assertIn("ReadErrors", self.fncode)
+        # The OUTER catch - the one that handles the Servicing key read failing.
+        # An earlier pass grabbed the first `catch {` in the function, which was
+        # the inner AvailableUpdates one, so a mutant that turned a failed key
+        # read into ROTATED was never compared against anything.
+        i = self.fncode.index("Servicing key read failed")
+        window = self.fncode[max(0, i - 300):i + 300]
+        self.assertIn("$r.RotationVerdict = 'UNKNOWN'", window,
+                      "an unreadable Servicing key must not resolve to a verdict")
+        self.assertNotIn("ROTATED", window)
+
+    # ---- surfaced ----
+
+    def test_s10_is_registered_as_implemented_and_read_only(self):
+        line = [l for l in self.src.split("\n") if "Id = 'S10'" in l][0]
+        self.assertIn("Implemented = $true", line)
+        self.assertIn("Mutating = $false", line)
+        self.assertIn("Irreversible = $false", line)
+
+    def test_phase_renders_the_raw_values(self):
+        for f in ("ServicingKeyPresent", "Status", "Error", "ErrorEvent",
+                  "Capable", "ConfidenceLevel", "RotationVerdict"):
+            self.assertIn(f, self.seg, f"{f} never reaches the report")
+
+    def test_non_rotated_prints_the_boot_protection_consequence(self):
+        self.assertIn("cannot receive new boot-level protections", self.seg)
+
+    def test_blocked_reason_names_the_event_to_open(self):
+        # "Check the named event" is useless if the code dropped the name.
+        i = self.fncode.index("'BLOCKED'")
+        window = self.fncode[i - 500:i + 200]
+        self.assertIn("$ev", window, "the BLOCKED reason must interpolate the event id")
+        self.assertIn("$r.ErrorEvent", window)
+
+    def test_blocked_prints_the_factory_keys_warning(self):
+        self.assertIn("restore factory keys", self.seg)
+        self.assertIn("strip the 2023", self.seg.replace("\n", " "))
+
+
 class FirmwareMarshallingTest(unittest.TestCase):
     """The P/Invoke declarations must match how PowerShell actually calls them.
 

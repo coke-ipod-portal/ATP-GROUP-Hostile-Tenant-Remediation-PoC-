@@ -2266,7 +2266,9 @@ $script:PhaseRegistry = @(
     # read-only behaviour would hide the hazard from the operator who most needs it.
     [pscustomobject]@{ Id = 'S2';  Name = 'UEFI Device Link, Autopilot marker, DFCI'; Mutating = $true;  Irreversible = $true;  Firmware = $true;  Implemented = $true }
     [pscustomobject]@{ Id = 'S3';  Name = 'WPBT, firmware CVEs, WinRE'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
-    [pscustomobject]@{ Id = 'S10'; Name = 'Secure Boot trust-chain currency'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $false }
+    # S10 is Implemented=$true and READ-ONLY: it reads servicing values and the
+    # Secure Boot ban on key-store writes (CI-5) means there is no mutating path.
+    [pscustomobject]@{ Id = 'S10'; Name = 'Secure Boot trust-chain currency'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
     [pscustomobject]@{ Id = 'S4';  Name = 'BIOS auth, TPM, BitLocker safety'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
     [pscustomobject]@{ Id = 'S5';  Name = 'Network containment (NRPT, firewall, DoH)'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $true }
     [pscustomobject]@{ Id = 'S6';  Name = 'Persistent watch, post-reboot evidence'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $false }
@@ -2387,6 +2389,16 @@ $script:DeviceLinkNamespace = '{B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7}'   # SRC: 
 # Link namespace returns ERROR_ENVVAR_NOT_FOUND on a device that HAS DFCI, so a
 # single-namespace probe reports a confident, permanent false absence. Each name
 # below carries its own GUID for that reason.  # SRC: R-0036
+# S10: Secure Boot trust-chain currency. VALUES ONLY - this tool never writes a
+# key store, never touches PK/KEK/db/dbx, and never re-enables or resets anything.
+# The status value is a STRING with exactly three documented values; on failure it
+# does NOT change to a fourth value, it stays InProgress with a non-zero error.
+# WindowsUEFICA2023Capable is documented as reference-only and must not drive a
+# verdict.  # SRC: R-0037
+$script:SecureBootServicingKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing'  # SRC: R-0037
+$script:SecureBootParentKey    = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot'            # SRC: R-0037
+$script:UefiCa2023StatusExpected = @('NotStarted', 'InProgress', 'Updated')                        # SRC: R-0037
+
 $script:DfciNamespaceSettings         = '{D41C8C24-3F5E-4EF4-8FDD-073E1866CD01}'  # SRC: R-0036
 $script:DfciNamespacePermission       = '{3A9777EA-0D9F-4B65-9EF3-7CAA7C41994B}'  # SRC: R-0036
 $script:DfciNamespaceIdentity         = '{DE6A8726-05DF-43CE-B600-92BD5D286CFD}'  # SRC: R-0036
@@ -2759,6 +2771,123 @@ function Read-DeviceLinkAssociationToken {
         $r.Note = ('{0} documented claim name(s) present, {1} unrecognised (counted, never named); signature NOT validated, so these are UNVERIFIED evidence' -f @($r.ClaimsDocumented).Count, $r.ClaimsUnexpected)
     }
     $text = $null
+    return $r
+}
+
+function Get-SecureBootTrustChainState {
+    <#
+      S10: read-only Secure Boot trust-chain currency, contract §8 S10 and S2.
+
+      WHY THIS IS READ-ONLY BY CONSTRUCTION. The 2011 CAs have all expired. A
+      procedure that resets firmware keys to "factory defaults" can strip the 2023
+      certificates the installed boot manager now depends on, producing a boot
+      failure that looks exactly like tampering (§2.4, anti-pattern 6). There is
+      no version of a key-store write that this PoC needs, so there is none here:
+      every call below is a registry READ, and a test asserts the absence of every
+      mutating cmdlet in this function.
+
+      WHY CAPABLE IS READ BUT NOT USED. Microsoft labels WindowsUEFICA2023Capable
+      "For reference only - do not use this key when getting status". Its value 1
+      means the certificate IS in the DB, so a detector that treated it as a
+      progress signal would report a partially-rotated device as not started. The
+      raw value is reported for the operator and never branched on.  # SRC: R-0037
+
+      WHY "UNKNOWN" IS A FIRST-CLASS VERDICT. A VM, a Secure-Boot-disabled device,
+      and a 2012-era build all lack these values legitimately. Reporting any of
+      them as "not rotated" would be a false finding on a healthy machine, and
+      reporting "Updated" from a missing value would be worse.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $r = [pscustomobject]@{
+        ServicingKeyPresent = $null    # $true / $false / $null = could not read
+        Status              = $null    # raw REG_SZ
+        Error               = $null    # raw REG_DWORD
+        ErrorEvent          = $null    # raw REG_DWORD; names the event to open
+        Capable             = $null    # raw; REFERENCE ONLY, never branched on
+        ConfidenceLevel     = $null    # raw REG_SZ
+        AvailableUpdates    = $null    # parent key; the trigger bitmask
+        RotationVerdict     = 'UNKNOWN'
+        RotationReason      = ''
+        ReadErrors          = @()
+        Note                = ''
+    }
+
+    try {
+        if (-not (Test-Path -LiteralPath $script:SecureBootServicingKey)) {
+            # Absent is not a finding: Secure Boot may be off, this may be a VM, or
+            # the build may predate the servicing keys.
+            $r.ServicingKeyPresent = $false
+            $r.RotationVerdict = 'UNKNOWN'
+            $r.RotationReason = 'the Servicing key does not exist - Secure Boot may be disabled, unsupported, or this may be a VM'
+            $r.Note = $r.RotationReason
+            return $r
+        }
+        $r.ServicingKeyPresent = $true
+        $svc = Get-ItemProperty -LiteralPath $script:SecureBootServicingKey -ErrorAction Stop
+        foreach ($pair in @(
+            @{ Prop = 'UEFICA2023Status';         Field = 'Status' },
+            @{ Prop = 'UEFICA2023Error';          Field = 'Error' },
+            @{ Prop = 'UEFICA2023ErrorEvent';     Field = 'ErrorEvent' },
+            @{ Prop = 'WindowsUEFICA2023Capable'; Field = 'Capable' },
+            @{ Prop = 'ConfidenceLevel';          Field = 'ConfidenceLevel' })) {
+            if ($svc.PSObject.Properties.Name -contains $pair.Prop) {
+                $r.($pair.Field) = $svc.($pair.Prop)
+            }
+        }
+        try {
+            $parent = Get-ItemProperty -LiteralPath $script:SecureBootParentKey -ErrorAction Stop
+            if ($parent.PSObject.Properties.Name -contains 'AvailableUpdates') {
+                $r.AvailableUpdates = $parent.AvailableUpdates
+            }
+        }
+        catch { $r.ReadErrors += 'AvailableUpdates unreadable' }
+    }
+    catch {
+        $r.ServicingKeyPresent = $null
+        $r.ReadErrors += 'Servicing key read failed'
+        $r.RotationVerdict = 'UNKNOWN'
+        $r.RotationReason = 'the Servicing key could not be read - rotation state UNKNOWN, not clean'
+        $r.Note = $r.RotationReason
+        return $r
+    }
+
+    # Verdict from UEFICA2023Status ONLY (R-0037). Never from Capable.
+    if ($null -eq $r.Status) {
+        $r.RotationVerdict = 'UNKNOWN'
+        $r.RotationReason = 'UEFICA2023Status is absent - the update has not reported a state here (common on VMs and on builds before the servicing keys)'
+    }
+    elseif ($script:UefiCa2023StatusExpected -notcontains [string]$r.Status) {
+        # An unrecognised string is not "fine" and not "broken": it is unknown.
+        $r.RotationVerdict = 'UNKNOWN'
+        $r.RotationReason = ('UEFICA2023Status holds an unrecognised value; documented values are {0}' -f ($script:UefiCa2023StatusExpected -join '/'))
+    }
+    elseif ([string]$r.Status -eq 'Updated') {
+        $r.RotationVerdict = 'ROTATED'
+        $r.RotationReason = 'UEFICA2023Status is Updated - the 2023 certificates and the 2023-signed boot manager are applied'
+    }
+    elseif ([string]$r.Status -eq 'InProgress' -and $null -ne $r.Error -and [int64]$r.Error -ne 0) {
+        # The documented failure shape: status does NOT change to a "failed" value.
+        $r.RotationVerdict = 'BLOCKED'
+        $ev = $(if ($null -ne $r.ErrorEvent) { (' event {0}' -f $r.ErrorEvent) } else { '' })
+        $r.RotationReason = ('InProgress with a non-zero UEFICA2023Error ({0}){1} - a step failed and is being retried' -f $r.Error, $ev)
+    }
+    elseif ([string]$r.Status -eq 'InProgress') {
+        $r.RotationVerdict = 'IN-PROGRESS'
+        $r.RotationReason = 'InProgress with no error - moving normally; a restart and a 12-hour task cycle may be needed'
+    }
+    else {
+        $r.RotationVerdict = 'NOT-STARTED'
+        $r.RotationReason = 'NotStarted - the update has not run on this device'
+    }
+
+    if (-not $r.Note) {
+        $r.Note = ('status={0}; capable={1} (reference only, NOT a verdict input); confidence={2}' -f `
+            $(if ($null -ne $r.Status) { $r.Status } else { 'absent' }), `
+            $(if ($null -ne $r.Capable) { $r.Capable } else { 'absent' }), `
+            $(if ($null -ne $r.ConfidenceLevel) { $r.ConfidenceLevel } else { 'absent' }))
+    }
     return $r
 }
 
@@ -3828,6 +3957,57 @@ function Invoke-Phase {
             }
             # The removal path does not exist, so the phase cannot claim one ran.
             Write-Status -Status 'NOT RUN' -PhaseId 'S2' -Message 'Device Link / DFCI removal NOT IMPLEMENTED - this phase is detection only'
+        }
+        'S10' {
+            # S10-A1: AUDIT ONLY. A device that has not completed rotation cannot
+            # receive new boot-level protections, and resetting firmware keys to
+            # "factory defaults" can strip the 2023 certificates the installed boot
+            # manager depends on - a boot failure that looks like tampering. So
+            # this phase reads four values and prints them, and has no write path.
+            $sb = Get-SecureBootTrustChainState
+
+            Write-Output ''
+            Write-Output '=== S10 SECURE BOOT TRUST-CHAIN (read-only) ==='
+            Write-Output ("  servicing key: {0}" -f $(if ($true -eq $sb.ServicingKeyPresent) { 'present' } elseif ($false -eq $sb.ServicingKeyPresent) { 'ABSENT' } else { 'UNREADABLE' }))
+            Write-Output ("  status       : {0}" -f $(if ($null -ne $sb.Status) { $sb.Status } else { '(absent)' }))
+            Write-Output ("  error        : {0}   error event: {1}" -f $(if ($null -ne $sb.Error) { $sb.Error } else { '(absent)' }), $(if ($null -ne $sb.ErrorEvent) { $sb.ErrorEvent } else { '(absent)' }))
+            # Reported, labelled, and NOT used to reach a verdict (R-0037).
+            Write-Output ("  capable      : {0}   (REFERENCE ONLY - Microsoft says do not use this for status)" -f $(if ($null -ne $sb.Capable) { $sb.Capable } else { '(absent)' }))
+            Write-Output ("  confidence   : {0}" -f $(if ($null -ne $sb.ConfidenceLevel) { $sb.ConfidenceLevel } else { '(absent)' }))
+            Write-Output ("  verdict      : {0}" -f $sb.RotationVerdict)
+            Write-Output ("  {0}" -f $sb.RotationReason)
+            if (@($sb.ReadErrors).Count -gt 0) {
+                Write-Output ("  READ ERRORS  : {0}" -f (@($sb.ReadErrors) -join '; '))
+            }
+            if ($sb.RotationVerdict -eq 'BLOCKED') {
+                Write-Output '  ^ Rotation is blocked. Check the named event and the OEM firmware.'
+                Write-Output '  ^ Do NOT "restore factory keys" to clear it - that can strip the 2023'
+                Write-Output '  ^ certificates the installed boot manager depends on.'
+            }
+            if ($sb.RotationVerdict -ne 'ROTATED') {
+                # §8 S10: a device that has not rotated cannot receive new
+                # boot-level protections. Say so rather than implying health.
+                Write-Output '  ^ Not fully rotated: this device cannot receive new boot-level protections.'
+            }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S10'; action = 'secure-boot-trust-chain-audit'; target = $script:SecureBootServicingKey
+                irreversible = $false
+                # Registry values, not secrets: no key material is read or stored.
+                value_sha256 = $null; value_length = $null
+                prior_value = ('status={0};capable={1}' -f $sb.Status, $sb.Capable); prior_value_kind = 'servicing-values'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $sb.Error
+                note = $sb.RotationVerdict
+            } | Out-Null
+
+            if ($sb.RotationVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message 'rotation state UNKNOWN - not a finding of "not rotated"'
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S10' -Message ('rotation: {0}' -f $sb.RotationVerdict)
+            }
+            # No write path exists, so the phase cannot claim a mutation.
+            Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message 'Secure Boot key-store writes are prohibited (§2.4) - audit only, by construction'
         }
         'S5' {
             # S5 containment: emit NRPT rules from versioned, cited data.
