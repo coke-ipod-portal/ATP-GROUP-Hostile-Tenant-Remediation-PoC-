@@ -73,11 +73,11 @@
     {
       "id": "S1-08",
       "artifact": "Intune Management Extension (C:\\ProgramData\\Microsoft\\IntuneManagementExtension, service, scheduled task)",
-      "detector": "NONE",
+      "detector": "LOGIC Get-ImeChannelState probes four independent witnesses - service name/status/start type, install dir + agent exe, log dir + log file inventory, HKLM config key - plus the \\Microsoft\\Intune health task; optionally records per-log size and SHA-256 without reading contents",
       "remediation": "NONE",
-      "test": null,
+      "test": "tests/test_enrollment_fixture.py::ImeChannelTest::test_log_contents_are_never_read",
       "evidence": "L0",
-      "note": "GAP: this is a SYSTEM code-execution channel, not a log directory."
+      "note": "Detected, never stopped or removed. R-0011: the IME runs PowerShell/Win32/remediation payloads as SYSTEM, and Microsoft removes it when the device is no longer managed - so a RUNNING IME contradicts a claim that management ended, and the detector says so in its Note. Log CONTENT is never read (AgentExecutor.log carries script output); files are hashed and sized only. Absence is reported as 'not present now', never 'never managed'. Mutation-tested 11/11."
     },
     {
       "id": "S1-09",

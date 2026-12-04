@@ -251,6 +251,13 @@
    "pid": "PB-0053",
    "status": "PASSING",
    "where": "tests/test_enrollment_fixture.py::WorkplaceJoinInventoryTest (8 tests: all scope constants sourced, JoinInfo+TenantInfo both read, identifiers hashed PER ACCUMULATOR, absence!=unbound, undercount disclosed, count never a verdict, no mutation verb, hives separable) - mutation-tested 10/10"
+  },
+  {
+   "clause": "\u00a78 S1, \u00a74.4",
+   "id": "G-036",
+   "pid": "PB-0054",
+   "status": "PASSING",
+   "where": "tests/test_enrollment_fixture.py::ImeChannelTest + shared _PsFunctionAssertions.probe_rhs (probe-based: rejects object-initialiser assignments, so a field whose only assignment is removed now fails) - mutation-tested 11/11"
   }
  ],
  "version": 1

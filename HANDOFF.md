@@ -1,6 +1,6 @@
 cursor: S5/Lap 2 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests  | head: 82f43cd
-next action (single): S1-08, the Intune Management Extension (IME) surface in docs/s1-coverage.json, is the next highest-value gap and carries the most severe implication in S1 - IME runs PowerShell as SYSTEM, so it is a code-execution channel, not a log. Enumerate the service, scheduled task and log directory read-only, record presence and hashes rather than contents, add the tests, and flip the row LAST.
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests  | head: 317407a
+next action (single): S1-09, the MDM certificate surface in docs/s1-coverage.json, is the next highest-value gap - the contract names SCEP, PKCS, device, identity, MS-Organization-Access and 'Microsoft Intune MDM Device CA', and none are read. Enumerate the LocalMachine\My store read-only, match by issuer and subject, record thumbprint hashes and validity rather than raw identifiers, add the tests, and flip the row LAST.
 start command: python3 tools/state.py && /tmp/tsvenv/bin/python tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift  -- never hand-type a number (PB-0016, V-097). Per-turn components are NOT inherited (PB-0021).
 PS syntax: V-031 via tree-sitter-powershell. Without it V-031 is NOT RUN, never PASS. V-030 needs real pwsh.

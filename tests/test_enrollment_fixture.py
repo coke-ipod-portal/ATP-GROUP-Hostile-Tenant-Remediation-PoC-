@@ -406,6 +406,141 @@ class WorkplaceJoinInventoryTest(unittest.TestCase):
                          "TenantHiveMismatch must be assigned from the overlap comparison")
 
 
+class _PsFunctionAssertions(unittest.TestCase):
+    """Assertions that bind to a field's PROBE, not to a word appearing somewhere.
+
+    Five separate times in this repo a test has asserted that a token exists and
+    a mutation has removed the behaviour while keeping the token (PB-0035,
+    PB-0049, PB-0052, PB-0053, and again on 2026-12-04). The common cause is
+    `assertIn("FieldName", fn)`: a result object initialises every field to
+    $null, so the name is always present and the assertion is vacuous.
+
+    These helpers require the expression that PRODUCES the value.
+    """
+
+    def probe_rhs(self, fn, field):
+        """Return the right-hand side of the LAST assignment to $result.<field>,
+        excluding the object-initialiser block.
+
+        Skipping initialisers matters: every field is declared as `<Field> = $null`
+        (or `= 0`) inside the [pscustomobject] literal, so a check that accepts any
+        assignment is satisfied by the initialiser alone. Deleting the only real
+        probe then still passed - found by mutating LogFileCount on 2026-12-04.
+        A probe must be an assignment that actually computes something.
+        """
+        ms = re.findall(r"\$result\." + re.escape(field) + r"\s*=\s*([^\n]+)", fn)
+        real = [m for m in ms if m.strip() not in ("$null", "$false", "$true", "0", "''", '""')]
+        self.assertTrue(real,
+                        f"$result.{field} has no computing assignment - only an initialiser"
+                        + (f" (found {len(ms)})" if ms else " (never assigned)"))
+        return real[-1].strip()
+
+    def assert_probe(self, fn, field, pattern, why):
+        rhs = self.probe_rhs(fn, field)
+        self.assertRegex(rhs, pattern, f"{field}: {why} (got {rhs!r})")
+
+    def assert_never_assigns(self, fn, field, value, why):
+        self.assertNotRegex(fn, r"\$result\." + re.escape(field) + r"\s*=\s*" + re.escape(value),
+                            f"{field}: {why}")
+
+
+class ImeChannelTest(_PsFunctionAssertions):
+    """S1-08: the Intune Management Extension (R-0011).
+
+    This is the sharpest surface in S1: the IME runs PowerShell, Win32 installs
+    and remediations as SYSTEM, so its presence is a code-execution channel. Two
+    constraints drive these tests - log CONTENT must never be read (AgentExecutor
+    carries script output), and absence must not be reported as "never managed".
+    """
+
+    def setUp(self):
+        self.src = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+
+    def _fn(self):
+        i = self.src.index("function Get-ImeChannelState")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_all_four_witnesses_are_probed(self):
+        # R-0011: service, binaries, logs and registry are independent witnesses.
+        # Checking one can miss an agent whose service stopped but files remain.
+        # Each must be PROBED, not merely declared - substituting $null for the
+        # registry probe passed the first version (mutation H).
+        fn = self._fn()
+        self.assert_probe(fn, "RegistryPresent", r"Test-Path", "must probe the registry key")
+        self.assert_probe(fn, "InstallDirPresent", r"Test-Path", "must probe the install directory")
+        self.assert_probe(fn, "LogDirPresent", r"Test-Path", "must probe the log directory")
+        self.assertRegex(fn, r"\$svc\s*=\s*Get-Service", "the service must be probed with Get-Service")
+        for key in ("ServiceName", "InstallDir", "LogDir", "RegKey"):
+            self.assertIn(key, self.src, f"{key} constant missing")
+
+    def test_log_file_count_comes_from_the_directory_enumeration(self):
+        # A field that no test consumes is a field nobody guards: removing the
+        # only assignment of LogFileCount escaped every other assertion (mutation
+        # J), because nothing read it. Consume it here.
+        fn = self._fn()
+        self.assert_probe(fn, "LogFileCount", r"\$logs\.Count",
+                          "count must come from the enumerated log file list")
+
+    def test_service_status_comes_from_the_service_object(self):
+        # A hardcoded status string would report a stopped agent as running, or
+        # hide a running one (mutation C).
+        fn = self._fn()
+        self.assert_probe(fn, "ServiceStatus", r"\[string\]\$svc\.Status",
+                          "status must be read from the service object")
+
+    def test_ime_constants_carry_live_sources(self):
+        block = self.src[self.src.index("$script:ImePaths"):]
+        block = block[:block.index("}")]
+        sourced = [l for l in block.splitlines() if "# SRC: R-" in l]
+        self.assertGreaterEqual(len(sourced), 6, f"expected the 6 IME constants to be sourced, got {len(sourced)}")
+
+    def test_log_contents_are_never_read(self):
+        # The whole point: hash and size the file, never open it. A Get-Content
+        # here would put PowerShell script output into a report.
+        fn = self._fn()
+        for forbidden in ("Get-Content", "Select-String", "Import-Csv", "ReadAllText", "ReadAllBytes", "StreamReader"):
+            self.assertNotIn(forbidden, fn, f"IME log CONTENT is being read: {forbidden}")
+
+    def test_file_hashes_bind_to_hash_and_length(self):
+        # Bind per field, not by presence: a mutant that sets Sha256 = $null while
+        # leaving the field name intact must fail (PB-0052/PB-0053).
+        fn = self._fn()
+        self.assertRegex(fn, r"\$h\s*=\s*\(Get-FileHash[^\n]*SHA256",
+                         "the hash must come from Get-FileHash with SHA256")
+        self.assertRegex(fn, r"Sha256\s*=\s*\$h\b", "Sha256 must be assigned the computed hash")
+        self.assertRegex(fn, r"Length\s*=\s*\$f\.Length\b", "Length must come from the file object")
+
+    def test_running_service_is_reported_as_a_contradiction(self):
+        # Microsoft removes the IME when the device is no longer managed, so a
+        # running IME must be surfaced against any "we ended management" claim.
+        fn = self._fn()
+        self.assertRegex(fn, r"\$result\.ServiceStatus\s*-eq\s*'Running'",
+                         "the running_service branch must test the actual status")
+        self.assertIn("contradicts", fn)
+
+    def test_absence_is_not_reported_as_never_managed(self):
+        fn = self._fn()
+        self.assertIn("absence alone does not prove the device was never managed", fn)
+
+    def test_detector_does_not_mutate(self):
+        # S1-A1 is audit-only. Stopping or removing the IME service here would be
+        # a scope breach and would also destroy the evidence being collected.
+        fn = self._fn()
+        for forbidden in ("Stop-Service", "Start-Service", "Set-Service", "Remove-Item",
+                          "Restart-Service", "Unregister-ScheduledTask", "New-Item"):
+            self.assertNotIn(forbidden, fn, f"IME detector must not mutate: {forbidden}")
+
+    def test_unknown_task_state_is_not_reported_as_absent(self):
+        # Get-ScheduledTask may be unavailable; that is UNKNOWN, not "no task".
+        # The first version asserted the `= $null` string existed - which the
+        # catch branch alone satisfies, so changing the else branch to $false
+        # still passed (mutation G). Assert the absence of the false assignment.
+        fn = self._fn()
+        self.assert_never_assigns(fn, "HealthTaskPresent", "$false",
+                                  "an unavailable ScheduledTasks module must read UNKNOWN, not 'no task'")
+        self.assertIn("($tasks.Count -gt 0)", fn, "the probe result must come from the task count")
+
+
 if __name__ == "__main__":
     unittest.main()
 

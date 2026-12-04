@@ -1,0 +1,38 @@
+{
+  "turn": "2026-12-04T23",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0054",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "severity": "HIGH",
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "seen": 1,
+        "harmful": 0,
+        "helpful": 0,
+        "rrr": 0,
+        "applied": [
+          "2026-12-04T23"
+        ],
+        "supersedes": null,
+        "src": [
+          "R-0011"
+        ],
+        "scope": [
+          "S1",
+          "S8"
+        ],
+        "trigger": "You assert a result field is populated by writing assertIn('FieldName', fn).",
+        "wrong_assumption": "If the field name appears in the function, the field is being produced correctly.",
+        "root_cause": "Every function builds its result with a [pscustomobject] literal that declares each field, usually as `= $null` or `= 0`. So the name is ALWAYS present, the assertion is vacuous, and three mutations escaped on 2026-12-04: hardcoding ServiceStatus to 'Stopped', substituting $null for the registry probe, and flipping the unknown-task path to $false. This is the fifth appearance of the assert-the-token class (PB-0035, PB-0049, PB-0052, PB-0053). Patching three tests would have fixed three symptoms; the cause is the assertion SHAPE.",
+        "correction": "Assert the PRODUCING EXPRESSION, not the field name: extract the right-hand side of the last assignment to $result.<field> and match that, ignoring initialiser literals. The shared helper _PsFunctionAssertions.probe_rhs does this, and rejects initialisers - without that rejection, deleting a field's only real assignment still passed because the initialiser satisfied the search. And consume every result field in at least one test: LogFileCount had no consumer, so removing its assignment escaped even the probe helper.",
+        "guard": "tests/test_enrollment_fixture.py::_PsFunctionAssertions.probe_rhs",
+        "oracle": "python3 -m unittest tests.test_enrollment_fixture",
+        "sig": "c9f2a74e0b13d685a2c47f9e1b0d5386f2a9c7e4"
+      }
+    }
+  ]
+}

@@ -9,6 +9,16 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S1-08 Intune Management Extension detected.** `Get-ImeChannelState` probes four
+  independent witnesses - service name/status/start type, install dir plus agent exe, log
+  dir plus log-file inventory, and the `HKLM` config key - plus the `\Microsoft\Intune`
+  health task. Log **contents are never read** (`AgentExecutor.log` records PowerShell
+  executions); files are hashed and sized only. `ImeChannelTest` plus a shared
+  `_PsFunctionAssertions` probe helper; mutation-tested 11/11. Matrix: no-detector
+  9 → **8**, no-test 11 → **10**.
+- R-0011 records that Microsoft **removes** the IME when the device is no longer
+  managed, so a running IME contradicts a claim that management ended. The detector
+  says so explicitly, and a test binds that branch to the real status check.
 - **S1-12 multi-account work/school bindings.** `Get-WorkplaceJoinInventory`
   enumerates the machine `WorkplaceJoin` and `CloudDomainJoin\JoinInfo` scopes and,
   optionally, the per-user `JoinInfo` / `TenantInfo` / `AAD\Storage` scopes; hashes
@@ -69,6 +79,11 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
   claim without attestation.
 
 ### Fixed
+- **`assertIn("FieldName", fn)` is vacuous** when the function initialises every
+  result field in a `[pscustomobject]` literal - three mutations escaped. Fifth instance
+  of the class, so the fix is a shared `probe_rhs` helper that matches the producing
+  expression and rejects initialisers (PB-0054). The helper itself had a defect
+  (accepted `= 0`), found by mutating it.
 - **A test searched the whole function for a hash call that must hold at two
   sites**, so de-hashing the machine loop still passed while the user loop satisfied
   the regex (PB-0053). Now bound per accumulator; each site mutated independently.

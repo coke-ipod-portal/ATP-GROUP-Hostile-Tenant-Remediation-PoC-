@@ -284,6 +284,117 @@ $script:WorkplaceJoinUserScopes = @(
 # 1 binding and a device whose 2nd binding was already removed look identical here.
 $script:WorkplaceJoinAccountLimit = 3   # SRC: R-0010
 
+# IME locations (R-0011). Binaries, logs, registry state and the health task are
+# four independent witnesses of the same agent; a detector that checks one of them
+# can miss an agent whose service was stopped but whose files remain.
+$script:ImePaths = @{
+    InstallDir  = 'C:\Program Files (x86)\Microsoft Intune Management Extension'   # SRC: R-0011
+    LogDir      = 'C:\ProgramData\Microsoft\IntuneManagementExtension\Logs'      # SRC: R-0011
+    AgentExe    = 'Microsoft.Management.Services.IntuneWindowsAgent.exe'             # SRC: R-0011
+    ServiceName = 'IntuneManagementExtension'                                        # SRC: R-0011
+    RegKey      = 'HKLM:\SOFTWARE\Microsoft\IntuneManagementExtension'            # SRC: R-0011
+    TaskPath    = '\Microsoft\Intune'                                              # SRC: R-0011
+}
+
+function Get-ImeChannelState {
+    <#
+      Read-only detection of the Intune Management Extension.
+
+      Why this is a channel and not a log (R-0011): the IME runs PowerShell script
+      payloads, Win32 app installs and remediations as SYSTEM by default. Its
+      presence means whoever controls the tenant can execute code as SYSTEM on
+      this device. Microsoft also documents that the IME is REMOVED when the
+      device is no longer managed - so a RUNNING IME next to cleared enrollment
+      artifacts is a contradiction worth surfacing loudly, not a curiosity.
+
+      Log CONTENT is deliberately never read. AgentExecutor.log records PowerShell
+      executions and can carry sensitive values; this function records file name,
+      size and SHA-256 only (§17.2, CI-3 doctrine).
+
+      Returns fixed keys on every path (V-103).
+    #>
+    param([switch]$IncludeFileHashes)
+
+    $result = [pscustomobject]@{
+        ServicePresent     = $null
+        ServiceStatus      = $null
+        ServiceStartType   = $null
+        InstallDirPresent  = $null
+        AgentExePresent    = $null
+        LogDirPresent      = $null
+        LogFileCount       = 0
+        RegistryPresent    = $null
+        HealthTaskPresent  = $null
+        AnyWitnessPresent  = $false
+        FileHashes         = @()
+        Note               = ''
+    }
+
+    $svc = Get-Service -Name $script:ImePaths.ServiceName -ErrorAction SilentlyContinue
+    if ($null -ne $svc) {
+        $result.ServicePresent = $true
+        $result.ServiceStatus  = [string]$svc.Status
+        try { $result.ServiceStartType = [string]$svc.StartType } catch { $result.ServiceStartType = $null }
+    }
+    else { $result.ServicePresent = $false }
+
+    $result.InstallDirPresent = Test-Path -LiteralPath $script:ImePaths.InstallDir
+    if ($result.InstallDirPresent) {
+        $exe = Join-Path $script:ImePaths.InstallDir $script:ImePaths.AgentExe
+        $result.AgentExePresent = Test-Path -LiteralPath $exe
+    }
+    else { $result.AgentExePresent = $false }
+
+    $result.LogDirPresent = Test-Path -LiteralPath $script:ImePaths.LogDir
+    if ($result.LogDirPresent) {
+        $logs = @(Get-ChildItem -LiteralPath $script:ImePaths.LogDir -Filter '*.log' -File -ErrorAction SilentlyContinue)
+        $result.LogFileCount = $logs.Count
+        if ($IncludeFileHashes) {
+            foreach ($f in $logs) {
+                # Hash the file, never its contents. A log hash answers "did this
+                # change between two captures" without putting script output,
+                # tokens or user data into a report.
+                $h = $null
+                try { $h = (Get-FileHash -LiteralPath $f.FullName -Algorithm SHA256 -ErrorAction Stop).Hash.ToLowerInvariant() }
+                catch { $h = $null }
+                $result.FileHashes += [pscustomobject]@{
+                    Name   = $f.Name
+                    Length = $f.Length
+                    Sha256 = $h
+                }
+            }
+        }
+    }
+
+    $result.RegistryPresent = Test-Path -LiteralPath $script:ImePaths.RegKey
+
+    $taskCmd = Get-Command -Name Get-ScheduledTask -ErrorAction SilentlyContinue
+    if ($null -ne $taskCmd) {
+        try {
+            $tasks = @(Get-ScheduledTask -TaskPath $script:ImePaths.TaskPath -ErrorAction Stop)
+            $result.HealthTaskPresent = ($tasks.Count -gt 0)
+        }
+        catch { $result.HealthTaskPresent = $null }
+    }
+    else { $result.HealthTaskPresent = $null }
+
+    $witnesses = @($result.ServicePresent, $result.InstallDirPresent, $result.LogDirPresent, $result.RegistryPresent)
+    $result.AnyWitnessPresent = [bool](@($witnesses | Where-Object { $_ -eq $true }).Count -gt 0)
+
+    $result.Note = $(
+        if (-not $result.AnyWitnessPresent) {
+            'no IME witness found - the extension is typically absent until an IME-dependent workload is assigned (R-0011), so absence alone does not prove the device was never managed'
+        }
+        elseif ($result.ServiceStatus -eq 'Running') {
+            'IME service is RUNNING: this is a live SYSTEM code-execution channel. Microsoft removes the IME when the device is no longer managed, so a running IME contradicts a claim that management was ended (R-0011).'
+        }
+        else {
+            'IME artifacts present but the service is not running: files and registry state persist after the agent stops, so this is an install remnant and a re-activation point (R-0011)'
+        })
+
+    return $result
+}
+
 function Get-WorkplaceJoinInventory {
     <#
       Read-only inventory of multi-account work/school (WorkplaceJoin) bindings.
