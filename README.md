@@ -11,7 +11,7 @@ This repository is driven by a **standing contract**: a single prompt that is
 pasted verbatim into every Arena Agent Mode turn.
 
 - **Contract:** [`STANDING-CONTRACT-v3.md`](STANDING-CONTRACT-v3.md) — v3.0.0
-  (2026-12-04). This is the prompt to paste. It replaces v2.
+  (2026-12-04).
 - **Durable state (created on first run):** `MAINTENANCE.md`, `HANDOFF.md`,
   `agent/*`, `validation/records.json`.
 - **Next turn's starting point:** `HANDOFF.md` — a 20-line briefing written for a
