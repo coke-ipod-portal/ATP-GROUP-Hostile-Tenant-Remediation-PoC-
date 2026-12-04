@@ -21,21 +21,6 @@ Paste the contract, keep the GitHub connector on, and the agent locates itself,
 takes exactly one verified step, and leaves the repository resumable. Nothing else
 needs to be pasted.
 
-### What v3 changes over v2 (why the prompt is different)
-
-| Area | v2 | v3 |
-|---|---|---|
-| Learning memory | 60 prose lessons, rewritten in place | Itemized playbook entries merged by deterministic deltas; immune to context collapse; `rrr` gate stops a confident-but-wrong explanation from being reused |
-| Reflection input | Free-form self-diagnosis | Machine-extracted `FAILURE-SIGNALS` block (`tools/signals.py`) |
-| Model rotation | Assumed continuity | `HANDOFF.md` bridge + `CONTRACT.sha256` freshness check |
-| Evidence honesty | "record evidence levels" | No-fiction clause, oracle tiers (PARSER/UNIT/HEURISTIC), derived-not-recalled SITREP |
-| Secure Boot | audit only | plus S10 trust-chain currency (2011 CAs expired Jun–Oct 2026) |
-| Firmware CVEs | stated as fact | advisory→merge→release→vendor→KEK lifecycle kept separate and dated |
-| DFCI | warning | explicit lock-out hazard: deleting the profile does *not* unlock firmware |
-| MDM channels | classic enrollment | plus MMP-C / Declared Configuration / IME as first-class persistence |
-| Containment | four layers | NRPT-first for broad blocks, explicit DoH/DoT/DoQ policy, "never Require" rule, shared-IP collateral |
-| Irreversibility | rollback symmetry | `IRREVERSIBLE` labelling; UEFI/DFCI/TPM explicitly non-symmetric |
-
 ### Honest boundaries
 
 Local code cannot unenroll the device server-side, delete Entra/Intune records,
