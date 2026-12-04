@@ -8,6 +8,43 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Fixed
+- **S1-04: two defects in the per-GUID EnterpriseMgmt task probe, neither of them
+  the one the coverage row named.** Writing the missing test found (a) the task
+  path written as a **literal** while `$script:EnterpriseMgmtTaskRoot` (SRC
+  R-0015) sat 1,100 lines above — a traceability break at the call site that
+  mattered, invisible to a test that only asserted *some* correct `-TaskPath`
+  existed; and (b) `-ErrorAction SilentlyContinue` **inside** the `try`, which
+  made the `catch` unreachable, so a **failed** enumeration produced an empty
+  array, then `$false`, and the report said "no task installed" about a task
+  store it never read. The probe is now three-valued — present, absent, and
+  **UNKNOWN** (`$null`), with `-ErrorAction Stop` so the failure is catchable.
+  The coverage `test` cell is `EnrollmentTaskProbeTest` (4 tests), mutation-tested
+  4/4.
+- **`Get-MmpcChannelState` mislabelled a registry check as a task folder.**
+  `MmpcTaskFolderPresent` was assigned from `Test-Path` of
+  `HKLM:\SOFTWARE\Microsoft\Enrollments\{linkedId}` — a registry key, not a
+  scheduled-task folder. Renamed `LinkedGuidKeyPresent`, because a field whose
+  name disagrees with its value makes a correct computation read as a wrong fact.
+
+### Changed
+- **S1-07 Declared Configuration widened, and left PARTIAL on purpose.** R-0029
+  establishes first-party that WinDC requires a separate linked OMA-DM enrollment,
+  that the refresh task runs **every 4 hours by default**, and that the cadence is
+  controllable through
+  `./Device/Vendor/MSFT/DeclaredConfiguration/ManagementServiceConfiguration/RefreshInterval`.
+  The detector therefore reports **configuration intent** (the URI, the default)
+  and leaves `DcRefreshAppliedValue` **`$null`** with `IsPartialRead = $true`: no
+  primary source publishes where the device stores the *effective* interval, or
+  the DCv1/DCv2 cache paths. The applied cadence is observable only through the
+  MDM Bridge Policy surface (S1-10). `DeclaredConfigurationTest` (4 tests) pins
+  that the documented default is never promoted to a measured value.
+
+### Coverage
+- **§8 S1 EXIT criterion MET.** 19 rows: **0 without a detector, 0 without a
+  test** (was 0 / 2). S1-07's PARTIAL status is a *sourcing* limit recorded in its
+  `unsourced` list, not an untested row.
+
 ### Added
 - **S1-17 rogue-device / device-code artifacts — the last S1 row without a
   detector.** `Get-RogueDeviceArtifactSurface` matches **first-party tool default

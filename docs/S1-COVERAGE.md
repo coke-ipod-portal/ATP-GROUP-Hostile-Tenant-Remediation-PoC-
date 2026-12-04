@@ -14,7 +14,7 @@ than to argue it away.
 - No detector: **0** — the artifact is named in the contract
   and nothing in the PoC looks for it.
 - Detector is a constant only (path string held, never queried): **2**
-- No test: **2**
+- No test: **0**
 - Evidence above L0: **0** — no S1 row has executed on Windows, and
   `validation/records.json::lab_attestation` is null.
 
@@ -29,10 +29,10 @@ be the defect.
 | S1-01 | HKLM\SOFTWARE\Microsoft\Enrollments\{GUID} | logic | NONE | `test_required_fields_present_on_every_record` | L0 |
 | S1-02 | Enrollments\{GUID}\EnrollmentType value | logic | NONE | `test_type_14_is_unverified_never_interpreted` | L0 |
 | S1-03 | Enrollments sibling scopes (Status, Context, EnterpriseResourceManager\Tracked, PolicyManager\Providers, OMADM\{Accounts,Sessions,Logger}) | constant only | NONE | `test_required_fields_present_on_every_record` | L0 |
-| S1-04 | \Microsoft\Windows\EnterpriseMgmt\{GUID} scheduled task | logic | NONE | **none** | L0 |
+| S1-04 | \Microsoft\Windows\EnterpriseMgmt\{GUID} scheduled task | logic | NONE | `test_the_sourced_constant_is_used_not_a_literal_copy` | L0 |
 | S1-05 | PushLaunch / PushRenewal tasks and result code 0x82AC0204 ('queued', not 'failed') | logic | GATED (not implemented: starting PushLaunch or re-enabling dmwappushservice is a management write, not an audit read) | `test_failure_requires_a_sourced_table_not_a_nonzero_test` | L0 |
 | S1-06 | MMP-C / MicrosoftManagementPlatformCloud second channel (LinkedEnrollment, EnrollStatus, LastError, MMPCLocked) | logic | NONE | `test_fixture_carries_a_dual_enrollment_case` | L0 |
-| S1-07 | Declared Configuration engine (service dcsvc, DCv1/DCv2 cache, RefreshInterval policy, MmpcEnrollmentFlag) | constant only | NONE | **none** | L0 |
+| S1-07 | Declared Configuration engine (service dcsvc, DCv1/DCv2 cache, RefreshInterval policy, MmpcEnrollmentFlag) | constant only | NONE | `test_intent_and_effect_are_separate_fields` | L0 |
 | S1-08 | Intune Management Extension (C:\ProgramData\Microsoft\IntuneManagementExtension, service, scheduled task) | logic | NONE | `test_log_contents_are_never_read` | L0 |
 | S1-09 | MDM certificates (SCEP, PKCS, device, identity, MSOrga, 'Microsoft Intune MDM Device CA') | logic | GATED (not implemented: certificate deletion requires re-enrollment) | `test_both_channel_issuers_are_known` | L0 |
 | S1-10 | root\cimv2\mdm\dmmap | logic | GATED (not implemented: writing a Config node is a management write that the next sync reverts and that hides the real misconfiguration) | `test_zero_instances_is_reported_as_partial_not_as_no_policy` | L0 |

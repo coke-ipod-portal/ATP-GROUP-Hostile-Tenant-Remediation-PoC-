@@ -1,35 +1,35 @@
 {
  "guards": [
   {
-   "clause": "\u00a74.4",
+   "clause": "§4.4",
    "id": "G-001",
    "pid": null,
    "status": "PASSING",
    "where": "validate.py::V-025 / V-042"
   },
   {
-   "clause": "\u00a76.3",
+   "clause": "§6.3",
    "id": "G-002",
    "pid": null,
    "status": "PASSING",
    "where": "tests/test_playbook.py + V-090/V-095"
   },
   {
-   "clause": "\u00a76.3",
+   "clause": "§6.3",
    "id": "G-003",
    "pid": null,
    "status": "PASSING",
    "where": "tests/test_playbook.py::test_retire_high_unguarded_is_refused"
   },
   {
-   "clause": "\u00a76.6",
+   "clause": "§6.6",
    "id": "G-004",
    "pid": null,
    "status": "PASSING",
    "where": "tools/state.py::retrieve + validate.py::V-075 (cap 12, mutation-tested)"
   },
   {
-   "clause": "\u00a717.2",
+   "clause": "§17.2",
    "id": "G-005",
    "pid": null,
    "status": "PASSING",
@@ -85,7 +85,7 @@
    "where": "data/block-rules.json + tests/test_block_rules.py (21 tests) + validate.py::V-100"
   },
   {
-   "clause": "\u00a75.4",
+   "clause": "§5.4",
    "id": "G-013",
    "pid": null,
    "status": "PLANNED",
@@ -120,7 +120,7 @@
    "where": "tools/validate.py::V-026 (two-sided)"
   },
   {
-   "clause": "\u00a75.4",
+   "clause": "§5.4",
    "id": "G-018",
    "pid": "PB-0009",
    "status": "PASSING",
@@ -134,42 +134,42 @@
    "where": "validate.py::V-096"
   },
   {
-   "clause": "\u00a76.3",
+   "clause": "§6.3",
    "id": "G-020",
    "pid": "PB-0010",
    "status": "PASSING",
    "where": "tools/playbook.py merge idempotency"
   },
   {
-   "clause": "\u00a78 S8",
+   "clause": "§8 S8",
    "id": "G-021",
    "pid": "PB-0014",
    "status": "PASSING",
    "where": "validate.py::V-031 (tree-sitter parse, mutation-tested)"
   },
   {
-   "clause": "\u00a74.4",
+   "clause": "§4.4",
    "id": "G-022",
    "pid": "PB-0013",
    "status": "PASSING",
    "where": "tests/test_enrollment_fixture.py::test_retracted_claim_is_not_reintroduced"
   },
   {
-   "clause": "\u00a76.5",
+   "clause": "§6.5",
    "id": "G-023",
    "pid": "PB-0015",
    "status": "PASSING",
    "where": "tests/test_playbook.py::RealRepoTest (deltas dir is append-only-valid)"
   },
   {
-   "clause": "\u00a76.9",
+   "clause": "§6.9",
    "id": "G-024",
    "pid": "PB-0016",
    "status": "PASSING",
    "where": "validate.py::V-097 + tools/state.py (formula in code, mutation-tested 3 ways)"
   },
   {
-   "clause": "\u00a717.2",
+   "clause": "§17.2",
    "id": "G-005b",
    "pid": "PB-0019",
    "status": "PASSING",
@@ -204,165 +204,186 @@
    "where": "tools/validate.py::V-101 (Read-BlockRules refuses emittable rule with no collateral budget; condition asserted, not identifier)"
   },
   {
-   "clause": "\u00a79.2, \u00a711.4",
+   "clause": "§9.2, §11.4",
    "id": "G-029",
    "pid": "PB-0041",
    "status": "PASSING",
    "where": "tools/validate.py::V-102 (runbook names every emittable/withdrawn rule, carries the reversal step, the NOT RUN acknowledgement and the -Effective check; mutation-tested 7/7)"
   },
   {
-   "clause": "\u00a78 S1, S5",
+   "clause": "§8 S1, S5",
    "id": "G-030",
    "pid": "PB-0044",
    "status": "PASSING",
    "where": "tools/validate.py::V-103 (return-shape parity across all paths + source-ordered producer/consumer field check; mutation-tested 5/5 incl. the original bug reverted 3 ways) + tests/test_enrollment_fixture.py::ReturnShapeTest"
   },
   {
-   "clause": "\u00a78 S1 EXIT",
+   "clause": "§8 S1 EXIT",
    "id": "G-031",
    "pid": "PB-0047",
    "status": "PASSING",
    "where": "tools/validate.py::V-104 (matrix matches its data source; every named test resolves; no evidence claim above L0 without lab attestation; a NONE detector may not claim a test; mutation-tested 5/5 with regeneration so staleness cannot mask the semantic rule) + tests/test_enrollment_fixture.py::CoverageMatrixTest"
   },
   {
-   "clause": "\u00a78 S1, \u00a74.4",
+   "clause": "§8 S1, §4.4",
    "id": "G-032",
    "pid": "PB-0049",
    "status": "PASSING",
    "where": "tests/test_enrollment_fixture.py::MmpcChannelTest (6 tests: detector invoked not just defined, all five R-0008 value names read, every MMP-C constant carries a live SRC tag, LastError never interpreted, fixture carries a dual-enrollment case, detector holds no mutation verb); mutation-tested 7/7"
   },
   {
-   "clause": "\u00a72.4, \u00a78 S1",
+   "clause": "§2.4, §8 S1",
    "id": "G-033",
    "pid": "PB-0051",
    "status": "PASSING",
    "where": "tools/validate.py::V-105 (no dsregcmd invocation - two independent rules: bare token outside quotes, and quoted path to the exe; block comments stripped) - mutation-tested 8/8 including 3 true-negative cases"
   },
   {
-   "clause": "\u00a78 S1, \u00a74.4",
+   "clause": "§8 S1, §4.4",
    "id": "G-034",
    "pid": "PB-0052",
    "status": "PASSING",
    "where": "tests/test_enrollment_fixture.py::DsregStatusTest (8 tests: purity, all 14 fields sourced, raw-tenant-name never assigned, SYSTEM context sets the flag, MDM URL never read as management, absent!=healthy, explicit UTF-8 encoding) - mutation-tested 8/8"
   },
   {
-   "clause": "\u00a78 S1, \u00a74.4",
+   "clause": "§8 S1, §4.4",
    "id": "G-035",
    "pid": "PB-0053",
    "status": "PASSING",
    "where": "tests/test_enrollment_fixture.py::WorkplaceJoinInventoryTest (8 tests: all scope constants sourced, JoinInfo+TenantInfo both read, identifiers hashed PER ACCUMULATOR, absence!=unbound, undercount disclosed, count never a verdict, no mutation verb, hives separable) - mutation-tested 10/10"
   },
   {
-   "clause": "\u00a78 S1, \u00a74.4",
+   "clause": "§8 S1, §4.4",
    "id": "G-036",
    "pid": "PB-0054",
    "status": "PASSING",
    "where": "tests/test_enrollment_fixture.py::ImeChannelTest + shared _PsFunctionAssertions.probe_rhs (probe-based: rejects object-initialiser assignments, so a field whose only assignment is removed now fails) - mutation-tested 11/11"
   },
   {
-   "clause": "\u00a78 S1, \u00a74.4, \u00a76.3",
+   "clause": "§8 S1, §4.4, §6.3",
    "id": "G-037",
    "pid": "PB-0063",
    "status": "PASSING",
    "where": "tests/test_enrollment_fixture.py::MdmPushTaskTest (13 tests: queued code keyed on the constant, mask before comparison, failure only from a sourced table, UNRECOGNISED bucket, scope, provenance of every table row) - mutation-tested 17/17"
   },
   {
-   "clause": "\u00a78 S1, \u00a76.3",
+   "clause": "§8 S1, §6.3",
    "id": "G-038",
    "pid": "PB-0064",
    "status": "PASSING",
    "where": "MdmPushTaskTest::test_service_is_three_valued_not_two + ::test_missing_scheduledtasks_module_is_unknown_not_absent + ::test_every_cause_has_an_operator_explanation (guard condition, probe result and switch coverage all asserted) - mutation-tested M9/M10/M7"
   },
   {
-   "clause": "\u00a76.2",
+   "clause": "§6.2",
    "id": "G-039",
    "pid": "PB-0065",
    "status": "PASSING",
    "where": "MdmPushTaskTest::test_unknown_oma_dm_code_is_not_reported_as_failure (re.escape-built pattern; \\\\$ in a raw string is an anchor, not a dollar)"
   },
   {
-   "clause": "\u00a76.2",
+   "clause": "§6.2",
    "id": "G-040",
    "pid": null,
    "status": "PASSING",
-   "where": "validate.py::V-110 (every playbook entry carries a \u00a76.2 status; ADD defaults to ACTIVE) - mutation: deleting one status key FAILS the check"
+   "where": "validate.py::V-110 (every playbook entry carries a §6.2 status; ADD defaults to ACTIVE) - mutation: deleting one status key FAILS the check"
   },
   {
-   "clause": "\u00a78 S1, \u00a74.4, \u00a76.3",
+   "clause": "§8 S1, §4.4, §6.3",
    "id": "G-041",
    "pid": "PB-0066",
    "status": "PASSING",
    "where": "MdmPushTaskTest::test_contract_error_code_defects_are_pinned (decimal/hex identity; 0x80180014 named verbatim from the primary table; raw-source scan so a false gloss in a COMMENT fails) - mutation-tested N7"
   },
   {
-   "clause": "\u00a78 S1, \u00a76.3",
+   "clause": "§8 S1, §6.3",
    "id": "G-042",
    "pid": "PB-0066",
    "status": "PASSING",
    "where": "MdmPushTaskTest::test_registration_family_is_not_folded_into_enrollment + ::test_unknown_high_bit_code_is_not_called_an_action_exit_code (MREGISTER distinct from MENROLL; high-bit split ordered before the action verdict) - mutation-tested N1-N6"
   },
   {
-   "clause": "\u00a78 S1, \u00a76.3",
+   "clause": "§8 S1, §6.3",
    "id": "G-043",
    "pid": "PB-0067",
    "status": "PASSING",
    "where": "MdmPolicySurfaceTest (9 tests: partial-by-default, UNKNOWN-not-absent, Config/Result never summed, partition named via one shared helper, no write verb, property values never emitted) - mutation-tested P1-P4/P7-P9/P11"
   },
   {
-   "clause": "\u00a78 S1, \u00a76.3",
+   "clause": "§8 S1, §6.3",
    "id": "G-044",
    "pid": "PB-0068",
    "status": "PASSING",
    "where": "MdmPolicySurfaceTest::test_partition_is_named_in_the_operator_text + ::test_namespace_and_node_paths_are_the_documented_ones + shared Test-IsSystemContext order assertion - mutation-tested P5/P6/P12/P14/P13"
   },
   {
-   "clause": "\u00a78 S1, \u00a76.3",
+   "clause": "§8 S1, §6.3",
    "id": "G-045",
    "pid": "PB-0069",
    "status": "PASSING",
    "where": "MdmPushServiceStateTest::test_push_task_detector_will_not_infer_trigger_start_from_silence + ::test_trigger_start_comes_from_the_triggerinfo_subkey (the claim requires PushCanRest=$true from a registry read, and the Stopped branch has three outcomes, not two) - mutation-tested P4/P14/P15/P16"
   },
   {
-   "clause": "\u00a717.2",
+   "clause": "§17.2",
    "id": "G-046",
    "pid": null,
    "status": "PASSING",
    "where": "MdmPushServiceStateTest::test_the_image_path_string_is_never_returned + ::test_writability_is_never_measured_or_guessed (shape reported, writability UNKNOWN, string never emitted) - mutation-tested P10"
   },
   {
-   "clause": "\u00a78 S1, \u00a76.3",
+   "clause": "§8 S1, §6.3",
    "id": "G-047",
    "pid": "PB-0072",
    "status": "PASSING",
    "where": "ProvisioningSurfaceTest::test_the_undocumented_package_locations_tree_is_never_read + ::test_channel_is_the_documented_admin_channel_not_the_debug_one + ::test_only_two_event_ids_carry_a_published_meaning (documented surface only; undocumented PackageLocations tree absent from code and named as a refusal; only 75/76 glossed) - mutation-tested P7/P13/P15"
   },
   {
-   "clause": "\u00a78 S1, \u00a76.3",
+   "clause": "§8 S1, §6.3",
    "id": "G-048",
    "pid": "PB-0073",
    "status": "PASSING",
    "where": "ProvisioningSurfaceTest::test_absence_is_never_worded_as_a_clean_result + ::test_presence_is_not_a_verdict (a zero-package note states its scope and refuses the 'clean' inference; package presence is never called malicious) - mutation-tested P18"
   },
   {
-   "clause": "\u00a74.6, \u00a711",
+   "clause": "§4.6, §11",
    "id": "G-049",
    "pid": "PB-0075",
    "status": "PASSING",
    "where": "validate.py::V-111 (check_no_post_run_revert: a digest-pinned file recorded from a committed state must still match HEAD) - mutation-tested both ways 2026-12-04"
   },
   {
-   "clause": "\u00a78 S1, \u00a76.3",
+   "clause": "§8 S1, §6.3",
    "id": "G-050",
    "pid": "PB-0076",
    "status": "PASSING",
    "where": "RogueDeviceArtifactTest::test_signatures_are_the_first_party_tool_defaults + ::test_extension_alone_is_not_a_signature + ::test_a_clean_result_is_scoped_to_the_roots_actually_searched (first-party default filenames only; .json/.pfx asserted absent; negative result scoped to the roots searched) - mutation-tested P1/P4/P5/P6/P15"
   },
   {
-   "clause": "\u00a717.2",
+   "clause": "§17.2",
    "id": "G-051",
    "pid": "PB-0077",
    "status": "PASSING",
    "where": "RogueDeviceArtifactTest::test_content_is_never_read + ::test_detector_is_read_only (credential stores are hashed, never opened; ContentRead=$false is machine-visible) - mutation-tested P3/P8/P11"
+  },
+  {
+   "clause": "§4.4",
+   "id": "G-052",
+   "pid": "PB-0078",
+   "status": "PASSING",
+   "where": "EnrollmentTaskProbeTest::test_the_sourced_constant_is_used_not_a_literal_copy - the task-path literal occurs exactly once, in its own # SRC: definition; mutation-tested P1"
+  },
+  {
+   "clause": "§2.3",
+   "id": "G-053",
+   "pid": "PB-0079",
+   "status": "PASSING",
+   "where": "EnrollmentTaskProbeTest::test_enumeration_failure_is_unknown_not_absent + ::test_cmdlet_absent_is_also_null - the read must be able to throw, the call must not silence, and the catch must keep UNKNOWN ($null) distinct from absent ($false); mutation-tested P2/P3/P4/P5"
+  },
+  {
+   "clause": "§7.3, §13.0",
+   "id": "G-054",
+   "pid": "PB-0080",
+   "status": "PASSING",
+   "where": "DeclaredConfigurationTest - the documented RefreshInterval URI is a CONFIGURATION INTENT, the applied cadence is never derived from the documented default, and IsPartialRead stays true; mutation-tested P5/P6/P7/P8/P9/P10"
   }
  ],
  "version": 1

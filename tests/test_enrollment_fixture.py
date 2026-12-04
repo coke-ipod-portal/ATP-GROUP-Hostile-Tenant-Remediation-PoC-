@@ -1277,6 +1277,104 @@ class MdmPushTaskTest(_PsFunctionAssertions):
         self.assertIn("EnrollmentFixturePath", guard,
                       "the push read must be skipped on a fixture replay and say so")
 
+class EnrollmentTaskProbeTest(_PsFunctionAssertions):
+    """S1-04: the per-GUID EnterpriseMgmt task probe.
+
+    The row had no test, and writing one found two defects in the shipped code:
+    a hardcoded task path where a # SRC: constant existed, and
+    -ErrorAction SilentlyContinue INSIDE the try, which made the catch
+    unreachable so a failed enumeration reported "no task installed".
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+
+    def _inv(self):
+        i = self.src.index("function Get-EnrollmentInventory")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_the_sourced_constant_is_used_not_a_literal_copy(self):
+        # Traceability (§4.4) only works if the constant is actually referenced.
+        # A literal copy in the body looks sourced and is not.
+        fn = self._inv()
+        self.assertIn("Get-ScheduledTask -TaskPath $script:EnterpriseMgmtTaskRoot", fn)
+        self.assertIn("$script:EnterpriseMgmtTaskRoot  = '\\Microsoft\\Windows\\EnterpriseMgmt\\'", self.src)
+        # The literal may appear ONLY in its own definition lines.
+        lit = "'\\Microsoft\\Windows\\EnterpriseMgmt\\'"
+        self.assertEqual(self.src.count(lit), 1,
+                         "a literal copy of the task path survives outside the sourced constant")
+
+    def test_enumeration_failure_is_unknown_not_absent(self):
+        # The defect: SilentlyContinue inside try => empty array => $false, so
+        # an unreadable task store read as "no task installed" (R-0030).
+        fn = self._inv()
+        self.assertIn("-ErrorAction Stop", fn[fn.index("Get-ScheduledTask -TaskPath $script:EnterpriseMgmtTaskRoot"):][:120],
+                      "the enumeration must be able to throw, or the catch below is dead code")
+        # The call must not carry a silencing switch.
+        call = fn[fn.index("$t = @(Get-ScheduledTask"):]
+        call = call[:call.index("}")]
+        self.assertNotIn("SilentlyContinue", call,
+                         "SilentlyContinue inside the try makes the catch unreachable")
+        # And the catch must leave it three-valued.
+        catch = fn[fn.index("$t = @(Get-ScheduledTask"):]
+        catch = catch[:catch.index("$taskPresent.Count") if "$taskPresent.Count" in catch else catch.index("$mmpc = ")]
+        self.assertIn("$taskPresent = $null", catch,
+                      "an unreadable task store must stay null, never become false")
+
+    def test_cmdlet_absent_is_also_null(self):
+        # The branch the row named: no ScheduledTasks module is UNKNOWN, not
+        # "no task". $taskPresent starts null and is only set inside the guard.
+        fn = self._inv()
+        self.assertIn("$taskPresent = $null", fn)
+        guard = fn[fn.index("$taskPresent = $null"):]
+        guard = guard[:guard.index("$mmpc = ")]
+        self.assertIn("if ($null -ne $taskCmd)", guard,
+                      "the probe must be guarded on the cmdlet's existence")
+
+
+class DeclaredConfigurationTest(_PsFunctionAssertions):
+    """S1-07: the Declared Configuration half of the MMP-C channel.
+
+    R-0029 documents the RefreshInterval URI and the 4-hour default, so the row
+    can state the INTENT. It documents no on-device location for the EFFECTIVE
+    interval, so the applied cadence stays UNKNOWN - the distinction this class
+    exists to pin.
+    """
+
+    def setUp(self):
+        self.src = POC.read_text(encoding="utf-8")
+        self.fn = self._fn()
+
+    def _fn(self):
+        i = self.src.index("function Get-MmpcChannelState")
+        return self.src[i:i + self.src[i:].index("\nfunction ", 10)]
+
+    def test_refresh_uri_is_the_documented_one(self):
+        self.assertRegex(
+            self.src,
+            r"\$script:DcRefreshIntervalUri\s*=\s*'\./Device/Vendor/MSFT/DeclaredConfiguration/ManagementServiceConfiguration/RefreshInterval'")
+        self.assertRegex(self.src, r"\$script:DcRefreshDefaultHours\s*=\s*4\b")
+
+    def test_intent_and_effect_are_separate_fields(self):
+        # The whole trap of this row: a documented URI is not a measured value.
+        self.assertIn("DcRefreshUri            = $script:DcRefreshIntervalUri", self.fn)
+        self.assertIn("$result.DcRefreshAppliedValue = $null", self.fn)
+        self.assertNotRegex(self.fn, r"\$result\.DcRefreshAppliedValue\s*=\s*\$(?!null)",
+                            "the applied cadence must never be asserted from a documented default")
+        self.assertIn("CONFIGURATION INTENT", self.fn)
+        self.assertIn("the applied cadence is UNKNOWN", self.fn)
+
+    def test_partial_read_stays_true_because_half_the_channel_is_unread(self):
+        self.assertIn("$result.IsPartialRead = $true", self.fn)
+        self.assertNotIn("$result.IsPartialRead = $false", self.fn)
+
+    def test_the_registry_field_is_named_for_what_it_measures(self):
+        # It tested a registry key while being called ...TaskFolderPresent.
+        self.assertIn("LinkedGuidKeyPresent", self.fn)
+        self.assertNotIn("MmpcTaskFolderPresent", self.fn)
+        self.assertIn("$result.LinkedGuidKeyPresent = [bool](Test-Path -LiteralPath $linkedGuidKey)", self.fn)
+
+
 class RogueDeviceArtifactTest(_PsFunctionAssertions):
     """S1-17: rogue-device / device-code tooling artifacts.
 

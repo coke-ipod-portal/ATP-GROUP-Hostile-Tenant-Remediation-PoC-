@@ -1031,6 +1031,14 @@ $script:ProvisioningPackageFolders = @(
     @{ Path = "$env:WINDIR\Provisioning\Packages";                    Role = 'system-context-apply-location' } # SRC: R-0024
     @{ Path = 'C:\Windows\Provisioning';                              Role = 'image-provisioning-location' } # SRC: R-0024
 )
+# Declared Configuration refresh control (S1-07, R-0029). This is a CONFIGURATION
+# INTENT - the OMA-URI the tenant would set - not an on-device applied value.
+# Microsoft documents the URI and the 4-hour default; it does NOT document where
+# the effective interval is stored on the device, so this detector must never
+# claim to have read the applied cadence. The applied side is only observable
+# through the MDM Bridge Policy surface (S1-10).
+$script:DcRefreshIntervalUri = './Device/Vendor/MSFT/DeclaredConfiguration/ManagementServiceConfiguration/RefreshInterval' # SRC: R-0029
+$script:DcRefreshDefaultHours = 4   # SRC: R-0029
 $script:MdmDiagnosticChannel = 'Microsoft-Windows-DeviceManagement-Enterprise-Diagnostics-Provider/Admin' # SRC: R-0025
 # Only these two IDs carry a Microsoft-published meaning (R-0025). Everything
 # else in the channel is counted and called UNRECOGNISED by design - the same
@@ -1990,7 +1998,11 @@ function Get-MmpcChannelState {
         LinkedValuesAbsent    = @()
         LinkedDiscoveryHost   = $null
         MmpcEnrollmentGuid    = $null
-        MmpcTaskFolderPresent = $null
+        LinkedGuidKeyPresent  = $null
+        DcRefreshUri            = $script:DcRefreshIntervalUri
+        DcRefreshDefaultHours  = $null
+        DcRefreshAppliedValue  = $null
+        IsPartialRead          = $null
         Note                  = ''
     }
 
@@ -2031,12 +2043,27 @@ function Get-MmpcChannelState {
         # corroboration only; a human confirms that in the runbook.)
         try {
             $linkedGuidKey = 'HKLM:\SOFTWARE\Microsoft\Enrollments\' + [string]$linkedId
-            $result.MmpcTaskFolderPresent = [bool](Test-Path -LiteralPath $linkedGuidKey)
+            # FIELD NAMED FOR WHAT IT MEASURES. This tests a REGISTRY key, not a
+            # scheduled-task folder; the old name said "TaskFolderPresent" and
+            # the value was a registry existence check, which is the kind of
+            # mislabelling that makes a report wrong without any code being
+            # wrong.
+            $result.LinkedGuidKeyPresent = [bool](Test-Path -LiteralPath $linkedGuidKey)
         }
-        catch { $result.MmpcTaskFolderPresent = $null }
+        catch { $result.LinkedGuidKeyPresent = $null }
     }
 
-    $result.Note = ("MMP-C link present: {0} of {1} known value(s) recorded" -f @($result.LinkedValuesPresent).Count, @($script:MmpcLinkedValues).Count)
+    # The refresh cadence: documentable as INTENT, not readable as EFFECT.
+    $result.DcRefreshDefaultHours = $script:DcRefreshDefaultHours
+    $result.DcRefreshAppliedValue = $null
+    # A row that reads only whether a link exists cannot be a complete read of
+    # the channel, so this stays true and the note says which half is missing.
+    $result.IsPartialRead = $true
+
+    $bits = @()
+    $bits += ("MMP-C link present: {0} of {1} known value(s) recorded" -f @($result.LinkedValuesPresent).Count, @($script:MmpcLinkedValues).Count)
+    $bits += ('Declared Configuration refreshes on a schedule of about {0} h by default and the tenant can change it through {1}; the URI is a CONFIGURATION INTENT this host can be TARGETED with, and the EFFECTIVE interval is not readable from here - only through the MDM Bridge Policy surface (S1-10), so the applied cadence is UNKNOWN (R-0029)' -f $script:DcRefreshDefaultHours, $script:DcRefreshIntervalUri)
+    $result.Note = ($bits -join ' | ')
     return $result
 }
 
@@ -2104,14 +2131,25 @@ function Get-EnrollmentInventory {
             if (Test-Path -LiteralPath $p) { $siblings += $scope }
         }
 
+        # Three distinct outcomes, not two. 'no task' and 'could not enumerate'
+        # are different facts and a scheduled-task read that fails is common
+        # (permissions, a missing store, a corrupt task file). The earlier
+        # version used -ErrorAction SilentlyContinue INSIDE the try, which made
+        # the catch unreachable: a failed enumeration produced an empty array,
+        # then $false, and the report said "no task installed" about a machine
+        # whose task store was never read (R-0030).
         $taskPresent = $null
         if ($null -ne $taskCmd) {
             try {
-                $t = @(Get-ScheduledTask -TaskPath '\Microsoft\Windows\EnterpriseMgmt\' -ErrorAction SilentlyContinue |
+                # -ErrorAction Stop so the failure is catchable; no SilentlyContinue.
+                $t = @(Get-ScheduledTask -TaskPath $script:EnterpriseMgmtTaskRoot -ErrorAction Stop |
                        Where-Object { $_.TaskName -eq $guid })
                 $taskPresent = ($t.Count -gt 0)
             }
-            catch { $taskPresent = $null }
+            catch {
+                # Unreadable is UNKNOWN. It must not collapse into $false.
+                $taskPresent = $null
+            }
         }
 
         # Stale candidate is a HYPOTHESIS with its reasoning attached, never a verdict.
