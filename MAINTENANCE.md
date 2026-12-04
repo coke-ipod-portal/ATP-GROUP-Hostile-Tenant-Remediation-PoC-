@@ -14,20 +14,24 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - cursor: **Lap 1 / S1** (phase skeleton landed; S1 detection not started)
 - contract: 3.0.0 (hash match, verified this turn)
 - surfaces: S1 TODO · S2 TODO · S3 TODO · S10 TODO · S4 TODO · S5 TODO · S6 TODO · S7 TODO · S8 PARTIAL (validator only) · S9 TODO
-- completed tasks: `BS-001` validator seed · `BS-002` substrate seed · `BS-003` phase skeleton (all 2026-12-04)
-- open P1: 3 (`BS-004` playbook merger, `G-005` redaction matrix, `S1-A1` first real detector) · open P2: 3
+- completed tasks: `BS-001` validator seed · `BS-002` substrate seed · `BS-003` phase skeleton · `BS-004` delta merger + tests (all 2026-12-04)
+- open P1: 2 (`S1-A1` first real detector, `G-005` redaction matrix) · open P2: 3
 - last green: 26 pass / 0 fail / 4 not run (exit 0). **Not a finished build** — the 4 not-run checks are the important ones: PS parse, SRC constants, firmware-privilege gate, handoff freshness. Do not quote these numbers: run the command.
 
 ## PLAN-THIS-LAP
-1. `BS-004` `tools/playbook.py` deterministic merger + `tests/test_playbook.py` (G-002, G-003). Without it deltas are unverifiable and V-090 stays NOT RUN.
-2. `S1-A1` classic-enrollment detector (`HKLM:\SOFTWARE\Microsoft\Enrollments\*`), **Audit only**, fixture-driven: enumerate GUIDs, read `DeviceEnrollmentType`, flag Type 14, never mutate. Ships with a JSON fixture and a test asserting NOT RUN on a missing hive and a finding on a seeded hive.
-3. `G-005` redaction two-sided fixture matrix (pays PB-0001 + PB-0004 debt).
-4. `S1-A2` channel-coverage report: classic vs MMP-C vs IME, with an explicit `UNKNOWN` state rather than an implied clean (PB-0006 / G-016).
+1. `S1-A1` classic-enrollment detector (`HKLM:\SOFTWARE\Microsoft\Enrollments\*`), **Audit only**, fixture-driven: enumerate GUIDs, read `DeviceEnrollmentType`, flag Type 14, never mutate. Ships with a JSON fixture and a test asserting NOT RUN on a missing hive and a finding on a seeded hive.
+2. `G-005` redaction two-sided fixture matrix (pays PB-0001 + PB-0004 debt).
+3. `S1-A2` channel-coverage report: classic vs MMP-C vs IME, with an explicit `UNKNOWN` state rather than an implied clean (PB-0006 / G-016).
 
 ## IMPLEMENTED-VS-CLAIMED (read this before believing any output)
 - Real: mode/gate stack, tenant binding, `Test-IsElevated`, journal creation, hash-chained
   entries, chain verification with fail-closed refusal, reversible/irreversible plan
   split, `-PlanOnly`/`-WhatIf`, exit codes 2/3/4.
+- Real (tooling): `tools/playbook.py` deterministic delta merger (12 entries replayed
+  from 3 deltas, 18 unittest tests, idempotent), `tools/validate.py` 32 checks.
+- Rule now enforced by machine: nothing may mutate live state while inspecting it.
+  V-090 replays in a temp copy; V-096 fails if the test suite dirties agent/ or
+  validation/.
 - Stubbed: every detector. S1–S6 and S10 print `NOT IMPLEMENTED`. S7's rollback and
   resume print `NOT IMPLEMENTED` after verifying the chain.
 - Unverified: **all of it.** `pwsh` is absent, so not one line of this file has been
@@ -46,19 +50,20 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 
 ## PLAYBOOK-ACTIVE (top 7, ranked)
 1. **PB-0002** HIGH · Every state field derived from a command this turn, or `UNKNOWN`.
-2. **PB-0007** HIGH · Never satisfy a check by editing text to match it; fix the logic or split the check.
-3. **PB-0008** HIGH · Structural checks over line-oriented data must be line-scoped, and mutation-tested both ways.
-4. **PB-0003** HIGH · Absent input ⇒ `NOT RUN`, never `PASS`.
-5. **PB-0001** HIGH · Do not trade a loud false positive for a silent false negative in a redaction check.
-6. **PB-0004** HIGH · Journal firmware findings as hash + claim names + signature status, never the value.
-7. **PB-0009** MED · No counts in `HANDOFF.md`; reference the command instead, or the numbers arrive stale.
+2. **PB-0011** HIGH · Never inspect an artifact by mutating it; verify on a copy.
+3. **PB-0010** HIGH · Silent success: never nest a conditional expression inside a condition; verify the write.
+4. **PB-0007** HIGH · Never satisfy a check by editing text to match it; fix the logic or split the check.
+5. **PB-0008** HIGH · Structural checks over line-oriented data must be line-scoped, and mutation-tested both ways.
+6. **PB-0012** MED · A test you cannot name a failing mutation for measures presence, not the property.
+7. **PB-0003** HIGH · Absent input ⇒ `NOT RUN`, never `PASS`.
 
 ## PLAYBOOK-REJECTED
 (none)
 
 ## DRIFT
 - turn 1 (2026-12-04): false_claims 0 · contested_reliance 0 · repeated_lesson 0 · guard_regressions 0 · unsourced_constants 0 · stalled_turns 0 · advisory_debt 3 · contract_hash_unlogged 0 → **drift 3** (note only; substrate bootstrap).
-- turn 2 (2026-12-04): false_claims 0 · contested_reliance 0 · repeated_lesson 0 · guard_regressions 0 · unsourced_constants 0 · stalled_turns 0 · advisory_debt 3 · contract_hash_unlogged 0 → **drift 3**. Two self-inflicted check defects (V-021 proxy, V-026 greedy regex) were caught by the checks themselves and fixed the same turn; both are recorded as HIGH entries rather than quietly patched.
+- turn 2 (2026-12-04): drift **3** (advisory_debt 3). Two self-inflicted check defects (V-021 proxy, V-026 greedy regex).
+- turn 3 (2026-12-04): drift **3** (advisory_debt 3). Three self-inflicted defects this turn: silent-write precedence bug (PB-0010), V-090 mutating what it verified (PB-0011), V-096 comparing to HEAD instead of before/after (PB-0011). All three were found by tests written in the same turn, and all three are now two-sided guards.
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl` empty. Contract §15 is the inherited baseline and is **not** claimed as verified by this repository: no claim has been re-retrieved and recorded yet. First R-Cycle (`R-0001`+) must start with the §15 L1-SOURCED list, oldest-most-consequential first.

@@ -18,6 +18,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -416,32 +417,96 @@ def check_secrets(report: Report) -> None:
 
 
 def check_delta_determinism(report: Report) -> None:
+    """Re-apply deltas in a TEMP COPY of the playbook and compare bytes.
+
+    NOTE 2026-12-04: this check used to re-apply deltas against the live
+    agent/PLAYBOOK.jsonl, so merely running the validator rewrote tracked state
+    (canonicalising the file and making `git status` dirty). A check that
+    mutates the artefact it inspects cannot distinguish "no change" from
+    "change I just made". It now works on a copy (PB-0011).
+    """
     merger = ROOT / "tools" / "playbook.py"
-    deltas = sorted((ROOT / "agent" / "deltas").glob("*.json")) if (ROOT / "agent" / "deltas").exists() else []
+    deltas_dir = ROOT / "agent" / "deltas"
+    deltas = sorted(deltas_dir.glob("*.json")) if deltas_dir.exists() else []
     if not merger.exists():
         report.add(Result("V-090", "§6.3, G-002", "NOT RUN", "tools/playbook.py absent"))
         return
     if not deltas:
-        report.add(Result("V-090", "§6.3, G-002", "NOT RUN", f"merger present, no deltas ({len(deltas)})"))
+        report.add(Result("V-090", "§6.3, G-002", "NOT RUN", "no delta batches to replay"))
         return
-    before = (ROOT / "agent" / "PLAYBOOK.jsonl").read_bytes() if (ROOT / "agent" / "PLAYBOOK.jsonl").exists() else b""
-    for d in deltas:
-        subprocess.run([sys.executable, str(merger), "apply", str(d)], capture_output=True, timeout=60)
-    after_once = (ROOT / "agent" / "PLAYBOOK.jsonl").read_bytes() if (ROOT / "agent" / "PLAYBOOK.jsonl").exists() else b""
-    for d in deltas:
-        subprocess.run([sys.executable, str(merger), "apply", str(d)], capture_output=True, timeout=60)
-    after_twice = (ROOT / "agent" / "PLAYBOOK.jsonl").read_bytes() if (ROOT / "agent" / "PLAYBOOK.jsonl").exists() else b""
+
+    with tempfile.TemporaryDirectory() as tmp:
+        root = Path(tmp)
+        (root / "agent" / "deltas").mkdir(parents=True)
+        live_pb = ROOT / "agent" / "PLAYBOOK.jsonl"
+        if live_pb.exists():
+            (root / "agent" / "PLAYBOOK.jsonl").write_bytes(b"")  # replay from empty
+        for d in deltas:
+            (root / "agent" / "deltas" / d.name).write_bytes(d.read_bytes())
+
+        def replay() -> bytes:
+            for d in sorted((root / "agent" / "deltas").glob("*.json")):
+                subprocess.run([sys.executable, str(merger), "apply", str(d),
+                                "--root", str(root)], capture_output=True, timeout=60)
+            pb = root / "agent" / "PLAYBOOK.jsonl"
+            return pb.read_bytes() if pb.exists() else b""
+
+        once = replay()
+        twice = replay()
+
+    if not once:
+        report.add(Result("V-090", "§6.3, G-002", "FAIL", "replay produced no playbook"))
+        return
     report.add(Result("V-090", "§6.3, G-002",
-                      "PASS" if after_once == after_twice else "FAIL",
-                      "re-apply is a no-op" if after_once == after_twice else "delta merge NOT idempotent"))
-    _ = before
+                      "PASS" if once == twice else "FAIL",
+                      "re-apply is a no-op (temp copy)" if once == twice
+                      else "delta merge NOT idempotent"))
+
+def check_test_suite(report: Report) -> None:
+    """Run the isolated unittest suite. A suite that cannot run is NOT RUN."""
+    tests_dir = ROOT / "tests"
+    if not tests_dir.exists() or not any(tests_dir.glob("test_*.py")):
+        report.add(Result("V-095", "§8 S8, G-002", "NOT RUN", "tests/ absent or empty"))
+        return
+    def state() -> str:
+        """Working-tree state of the dirs tests must never write to."""
+        r = subprocess.run(["git", "status", "--porcelain", "agent/", "validation/"],
+                           capture_output=True, text=True, cwd=str(ROOT))
+        return r.stdout if r.returncode == 0 else "<git unavailable>"
+
+    # NOTE 2026-12-04: this compared against git HEAD, so any legitimate
+    # uncommitted turn edit looked like test damage. It must compare the tree
+    # BEFORE and AFTER the suite only, so the test's own side effects are
+    # isolated from the agent's intended changes (PB-0011).
+    before_state = state()
+    proc = subprocess.run(
+        [sys.executable, "-m", "unittest", "discover", "-s", str(tests_dir)],
+        capture_output=True, text=True, cwd=str(ROOT), timeout=300)
+    after_state = state()
+    tail = (proc.stderr or proc.stdout).strip().splitlines()
+    ran = next((l for l in reversed(tail) if l.startswith("Ran ")), "no summary")
+    ok = proc.returncode == 0
+    if not ok:
+        fails = [l for l in tail if l.startswith(("FAIL:", "ERROR:"))][:3]
+        report.add(Result("V-095", "S8, G-002", "FAIL", f"{ran}; {fails}"))
+    else:
+        report.add(Result("V-095", "S8, G-002", "PASS", ran))
+    # A test that mutates tracked files poisons the workspace; catch it here.
+    if before_state == "<git unavailable>":
+        report.add(Result("V-096", "S8", "NOT RUN", "git unavailable"))
+    elif before_state != after_state:
+        added = [l for l in after_state.splitlines() if l not in before_state.splitlines()]
+        report.add(Result("V-096", "S8", "FAIL",
+                          f"suite changed the tree: {added[:3]}"))
+    else:
+        report.add(Result("V-096", "S8", "PASS", "suite left agent/ and validation/ untouched"))
 
 
 def main() -> int:
     report = Report()
     for fn in (check_contract, check_encoding, check_poc, check_parse, check_research,
                check_playbook, check_guards, check_documentation, check_secrets,
-               check_delta_determinism):
+               check_delta_determinism, check_test_suite):
         try:
             fn(report)
         except Exception as exc:  # a crashing check is a FAIL, never a pass

@@ -12,14 +12,14 @@
    "id": "G-002",
    "clause": "\u00a76.3",
    "status": "PASSING",
-   "where": "validate.py::V-090",
+   "where": "tests/test_playbook.py + V-090/V-095",
    "pid": null
   },
   {
    "id": "G-003",
    "clause": "\u00a76.3",
-   "status": "PLANNED",
-   "where": "playbook.py::refuse-high-retire",
+   "status": "PASSING",
+   "where": "tests/test_playbook.py::test_retire_high_unguarded_is_refused",
    "pid": null
   },
   {
@@ -102,7 +102,7 @@
   {
    "id": "G-015",
    "clause": "S8",
-   "status": "PLANNED",
+   "status": "PASSING",
    "where": "validate.py::V-061",
    "pid": null
   },
@@ -126,6 +126,20 @@
    "status": "PLANNED",
    "where": "tools/validate.py::V-075 handoff-count freshness",
    "pid": "PB-0009"
+  },
+  {
+   "id": "G-019",
+   "clause": "S8",
+   "status": "PASSING",
+   "where": "validate.py::V-096",
+   "pid": "PB-0011"
+  },
+  {
+   "id": "G-020",
+   "clause": "\u00a76.3",
+   "status": "PASSING",
+   "where": "tools/playbook.py merge idempotency",
+   "pid": "PB-0010"
   }
  ]
 }

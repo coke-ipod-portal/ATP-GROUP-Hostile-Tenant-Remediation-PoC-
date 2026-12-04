@@ -15,3 +15,7 @@ journals/
 *.tmp
 *.log
 reports/
+
+# Python bytecode from local test runs
+__pycache__/
+*.pyc

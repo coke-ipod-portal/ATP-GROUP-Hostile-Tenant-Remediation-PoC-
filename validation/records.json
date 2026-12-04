@@ -8,17 +8,20 @@
  "runtime": {
   "po_c_file": "Invoke-AdversarialTenantIR.ps1",
   "po_c_sha256": "b960ea071e4422342b39692412f379c002d22dc92b38ac5a7366ee519839296d",
-  "check_count": 30,
+  "check_count": 32,
   "check_split": {
-   "pass": 26,
+   "pass": 29,
    "fail": 0,
-   "not_run": 4
+   "not_run": 3
   },
-  "oracle_tier": "UNIT (python structural checks); PS syntax NOT RUN (pwsh absent)",
-  "validator_sha256": "e1ba05430a4f24397a95c043ef897376bc0abcc7d0949f48dc7dc22cdaa9fc77",
+  "oracle_tier": "UNIT (unittest suite + python structural checks); PS syntax NOT RUN (pwsh absent)",
+  "validator_sha256": "e82039ff03430b58f00afa8ae1d9e195865f7de64a20b1d9cf551fd2f17dd997",
   "validator_exit": 0,
   "po_c_bytes": 22842,
-  "po_c_lines": 508
+  "po_c_lines": 508,
+  "merger_sha256": "cbf976244ba6d7e404c84ea1444ff2ebd16ee36d35585ae8b38af50ef26d2cfc",
+  "test_suite": "Ran 18 tests in 0.027s",
+  "test_suite_exit": 0
  },
  "domains": {
   "linux_sandbox": "OBSERVED",
@@ -31,7 +34,7 @@
  "guards": {
   "G-001": "PASSING",
   "G-002": "PASSING",
-  "G-003": "PLANNED",
+  "G-003": "PASSING",
   "G-004": "PLANNED",
   "G-005": "FAILING",
   "G-006": "PLANNED",
@@ -43,10 +46,12 @@
   "G-012": "PLANNED",
   "G-013": "PLANNED",
   "G-014": "PASSING",
-  "G-015": "PLANNED",
+  "G-015": "PASSING",
   "G-016": "PLANNED",
   "G-017": "PASSING",
-  "G-018": "PLANNED"
+  "G-018": "PLANNED",
+  "G-019": "PASSING",
+  "G-020": "PASSING"
  },
  "evidence_levels": {
   "S1": "L0",
@@ -56,7 +61,7 @@
   "S5": "L0",
   "S6": "L0",
   "S7": "L1",
-  "S8": "L1",
+  "S8": "L2",
   "S9": "L1",
   "S10": "L0"
  },
@@ -78,8 +83,8 @@
   ]
  },
  "guards_summary": {
-  "PASSING": 7,
   "FAILING": 1,
-  "PLANNED": 10
+  "PASSING": 11,
+  "PLANNED": 8
  }
 }
