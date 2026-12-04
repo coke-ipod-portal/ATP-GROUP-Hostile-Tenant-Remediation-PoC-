@@ -571,6 +571,33 @@
    "created": "2026-12-04",
    "clause": "§8 S3 (S3-03)",
    "pid": "PB-0105"
+  },
+  {
+   "id": "G-079",
+   "status": "PASSING",
+   "surface": "S3",
+   "clause": "§8 S3 (S3-04)",
+   "pid": "PB-0106",
+   "title": "CVE remediation status is five dated phases, never one word",
+   "path": "tests/test_device_link.py",
+   "test": "FirmwareCveLifecycleTest",
+   "covers": [
+    "R-0047",
+    "PB-0106"
+   ],
+   "checks": [
+    "all five phases plus firmware_state exist as separate fields",
+    "no Patched/Fixed/Vulnerable boolean can appear in a lifecycle row",
+    "FirmwareState is UNKNOWN in every assignment and never derived from a date",
+    "merged-before-published is detected and SURFACED in the note, not just computed",
+    "an unparseable date is reported, never silently skipped",
+    "a blank phase is recorded as a data gap, not rendered as not-applicable",
+    "exploitation status is read from data, never asserted in code, and CVSS never implies activity",
+    "no HTTP client exists in the function (the artifact never phones home)",
+    "the render prints all five phase lines and never claims device protection",
+    "the journal action appears exactly once"
+   ],
+   "created": "2026-12-04"
   }
  ],
  "version": 1

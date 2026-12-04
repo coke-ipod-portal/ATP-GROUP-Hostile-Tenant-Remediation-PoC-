@@ -1846,5 +1846,128 @@ class SecureFlashShadowTest(unittest.TestCase):
         self.assertEqual(self.s3.count("action = 'cve-2025-4275-secureflash-shadow'"), 1)
 
 
+
+class FirmwareCveLifecycleTest(unittest.TestCase):
+    """S3-04: advisory life-cycle is four dates, never one word (§4.3).
+
+    CVE-2026-97631's fix was merged before its advisory was published, and the
+    advisory still read "Not patched currently" while the fix was in the tree.
+    A single boolean cannot express that, so the schema has nowhere to put one.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.fn = function_body(cls.src, "Get-FirmwareCveLifecycleState")
+        cls.code = strip_comments(cls.fn)
+        cls.s3 = cls.src[cls.src.index("'S3' {"):]
+        cls.s3 = cls.s3[:cls.s3.index("'S10' {")]
+
+    def test_all_five_phases_are_separate_fields(self):
+        consts = self.src[self.src.index("$script:CveLifecyclePhases"):]
+        consts = consts[:consts.index("\n")]
+        for phase in ("advisory_published", "upstream_merged", "stable_released",
+                      "vendor_delivered", "exploitation", "firmware_state"):
+            self.assertIn(phase, consts, f"phase {phase} was collapsed away")
+
+    def test_no_row_carries_a_patched_boolean(self):
+        """The collapsing mistake must not be expressible in the schema."""
+        block = self.src[self.src.index("$script:CveLifecycle = @("):]
+        block = block[:block.index("$script:CveFirmwareStateNote")]
+        for forbidden in ("Patched", "IsPatched", "Fixed", "Vulnerable ="):
+            self.assertNotIn(forbidden, block,
+                             f"'{forbidden}' re-collapses four phases into one value")
+
+    def test_firmware_state_is_unknown_and_never_derived(self):
+        """No date above can tell you what firmware is installed here."""
+        assigned = re.findall(r"FirmwareState\s*=\s*('[^']+'|\$[^\n]+)", self.fn)
+        self.assertGreaterEqual(len(assigned), 1, "the refusal must be stated")
+        for v in assigned:
+            self.assertEqual(v, "'UNKNOWN'",
+                             "firmware state derived from a date is a claim about the device")
+
+    def test_merged_before_published_is_detected_not_normalised(self):
+        """The real trap: an advisory stale on the day it shipped."""
+        self.assertIn("$mrg -lt $pub", self.code)
+        # The detection must SURFACE, not merely compute: the note text carries it.
+        self.assertIn("$outOfOrder", self.code)
+        self.assertIn("MERGED before the advisory was PUBLISHED", self.code)
+
+    def test_dates_are_data_and_no_network_call_is_made(self):
+        for net in ("Invoke-WebRequest", "Invoke-RestMethod", "WebClient",
+                    "HttpClient", "DownloadString", "Test-Connection"):
+            self.assertNotIn(net, self.fn)
+        # A date shipped as a constant is the whole design: no network, ever.
+
+    def test_unparseable_date_is_reported_not_skipped(self):
+        self.assertIn("unparseable-date", self.fn)
+        self.assertIn("catch", self.code)
+
+    def test_blank_phase_is_a_data_gap_not_not_applicable(self):
+        self.assertIn("MissingFields", self.code)
+        self.assertIn("gap in this tool", self.fn + self.s3)
+
+    def test_kev_status_is_separate_from_cvss_severity(self):
+        """'Critical' is not 'exploited'."""
+        self.assertIn("Exploitation", self.code)
+        # strip_comments first: the header QUOTES "CVSS score" while explaining
+        # why the two are separate, so a raw-source ban fires on the fix itself.
+        self.assertNotIn("CVSS", self.code,
+                         "severity must not be inferred as exploitation activity")
+        self.assertIn("not evidence of exploitation", self.s3)
+
+    def test_advisory_dates_come_from_the_research_record(self):
+        block = self.src[self.src.index("$script:CveLifecycle = @("):]
+        block = block[:block.index("$script:CveFirmwareStateNote")]
+        self.assertIn("# SRC: R-0047", block)
+        self.assertIn("2026-10-22", block)   # advisory published
+        self.assertIn("2026-10-15", block)   # upstream merged, EARLIER
+        self.assertIn("2026-11-23", block)   # stable release
+
+    def test_render_block_separates_all_four_dates(self):
+        seg = self.s3[self.s3.index("ADVISORY LIFE-CYCLE"):]
+        for label in ("advisory published", "upstream merged", "stable released",
+                      "vendor delivered", "exploitation"):
+            self.assertIn(label, seg[:2500], f"render drops the {label} line")
+
+    def test_render_does_not_imply_the_device_is_patched(self):
+        seg = self.s3[self.s3.index("ADVISORY LIFE-CYCLE"):]
+        seg = seg[:3000]
+        cleaned = strip_comments(seg)
+        for claim in ("is patched", "device is protected", "no longer exposed"):
+            self.assertNotIn(claim, cleaned)
+
+    # ---- a check that computes but never FIRES is not a check.
+    def test_blank_phase_guard_actually_records_the_gap(self):
+        """IsNullOrWhiteSpace must ADD to MissingFields, not merely test."""
+        idx = self.code.index("IsNullOrWhiteSpace")
+        body = self.code[idx:]
+        self.assertIn("MissingFields", body[:200],
+                      "the blank-phase test does not record anything - a guard that "
+                      "computes and discards is indistinguishable from no guard")
+
+    def test_exploitation_is_read_not_asserted(self):
+        """A literal here would be the tool inventing an exploitation claim."""
+        self.assertIn("$src.Exploitation", self.code)
+        seg = self.code[self.code.index("Exploitation      ="):]
+        self.assertIn("$src.Exploitation", seg[:80])
+
+    def test_render_forbids_a_protection_claim_in_the_dates_block(self):
+        """'The dates are not a patch statement' must stay a written refusal."""
+        seg = self.s3[self.s3.index("ADVISORY LIFE-CYCLE"):][:3000]
+        self.assertIn("NOT a patch statement", seg)
+        for claim in ("device protection", "is protected", "safe to record as patched"):
+            self.assertNotIn(claim, seg, "the render must not imply the device is protected")
+
+    def test_ordering_check_has_a_consumer(self):
+        """Computing out-of-order rows and printing 'ok' defeats the purpose."""
+        self.assertIn("$outOfOrder.Count -gt 0", self.code)
+        idx = self.code.index("$outOfOrder.Count -gt 0")
+        self.assertIn("MERGED before the advisory was PUBLISHED", self.code[idx:idx+400])
+
+    def test_journal_action_recorded_once(self):
+        self.assertEqual(self.s3.count("action = 'firmware-cve-lifecycle'"), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

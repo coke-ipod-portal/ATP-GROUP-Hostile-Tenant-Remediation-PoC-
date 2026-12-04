@@ -1,0 +1,34 @@
+{
+ "turn": "2026-12-04T520000",
+ "ops": [
+  {
+   "op": "ADD",
+   "entry": {
+    "pid": "PB-0106",
+    "kind": "TRAP",
+    "status": "ACTIVE",
+    "src": [
+     "R-0047"
+    ],
+    "helpful": 0,
+    "harmful": 0,
+    "seen": 1,
+    "rrr": 0,
+    "created": "2026-12-04",
+    "last_used": "2026-12-04",
+    "supersedes": null,
+    "scope": [
+     "S3"
+    ],
+    "severity": "HIGH",
+    "trigger": "Reporting a vulnerability's remediation status as one word ('patched', 'fixed', 'vulnerable') in a schema, a fixture, or a prose summary.",
+    "wrong_assumption": "The advisory's 'patched version' field is the answer, so record it; and since a fix has been merged and released upstream, the device's firmware situation can be described with the same word.",
+    "root_cause": "Advisory publication, upstream merge, stable release, vendor delivery and exploitation status are five independent facts with independent dates, and they habitually run out of order. For CVE-2026-97631 the fix was merged a week BEFORE the advisory published, and the advisory still read 'Not patched currently' at publication - so a reader trusting the advisory text concluded no fix existed while it was already in the tree, while a reader trusting the merge date concluded devices were covered while nothing had shipped. Collapsing them also lets a CVSS score silently stand in for exploitation evidence, and lets an upstream or distro date stand in for the far slower chain TianoCore -> silicon vendor -> BIOS supplier -> OEM -> device. A distro edk2 package update does not replace physical firmware at all.",
+    "correction": "Give each phase its own field with its own date and never a combined status. Put no 'Patched' key in the schema, so the collapsing mistake is not expressible, and pin the per-device field to UNKNOWN because no upstream date speaks for the machine in hand. Detect and REPORT out-of-order phases (merged before published) instead of normalising them - that inversion is exactly what makes an advisory stale on the day it ships. Keep exploitation status as its own field, read from data rather than asserted in code, and never let severity imply activity. And make a blank phase a DATA GAP in the tool's own data, not 'not applicable'.",
+    "oracle": "Turn 46: /tmp/mut46.py M-01 (phases collapsed to one date), M-02 (a Patched boolean added to a row), M-03 (FirmwareState derived from StableReleased) and M-08 (merged date set equal to published, hiding the inversion) each fail FirmwareCveLifecycleTest. Two first-pass survivors were real gaps and were closed: a blank-phase guard that computed and discarded its result, and an Exploitation field hardcoded in code rather than read from the table. 14/14 killed after the additions.",
+    "guard": "tests/test_device_link.py::FirmwareCveLifecycleTest (14 tests)",
+    "sig": "879e324fc11376cf7dbd67cc3637652a8123cd08"
+   }
+  }
+ ]
+}

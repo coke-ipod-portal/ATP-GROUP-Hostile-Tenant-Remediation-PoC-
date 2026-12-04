@@ -9,6 +9,31 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 ## [Unreleased]
 
 ### Added
+- **S3-04 — Firmware CVE advisory life-cycle: five dated phases, never one word (turn 46, R-0047/R-0048).**
+  §4.3 has always required advisory publication, upstream merge, stable release,
+  vendor delivery and exploitation status to be recorded *separately*. Until now
+  they existed only as prose in one CVE's header — no structure a test could
+  constrain, and nothing a future turn could reuse.
+  The phases are not merely distinct, they run **out of order**: CVE-2026-97631's
+  fix was merged **2026-10-15**, a week *before* the advisory published
+  **2026-10-22**, and that advisory still read *"Not patched currently"* while the
+  fix was already in the tree — stale on the day it shipped. A reader trusting the
+  advisory text concluded no fix existed; a reader trusting the merge date
+  concluded devices were covered while nothing had shipped. Both were wrong, and a
+  single boolean cannot say why.
+  `Get-FirmwareCveLifecycleState` renders `$script:CveLifecycle`, a **data table
+  with six fields per CVE and no boolean**. Four refusals hold it honest:
+  **the schema has no `Patched` field at all**, so the collapsing mistake is not
+  expressible; **`FirmwareState` is `UNKNOWN` for every row** and is never derived
+  from any date, because TianoCore → silicon vendor → BIOS supplier → OEM → device
+  is a long relay and a distro `edk2` package does not replace physical firmware;
+  **exploitation status is a separate field read from data**, never asserted in
+  code and never inferred from a 9.5 CVSS score (CVE-2026-97631 is absent from
+  CISA KEV as of catalog 2026.11.30); and **a blank phase is recorded as a data
+  gap**, never rendered as "not applicable". Dates ship as constants because the
+  artifact makes no network call — a test asserts no HTTP client exists.
+  Coverage row S3-04, guard G-079, trap PB-0106, 14 tests (465 total).
+  **Closes S3 Lap 3 at 4 of 4 artifacts.**
 - **S3-03 — CVE-2025-4275 "Hydroph0bia" SecureFlash certificate shadow, read-only (turn 45, R-0045/R-0046).**
   During a firmware update Insyde H2O creates `SecureFlashSetupMode` and
   `SecureFlashCertData` to carry its signing certificate, and normal code creates

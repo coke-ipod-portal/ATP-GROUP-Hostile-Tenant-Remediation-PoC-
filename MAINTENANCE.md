@@ -12,19 +12,23 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 ## STATE-INDEX
 - cursor: **S3 / Lap 3** (S1 EXIT turn 31; S2 EXIT turn 42; advanced to S3 turn 43).
 - contract: 3.0.0, hash match (3ba5da65…)
-- surface status: **S3 IN PROGRESS, 2 of 4 artifacts (turn 44)** - WPBT and the
-  CVE-2026-97631 PXE exposure window detected read-only (`docs/S3-COVERAGE.md`);
-  CVE-2025-4275/3052/21894, WDAC countermeasure and WinRE NOT IMPLEMENTED · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
+- surface status: **S3 4 of 4 artifacts (turn 46) - LAP READY TO WRAP** - WPBT,
+  the CVE-2026-97631 PXE exposure window, the CVE-2025-4275 Hydroph0bia
+  SecureFlash shadow, and the firmware CVE life-cycle table, all read-only
+  (`docs/S3-COVERAGE.md`) · STILL NOT IMPLEMENTED: the WDAC WPBT blocker, WinRE
+  artifacts, CVE-2025-3052 dbx-currency and BlackLotus ESP checks - these are the
+  S3 EXIT gaps, NOT a fifth artifact to open · **S2 EXIT READY** (6 rows, 0 lacking a detector, all five
   EXIT clauses evidenced) · S1 **15 detectors, 0 executed** (never on Windows) ·
-  S7 complete (L1) · S8 strong (53 checks, 449 tests) · S5 reviewed + runbook
+  S7 complete (L1) · S8 strong (53 checks, 465 tests) · S5 reviewed + runbook
   written, unrun · S4/S6 not started · **S10 IMPLEMENTED (read-only trust-chain
   audit)** · **S1 rows: 19 total, 0 lack a test, EVERY row has a detector** - §8
   S1 EXIT criterion MET as of turn 31, though 1 row (S1-07) is deliberately
   PARTIAL because half its artifact is unsourced.
-- last 3 completed: S3-03 CVE-2025-4275 Hydroph0bia SecureFlash shadow (15/15 after
-  3 added branch tests, G-078; R-0045/R-0046; PB-0105) · S3-02 CVE-2026-97631 PXE
-  exposure window (11/11 on FIRST PASS, G-077; R-0043/R-0044; PB-0104) · S3-01
-  WPBT forensics (10/10 on FIRST PASS, G-076; R-0041/R-0042; PB-0103) · S2-05
+- last 3 completed: S3-04 firmware CVE life-cycle, five dated phases and no
+  boolean (14/14 after 3 added tests, G-079; R-0047/R-0048; PB-0106) · S3-03
+  CVE-2025-4275 Hydroph0bia SecureFlash shadow (15/15 after 3 added branch tests,
+  G-078; R-0045/R-0046; PB-0105) · S3-02 CVE-2026-97631 PXE exposure window
+  (11/11 on FIRST PASS, G-077; R-0043/R-0044; PB-0104) · S2-05
   Secure Boot KEY STORE audit, S2
   EXIT clause 4 closed (10/10; G-075; R-0040; PB-0102) ·
   S2-05b enumeration surfaced (8/8; G-073) · S2-05 namespace enumeration
@@ -37,57 +41,29 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `archive/MAINTENANCE-lap-1-history.md` — narrative for S1-A1 and stabilizations 1–4.
 - `archive/MAINTENANCE-lap-2-plan-history.md` — PLAN entries 0a10–0a6, rolled at
   turn 43 when this file reached 248/250.
+- `archive/MAINTENANCE-lap-3-plan-history.md` — PLAN entries 0a12–0a6, rolled at
+  turn 46 when this file reached 236/250.
 
 ## PLAN-THIS-LAP
-0a12. **Turn 44 shipped S3-02 and refused to answer the question it could not see.**
-   CVE-2026-97631 is an EDK II PXE driver overflow reachable ONLY during a PXE
-   boot, so the local question is not "is this firmware patched" - the advisory
-   scopes the flaw to an upstream revision and no complete public vendor-affected
-   list exists - but "is the exposure window open on this endpoint" (R-0043,
-   R-0044). `Get-PxeExposureState` reads firmware identity from `Win32_BIOS` (which
-   has NO boot-order property - a test forbids inventing one) and the boot order
-   from `bcdedit /enum {fwbootmgr}`, then ranks exposure by POSITION: a network
-   entry that follows the disk entry does not open the window on a normal boot, and
-   a network entry seen alone cannot claim "first" because no competing entry was
-   observed. `PatchState` is pinned to `UNKNOWN` with a test forbidding any other
-   assignment. Life-cycle dates are kept separate per §4.3. **Mutation 11/11 on the
-   first pass** - second turn running. **NEXT TURN: S3-03**, the remaining CVEs as
-   ONE more parameterized check (CVE-2025-4275 Hydroph0bia: Insyde H2O detection via
-   SMBIOS plus a read-only probe for the SecureFlash variable pair), reusing this
-   turn's SMBIOS-with-graceful-degradation pattern rather than rebuilding it.
-0a11. **Turn 43 advanced the cursor to S3 and shipped ONE of its four artifacts.**
-   WPBT is the right first choice because it is the only S3 persistence a disk
-   wipe does not touch: firmware publishes a PE image, Windows rewrites it to
-   `System32\wpbbin.exe` and Session Manager launches it every boot, before
-   security software (R-0041). `Get-WpbtState` reads the ACPI enumeration, counts
-   WPBT from `EnumSystemFirmwareTables` (never from `GetSystemFirmwareTable`,
-   which returns only the FIRST table per signature), hashes the table over its
-   own header-declared Length, and reports `wpbbin.exe` and `DisableWpbtExecution`
-   read-only. The design turns on three negatives that prove nothing: a size
-   probe returning 0 is a FAILURE not an empty list, `NOT-SEEN` is not absence
-   because the loader scans low memory, and an absent `wpbbin.exe` asserts
-   nothing because it is rewritten each boot and can self-delete. The
-   `DisableWpbtExecution` blocker is undocumented in every source, so it is
-   reported and never set. **Mutation 10/10 on the FIRST PASS** - the first time
-   in this lap - because the assertions were written against live branches from
-   the outset (PB-0103). **NEXT TURN: S3-02, firmware CVEs as parameterized
-   checks** driven by live research entries with graceful SMBIOS degradation;
-   do not build all four at once (§10.3.6).
-0a6. **Turn 38 ran the §6.10 calibration against PB-0089 and it survived — it is
-   real, not folklore.** A six-mutant harness that preserves each test's asserted
-   LITERAL while breaking the logic killed only 3/6. The worst survivor: the whole
-   1300 partial-privilege check could be rewritten as `if ($false -and $lastErr -eq
-   1300)` with its test still green, because the test asserted the literal was
-   PRESENT rather than that it DECIDED. Also `$isGzip = (...)` left beside
-   `if ($false)` (computed then ignored) and the all-failed branch re-pointed while
-   'UNKNOWN' stayed elsewhere in the file. All three repaired (regex the `if`
-   clause out and reject `$false -and`/`$true -or`; or anchor with `index(...)` plus
-   a bounded window and `assertNotIn` the wrong verdict), now 6/6. New guard V-113
-   (`check_guards_assert_decisions`) is scoped to three tokens — 1300, `$isGzip`,
-   `$dfciTotal` — because a static sweep for the same shape flagged 20 tests of
-   which only 3 were real. **V-113 was self-tested in both directions** (hollow
-   test -> FAIL, repaired test -> PASS); a detector nobody can kill is a detector
-   nobody should trust. Lesson recorded as PB-0096, G-070.
+0a13. **Turn 46 closes S3 Lap 3: the CVE life-cycle is five dated phases, not one word.**
+   §4.3 has always required advisory publication, upstream merge, stable release,
+   vendor delivery and exploitation status to be recorded separately - and until
+   this turn they existed ONLY as prose in one CVE's header comment, which no test
+   could constrain. `Get-FirmwareCveLifecycleState` renders `$script:CveLifecycle`,
+   a DATA table with six fields per CVE and NO boolean. The phases are not merely
+   distinct, they are OUT OF ORDER: CVE-2026-97631's fix merged 2026-10-15, a week
+   BEFORE the advisory published 2026-10-22, and the advisory still read "Not
+   patched currently" while the fix sat in the tree (R-0047) - stale on the day it
+   shipped. `FirmwareState` is UNKNOWN for every row and is never derived, because
+   TianoCore -> silicon -> BIOS supplier -> OEM -> device is a long relay and a
+   distro edk2 package does not replace physical firmware. Exploitation is a field
+   read from data, never asserted in code, and never inferred from a CVSS score.
+   **Mutation 12/14 first pass**, and both survivors were the predicted classes -
+   a blank-phase guard that computed then discarded its result, and an Exploitation
+   value hardcoded instead of read - closed with 3 tests, then **14/14**.
+   **S3 Lap 3 now has 4 of 4 artifacts. NEXT TURN: S3 WRAP** - §8 S3 EXIT audit,
+   then S9 doc sync and the lap rollover; do NOT open a fifth S3 artifact.
+
 3. **Resolve Q-4 (contract vs Microsoft on the NGC container path)** — the human
    owns this one. Until then S1-15 reports the discrepancy rather than guessing.
 4. **Lab execution** — `docs/RUNBOOK-LAB.md` is written and checked; it raises no
@@ -200,12 +176,16 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   exposure; mutation 11/11 FIRST PASS; R-0043/R-0044; PB-0104; G-077)
 - turn 44b (2026-12-04T00s265, ADOPT): **drift 1** — advisory_debt 1 (ledger +
   docs sync for the same turn; no code change)
+- turn 46 (2026-12-04T00s267, ADOPT): **drift 1** — advisory_debt 1 (S3-04
+  life-cycle table; mutation 12/14 then 14/14 after 3 tests that closed a guard
+  which computed and discarded, and a hardcoded exploitation value; R-0047/R-0048;
+  PB-0106; G-079)
 - turn 45 (2026-12-04T00s266, ADOPT): **drift 1** — advisory_debt 1 (S3-03
   Hydroph0bia; mutation 12/15 then 15/15 after 3 branch-direction tests exposed real
   gaps; R-0045/R-0046; PB-0105; G-078)
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **46 claims, 45 VALID, 1 EXPIRED**. R-0001–R-0012 cover
+- `agent/RESEARCH.jsonl`: **48 claims, 47 VALID, 1 EXPIRED**. R-0001–R-0012 cover
   enrollment typing, MMP-C dual channel, dsregcmd field semantics, WorkplaceJoin
   scopes, IME lifecycle, and MDM certificate placement/issuers.
 - R-0004 status corrected VALID → **EXPIRED** this turn. It lapsed 2026-03-04 and

@@ -2380,6 +2380,29 @@ $script:UefiAttributeNonVolatile   = 0x00000001                                #
 # than 'clean' (R-0045).
 $script:InsydeFirmwareHints        = @('Insyde', 'InsydeH2O', 'Insyde Corp')   # SRC: R-0045
 
+# S3-04: ADVISORY LIFE-CYCLE, four dates, never one word. §4.3 requires the
+# phases be recorded separately because "patched" collapses four different
+# facts into one - and they genuinely disagree here: CVE-2026-97631's fix was
+# MERGED (2026-10-15) a week BEFORE the advisory was PUBLISHED (2026-10-22), and
+# that advisory still read "Not patched currently" while the fix was already in
+# the tree (R-0047). Each CVE therefore carries SIX fields and no boolean: a
+# schema with a `Patched` flag would make the collapsing mistake expressible,
+# so the schema simply has nowhere to put one.  # SRC: R-0047
+# FirmwareState is deliberately NOT among the dates: it is a property of the
+# device in hand, and no upstream or vendor date can imply it.
+$script:CveLifecyclePhases = @('advisory_published', 'upstream_merged', 'stable_released', 'vendor_delivered', 'exploitation', 'firmware_state')  # SRC: R-0047
+$script:CveLifecycle = @(
+    @{ Cve = 'CVE-2026-97631'; AdvisoryPublished = '2026-10-22'; UpstreamMerged = '2026-10-15'
+       StableReleased = '2026-11-23'; VendorDelivered = 'HPE 2026-11-23; RHEL10 2026-11-09, RHEL9 2026-11-19, RHEL8 2026-12-01'
+       Exploitation = 'none-recorded'; FirmwareState = 'UNKNOWN' }                                    # SRC: R-0047
+    @{ Cve = 'CVE-2025-4275';  AdvisoryPublished = '2025-06-10'; UpstreamMerged = '2025-06-10'
+       StableReleased = 'UNKNOWN'; VendorDelivered = 'varies by OEM; Insyde SA-2025002 2025-06-10'
+       Exploitation = 'none-recorded'; FirmwareState = 'UNKNOWN' }                                    # SRC: R-0045
+)
+# The one instruction an operator needs after reading the dates, and the reason
+# the fourth column is not a conclusion.
+$script:CveFirmwareStateNote = 'no upstream, distro or vendor date states whether the FIRMWARE on this device contains the fix; a Linux edk2 package update does not replace physical firmware'  # SRC: R-0047
+
 
 
 function Get-FirmwareApiProbe {
@@ -3708,6 +3731,111 @@ function Get-SecureFlashExposureState {
         # already enabled, and a plain CloseHandle would leak it either way.
         try { [void](Disable-SystemEnvironmentPrivilege -State $priv) } catch { }
     }
+}
+
+function Get-FirmwareCveLifecycleState {
+    <#
+      S3-04: advisory life-cycle report, contract §4.3 and §8 S3 EXIT.
+
+      WHAT THIS EXISTS TO PREVENT. "Patched" is one word covering at least four
+      different facts: the advisory was published, the fix was merged upstream, a
+      stable release carried it, and a vendor delivered it to hardware. Those
+      four are genuinely out of order for CVE-2026-97631 - the fix was MERGED on
+      2026-10-15, a week BEFORE the advisory was PUBLISHED on 2026-10-22, and
+      that advisory still listed the patched version as "Not patched currently"
+      (R-0047). An operator reading only the advisory would have concluded no fix
+      existed while the fix was already in the tree. An operator reading only the
+      merge date would have concluded devices were covered while nothing had
+      shipped. Both readings are wrong, and a single boolean cannot express why.
+
+      WHY THE SCHEMA HAS NO BOOLEAN. Every CVE row carries five dated or
+      attributed phases plus a FirmwareState, and there is deliberately NO
+      'Patched' field: the collapsing mistake is not something this schema can
+      represent. FirmwareState is 'UNKNOWN' for every row and is never derived
+      from any other column, because no upstream or vendor date can tell you
+      what firmware is installed on the device in front of you. The fix has to
+      travel TianoCore -> silicon vendor -> BIOS supplier -> OEM -> device, and
+      a distribution's edk2 package update does not replace physical firmware.
+      A test asserts no phase is ever assigned anything but a date-shaped or
+      explicitly-UNKNOWN value, and that FirmwareState is never assigned at all
+      after initialisation.
+
+      WHY EXPLOITATION IS SEPARATE FROM SEVERITY. A CVSS score is an estimate of
+      impact made at disclosure; it is not evidence that anyone is exploiting the
+      flaw. CVE-2026-97631 is rated 9.5 and is not in CISA KEV as of catalog
+      2026.11.30 (R-0047). 'Critical' and 'exploited' answer different questions
+      and this report keeps them apart rather than letting the score imply
+      activity.
+
+      WHAT IT WILL NOT DO. No network call: the dates ship as data because the
+      artifact never phones home (§2.4). Nothing here asserts a patch state, and
+      nothing here downgrades an S3-02 or S3-03 verdict - a device reported as
+      exposed by a neighbouring check is not made safe by a 2023 CA date or a
+      stable release tag.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $result = [pscustomobject]@{
+        PhasesRequired = $script:CveLifecyclePhases
+        Cves           = @()
+        RowCount       = 0
+        MissingFields  = @()      # CVE -> phase names with no value at all
+        FirmwareStateNote = $script:CveFirmwareStateNote
+        Note           = ''
+    }
+
+    $rows = @()
+    foreach ($src in $script:CveLifecycle) {
+        $row = [pscustomobject]@{
+            Cve               = [string]$src.Cve
+            AdvisoryPublished = [string]$src.AdvisoryPublished
+            UpstreamMerged    = [string]$src.UpstreamMerged
+            StableReleased    = [string]$src.StableReleased
+            VendorDelivered   = [string]$src.VendorDelivered
+            Exploitation      = [string]$src.Exploitation
+            # Set here and nowhere else. Nothing above can imply it.
+            FirmwareState     = 'UNKNOWN'
+        }
+        # A phase that is blank is a gap in OUR data, not a fact about the world.
+        # Record which ones rather than printing an empty cell that reads as
+        # 'not applicable'.
+        foreach ($phase in @('advisory_published', 'upstream_merged', 'stable_released', 'vendor_delivered', 'exploitation')) {
+            $prop = ($phase -split '_' | ForEach-Object { $_.Substring(0,1).ToUpperInvariant() + $_.Substring(1) }) -join ''
+            $val = $row.$prop
+            if ([string]::IsNullOrWhiteSpace($val)) {
+                $result.MissingFields += ('{0}:{1}' -f $row.Cve, $phase)
+            }
+        }
+        $rows += $row
+    }
+    $result.Cves = $rows
+    $result.RowCount = $rows.Count
+
+    # Report phase ORDERING because that is where readers are misled. Merged
+    # after published is the normal path; merged BEFORE published is the case
+    # that makes the advisory text stale at the moment it goes out.
+    $outOfOrder = @()
+    foreach ($row in $rows) {
+        try {
+            $pub = [datetime]::ParseExact($row.AdvisoryPublished, 'yyyy-MM-dd', $null)
+            $mrg = [datetime]::ParseExact($row.UpstreamMerged, 'yyyy-MM-dd', $null)
+            if ($mrg -lt $pub) { $outOfOrder += ('{0} (merged {1} before published {2})' -f $row.Cve, $row.UpstreamMerged, $row.AdvisoryPublished) }
+        }
+        catch {
+            # An unparseable date is reported, never silently skipped: a date the
+            # tool cannot read is a row a human must check.
+            $result.MissingFields += ('{0}:unparseable-date' -f $row.Cve)
+        }
+    }
+
+    if ($outOfOrder.Count -gt 0) {
+        $result.Note = ('{0} CVE row(s) had the fix MERGED before the advisory was PUBLISHED: {1}. At publication the advisory text is already stale - read the dates, not the "patched version" line.' -f $outOfOrder.Count, ($outOfOrder -join '; '))
+    }
+    else {
+        $result.Note = ('{0} CVE row(s); every phase recorded separately and FirmwareState UNKNOWN for all - no date above states what firmware is installed here.' -f $result.RowCount)
+    }
+    return $result
 }
 
 function Get-SecureBootKeyStoreState {
@@ -5446,6 +5574,43 @@ function Invoke-Phase {
                     $sf.PatchState, $sf.VendorClass, $sf.CertVariableState,
                     $(if ($null -ne $sf.CertVariableAttrs) { ('0x{0:X8}' -f $sf.CertVariableAttrs) } else { 'n/a' }),
                     $sf.TriggerVariableState)
+            } | Out-Null
+
+            # S3-04: advisory life-cycle. Four dates per CVE, never one word
+            # (R-0047). This block exists because "patched" hides which of the
+            # four actually holds, and for CVE-2026-97631 they are out of order.
+            $lc = Get-FirmwareCveLifecycleState
+            Write-Output ''
+            Write-Output '=== S3 FIRMWARE CVE ADVISORY LIFE-CYCLE (read-only, no network) ==='
+            foreach ($cve in $lc.Cves) {
+                Write-Output ("  {0}" -f $cve.Cve)
+                Write-Output ("    advisory published : {0}" -f $cve.AdvisoryPublished)
+                Write-Output ("    upstream merged    : {0}" -f $cve.UpstreamMerged)
+                Write-Output ("    stable released    : {0}" -f $cve.StableReleased)
+                Write-Output ("    vendor delivered   : {0}" -f $cve.VendorDelivered)
+                Write-Output ("    exploitation       : {0}" -f $cve.Exploitation)
+                Write-Output ("    firmware on THIS box: {0}" -f $cve.FirmwareState)
+            }
+            Write-Output '  ^ The five dates above are NOT a patch statement, which is why there is'
+            Write-Output '  ^ no patched field to fill in. The fix travels TianoCore -> silicon vendor'
+            Write-Output '  ^ -> BIOS supplier -> OEM -> device; a distro edk2 package does not replace'
+            Write-Output '  ^ physical firmware. Note the ordering trap: CVE-2026-97631''s fix was MERGED'
+            Write-Output '  ^ before its advisory was PUBLISHED, and the advisory still said "Not patched'
+            Write-Output '  ^ currently" - so the advisory text was stale the day it went out.'
+            Write-Output '  ^ Also separate: a critical CVSS score is not evidence of exploitation.'
+            if (@($lc.MissingFields).Count -gt 0) {
+                Write-Output ("  DATA GAPS    : {0}" -f ((@($lc.MissingFields)) -join '; '))
+                Write-Output '  ^ a blank phase is a gap in this tool''s data, not "not applicable".'
+            }
+            Write-Output ("  {0}" -f $lc.Note)
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S3'; action = 'firmware-cve-lifecycle'; target = 'CVE-lifecycle-table'; irreversible = $false
+                value_sha256 = $null; value_length = $lc.RowCount
+                prior_value = 'read-only-report'; prior_value_kind = 'report'; prior_value_restorable = $false
+                sig_status = 'not-applicable'; error_code = $null
+                note = ('rows={0}; phases={1}; firmware-state=UNKNOWN; no-network' -f `
+                    $lc.RowCount, (@($lc.PhasesRequired) -join ','))
             } | Out-Null
 
             Write-Status -Status 'NOT RUN' -PhaseId 'S3' -Message 'WPBT removal not implemented - firmware-side only; this phase is detection'

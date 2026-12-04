@@ -6,8 +6,8 @@ disagree.
 
 ## Totals
 
-- Rows: **3**
-- Detected: **3**
+- Rows: **4**
+- Detected: **4**
 - No detector: **0** — each one a stated decision, not an
   omission. See the section below for why each is empty.
 - Executed on Windows: **0** — no S3 row has run on firmware.
@@ -17,6 +17,7 @@ disagree.
 | S3-01 | WPBT ACPI table ('WPBT' signature) and C:\Windows\System32\wpbbin.exe | logic | NONE BY CONSTRUCTION (user-mode code cannot write an ACPI table; the only local blocker is undocumented and is never set) | `test_size_probe_is_not_read_as_absence` | L0 |
 | S3-02 | CVE-2026-97631 (EDK II NetworkPkg/UefiPxeBcDxe pre-boot RCE) exposure window | logic | NONE (OEM firmware update, PXE disable and provisioning-VLAN isolation are companion actions) | `test_patch_state_is_always_unknown_and_never_derived` | L0 |
 | S3-03 | UEFI variables SecureFlashCertData and SecureFlashSetupMode in namespace {382AF2BB-FFFF-ABCD-AAEE-CCE099338877} (CVE-2025-4275, Insyde H2O) | logic | NONE BY CONSTRUCTION (the fix is an OEM firmware update; deleting the shadow would destroy evidence and would not remove the vulnerable code path) | `test_non_volatile_bit_maps_to_shadow_and_the_else_to_transient` | L0 |
+| S3-04 | Firmware CVE advisory life-cycle: five separately-dated phases per CVE (advisory publication, upstream merge, stable release, vendor delivery, exploitation status) plus a per-device firmware state | logic | NONE BY CONSTRUCTION (this is a report; the fix is an OEM firmware update, and no date in the table states what firmware is installed) | `test_no_row_carries_a_patched_boolean` | L0 |
 
 ## §8 S3 EXIT status (turn 44, two of four artifacts)
 
