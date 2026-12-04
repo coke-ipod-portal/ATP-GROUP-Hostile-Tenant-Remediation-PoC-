@@ -1,5 +1,5 @@
 cursor: S1 / Lap 3 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: d4563ba
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: d7b31b2
 next action (single): S1-16 (.ppkg provisioning packages, CSP policy caches, DeviceManagement-Enterprise-Diagnostic-Provider logs) in docs/s1-coverage.json — the LAST row after it is S1-17, and S1-16 needs research before code: the contract names these artifacts but the detector must not glob filenames, so establish what Microsoft documents about .ppkg location/content and the diagnostic log channel first (the S1-15 route). Do NOT start S1-17 second-guessing: its artifact list is file extensions only with no Microsoft source, so §7.4 makes it L1 and it needs a sourced pattern table, not a filename glob.
 start command: python3 tools/state.py && /tmp/tsvenv/bin/python tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift -- never hand-type a number (PB-0016, V-097, V-107). V-109 fails if validation/records.json digests go stale.
