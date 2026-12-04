@@ -1,5 +1,5 @@
 cursor: S1 / Lap 3 | contract: 3.0.0 (match) | branch: arena/c9505a96-atp-group-hostile-tenant-remed
-last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: eba9e05
+last green: python3 tools/validate.py && python3 -m unittest discover -s tests | head: ca22c97
 next action (single): S1-14 (PRT / WAM) in docs/s1-coverage.json — research FIRST whether the PRT is observable without SSPI calls; if it is not, the deliverable is a documented negative and the row says so, not a fake reader. Then implement read-only, test, and flip the row LAST.
 start command: python3 tools/state.py && /tmp/tsvenv/bin/python tools/validate.py; python3 -m unittest discover -s tests
 metrics: python3 tools/state.py drift -- never hand-type a number (PB-0016, V-097, V-107). V-109 fails if validation/records.json digests go stale.
