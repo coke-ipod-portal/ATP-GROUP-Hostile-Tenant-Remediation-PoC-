@@ -8,6 +8,28 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 62 — Lap 5 `L5-03` S6-02 / §8 S6 EXIT READY: hash-chained baseline diff, watch symmetry & recurrence fixture harness)
+- **S6 hash-chained baseline diff, full recurrence channels & watch-task symmetry
+  (`Invoke-AdversarialTenantIR.ps1`, `README.md`).** Expanded
+  `Compare-PostRebootEvidence` with `BaselineChainValid` (fail-closed
+  `BASELINE-CHAIN-INVALID` when prior S7 journal fails hash-chain check) plus
+  re-provisioned MDM certs, re-applied policy providers, NGC/WHfB key
+  re-creation, post-reboot PRT issuance, and device-code auth success vs
+  blocked channels; added `Get-S6BaselineFromJournal` (verifies `Test-JournalChain`
+  before trusting baseline timestamps/counts) and `Test-WatchTaskSymmetry`
+  (proves bounded `1..168h`, `-WhatIf` + confirmation, non-irreversible, and
+  single-command `Unregister-ScheduledTask` without `;` chaining); wired both
+  into `'S6' {` with `REFUSED` status on `BASELINE-CHAIN-INVALID`; updated
+  `README.md` S6 row to `§8 S6 EXIT READY (L0 on Linux)` (`G-106`).
+- **Disposable fixture harness & guards (`tests/test_s6_watch.py`,
+  `agent/deltas/20261204Tak0000.json`, `agent/GUARDS.json`).** Added
+  `S6ExitFixtureHarnessTest` (+14 tests -> **721** total, **8/8 mutation kill
+  rate**) exercising real `tools/journal.py` `Fixture`/`Journal` rounds for
+  byte-identical watch install/remove symmetry, `-WhatIf` non-mutation, valid
+  vs tampered baseline journal hash chains, all S6 recurrence channels, and
+  runtime-generated JWT redaction (`G-005`); merged `PB-0137`–`PB-0138` (138
+  entries) and registered `G-111`–`G-112` (113 guards PASSING).
+
 ### Added (turn 61 — Lap 5 `L5-02` S6-01 read-only post-reboot evidence, rogue-device matcher & bounded watch plan)
 - **Research claims (`agent/RESEARCH.jsonl`, `R-0071`–`R-0072`).** Added two
   `L2` claims: `R-0071` (corroborated Huntress Dec 3 2026 + Palo Alto Unit 42

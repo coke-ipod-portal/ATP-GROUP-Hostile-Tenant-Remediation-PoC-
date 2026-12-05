@@ -7474,12 +7474,15 @@ function Compare-PostRebootEvidence {
     <#
       Pure baseline-vs-post-reboot comparator. Proves whether a reboot occurred
       after baseline capture and classifies re-enrollment vs attempted vs stable
-      state. Re-association can recur on next check-in if any channel survived.
+      state across all S6 channels (enrollments, MDM Event 75/76, EnterpriseMgmt
+      tasks, dcsvc, IME, certs, policies, NGC/WHfB, PRT, device-code auth).
+      Fail-closed when a supplied baseline S7 journal fails hash-chain check.
     #>
     param(
         [bool]$BootInfoReadable = $false,
         [AllowNull()][string]$BaselineUtc = $null,
         [AllowNull()][string]$LastBootUtc = $null,
+        [bool]$BaselineChainValid = $true,
         [int]$BaselineEnrollmentCount = 0,
         [int]$CurrentEnrollmentCount = 0,
         [int]$EnterpriseMgmtTaskCount = 0,
@@ -7487,12 +7490,18 @@ function Compare-PostRebootEvidence {
         [bool]$ImePresent = $false,
         [int]$MdmEnrollSuccessEvents = 0,
         [int]$MdmEnrollFailureEvents = 0,
+        [int]$NewMdmCertCount = 0,
+        [int]$NewPolicyProviderCount = 0,
+        [bool]$NgcKeyRecreated = $false,
+        [bool]$PrtIssuedAfterReboot = $false,
+        [int]$DeviceCodeSuccessEvents = 0,
+        [int]$DeviceCodeBlockedEvents = 0,
         [bool]$WatchTaskInstalled = $false,
         [string[]]$ReadErrors = @()
     )
 
     $rebootVerified = $false
-    if ($BootInfoReadable -and -not [string]::IsNullOrWhiteSpace($BaselineUtc) -and -not [string]::IsNullOrWhiteSpace($LastBootUtc)) {
+    if ($BaselineChainValid -and $BootInfoReadable -and -not [string]::IsNullOrWhiteSpace($BaselineUtc) -and -not [string]::IsNullOrWhiteSpace($LastBootUtc)) {
         try {
             $bDt = [datetime]::Parse($BaselineUtc).ToUniversalTime()
             $lDt = [datetime]::Parse($LastBootUtc).ToUniversalTime()
@@ -7503,24 +7512,38 @@ function Compare-PostRebootEvidence {
     }
 
     $indicators = @()
+    if (-not $BaselineChainValid) { $indicators += 'baseline-journal-chain-invalid' }
     if ($CurrentEnrollmentCount -gt $BaselineEnrollmentCount) { $indicators += 'new-enrollment-guid' }
     if ($MdmEnrollSuccessEvents -gt 0) { $indicators += 'event-75-auto-mdm-enroll-succeeded' }
+    if ($NewMdmCertCount -gt 0) { $indicators += 'mdm-cert-reprovisioned' }
+    if ($NewPolicyProviderCount -gt 0) { $indicators += 'policy-provider-reapplied' }
+    if ($NgcKeyRecreated) { $indicators += 'ngc-whfb-key-recreated' }
+    if ($PrtIssuedAfterReboot) { $indicators += 'prt-issued-after-reboot' }
+    if ($DeviceCodeSuccessEvents -gt 0) { $indicators += 'device-code-auth-succeeded' }
     if ($EnterpriseMgmtTaskCount -gt 0) { $indicators += 'enterprisemgmt-tasks-present' }
     if ($DcsvcRunning) { $indicators += 'dcsvc-running' }
     if ($ImePresent) { $indicators += 'ime-present' }
     if ($MdmEnrollFailureEvents -gt 0) { $indicators += 'event-76-auto-mdm-enroll-failed' }
+    if ($DeviceCodeBlockedEvents -gt 0) { $indicators += 'device-code-auth-blocked' }
+
+    $reEnrolled = ($MdmEnrollSuccessEvents -gt 0 -or $CurrentEnrollmentCount -gt $BaselineEnrollmentCount -or $NewMdmCertCount -gt 0 -or $NewPolicyProviderCount -gt 0 -or $NgcKeyRecreated -or $PrtIssuedAfterReboot -or $DeviceCodeSuccessEvents -gt 0)
+    $attempted  = ($MdmEnrollFailureEvents -gt 0 -or $EnterpriseMgmtTaskCount -gt 0 -or $DcsvcRunning -or $ImePresent -or $DeviceCodeBlockedEvents -gt 0)
 
     $verdict = 'STABLE-POST-REBOOT'
-    $reason  = 'Reboot verified after baseline and no new enrollment, Event 75/76, EnterpriseMgmt task, dcsvc, or IME recurrence observed.'
-    if (-not $BootInfoReadable -and $MdmEnrollSuccessEvents -eq 0 -and $MdmEnrollFailureEvents -eq 0 -and $CurrentEnrollmentCount -eq 0) {
+    $reason  = 'Reboot verified after baseline and no enrollment, Event 75/76, cert, policy, NGC/PRT, device-code, EnterpriseMgmt, dcsvc, or IME recurrence observed.'
+    if (-not $BaselineChainValid) {
+        $verdict = 'BASELINE-CHAIN-INVALID'
+        $reason  = 'Prior S7 baseline journal failed hash-chain verification; refusing to trust baseline (fail-closed).'
+    }
+    elseif (-not $BootInfoReadable -and (-not $reEnrolled) -and (-not $attempted) -and $CurrentEnrollmentCount -eq 0) {
         $verdict = 'UNKNOWN'
         $reason  = 'Boot timestamp and post-reboot telemetry were unreadable; state is UNKNOWN, never clean.'
     }
-    elseif ($MdmEnrollSuccessEvents -gt 0 -or $CurrentEnrollmentCount -gt $BaselineEnrollmentCount) {
+    elseif ($reEnrolled) {
         $verdict = 'RE-ENROLLED'
         $reason  = ('Hostile or automatic re-enrollment recurrence detected ({0}).' -f ($indicators -join ', '))
     }
-    elseif ($MdmEnrollFailureEvents -gt 0 -or $EnterpriseMgmtTaskCount -gt 0 -or $DcsvcRunning -or $ImePresent) {
+    elseif ($attempted) {
         $verdict = 'RE-ENROLLMENT-ATTEMPTED'
         $reason  = ('Residual management channel or re-enrollment attempt observed ({0}); containment must hold across reboots.' -f ($indicators -join ', '))
     }
@@ -7533,6 +7556,7 @@ function Compare-PostRebootEvidence {
         BootInfoReadable        = $BootInfoReadable
         BaselineUtc             = $BaselineUtc
         LastBootUtc             = $LastBootUtc
+        BaselineChainValid      = $BaselineChainValid
         RebootVerified          = $rebootVerified
         BaselineEnrollmentCount = $BaselineEnrollmentCount
         CurrentEnrollmentCount  = $CurrentEnrollmentCount
@@ -7541,6 +7565,12 @@ function Compare-PostRebootEvidence {
         ImePresent              = $ImePresent
         MdmEnrollSuccessEvents  = $MdmEnrollSuccessEvents
         MdmEnrollFailureEvents  = $MdmEnrollFailureEvents
+        NewMdmCertCount         = $NewMdmCertCount
+        NewPolicyProviderCount  = $NewPolicyProviderCount
+        NgcKeyRecreated         = $NgcKeyRecreated
+        PrtIssuedAfterReboot    = $PrtIssuedAfterReboot
+        DeviceCodeSuccessEvents = $DeviceCodeSuccessEvents
+        DeviceCodeBlockedEvents = $DeviceCodeBlockedEvents
         WatchTaskInstalled      = $WatchTaskInstalled
         Indicators              = @($indicators)
         Verdict                 = $verdict
@@ -7637,6 +7667,90 @@ function Get-WatchTaskPlan {
     }
 }
 
+function Test-WatchTaskSymmetry {
+    <#
+      Pure verifier proving a watch-task plan is opt-in, bounded, non-irreversible,
+      gated by -WhatIf + confirmation, and has matching single-command removal
+      symmetry via Unregister-ScheduledTask targeting the exact TaskName/TaskPath.
+    #>
+    param([Parameter(Mandatory = $true)]$Plan)
+
+    $failures = @()
+    if ([string]::IsNullOrWhiteSpace([string]$Plan.TaskName)) { $failures += 'missing-task-name' }
+    if ([string]::IsNullOrWhiteSpace([string]$Plan.TaskPath)) { $failures += 'missing-task-path' }
+    if ([int]$Plan.BoundedDurationHours -lt 1 -or [int]$Plan.BoundedDurationHours -gt 168) { $failures += 'unbounded-duration' }
+    if (-not [bool]$Plan.RequiresWhatIf) { $failures += 'missing-whatif-gate' }
+    if (-not [bool]$Plan.RequiresConfirmation) { $failures += 'missing-confirmation-gate' }
+    if ([bool]$Plan.Irreversible) { $failures += 'marked-irreversible' }
+
+    $inst = [string]$Plan.InstallCommand
+    $rem  = [string]$Plan.RemoveCommand
+    if (-not $inst.Contains('Register-ScheduledTask') -or -not $inst.Contains([string]$Plan.TaskName) -or -not $inst.Contains([string]$Plan.TaskPath)) {
+        $failures += 'install-command-target-mismatch'
+    }
+    if (-not $rem.StartsWith('Unregister-ScheduledTask') -or $rem.Contains(';') -or -not $rem.Contains([string]$Plan.TaskName) -or -not $rem.Contains([string]$Plan.TaskPath) -or -not $rem.Contains('-Confirm:$false')) {
+        $failures += 'remove-command-symmetry-mismatch'
+    }
+
+    return [pscustomobject]@{
+        Symmetric = (@($failures).Count -eq 0)
+        Failures  = @($failures)
+        TaskName  = [string]$Plan.TaskName
+        TaskPath  = [string]$Plan.TaskPath
+    }
+}
+
+function Get-S6BaselineFromJournal {
+    <#
+      Read-only S7-journal baseline loader for S6 post-reboot diffing.
+      Verifies the hash chain via Test-JournalChain first and fails closed
+      (ChainValid=$false) if the prior journal is tampered or broken.
+    #>
+    param([AllowNull()][string]$Path = $null)
+
+    $found = $false
+    $chainValid = $true
+    $baselineUtc = $null
+    $baselineEnrollments = 0
+    $reason = 'no-prior-journal'
+
+    if (-not [string]::IsNullOrWhiteSpace($Path) -and (Test-Path -LiteralPath $Path)) {
+        $found = $true
+        $chain = Test-JournalChain -Path $Path
+        if (-not $chain.Valid) {
+            $chainValid = $false
+            $reason = ('tampered-or-broken-chain: ' + $chain.Reason)
+        }
+        else {
+            $rawLines = @(Get-Content -LiteralPath $Path -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
+            foreach ($ln in $rawLines) {
+                $rec = $ln | ConvertFrom-Json
+                if ([string]$rec.phase -eq 'S6' -and [string]$rec.action -eq 'post-reboot-watch-audit') {
+                    $baselineUtc = [string]$rec.ts
+                    if ([string]$rec.prior_value -match 'enrollments=(\d+)') {
+                        $baselineEnrollments = [int]$Matches[1]
+                    }
+                    $reason = 'verified-s6-baseline'
+                }
+            }
+            if ($null -eq $baselineUtc -and $rawLines.Count -gt 0) {
+                $lastRec = $rawLines[$rawLines.Count - 1] | ConvertFrom-Json
+                $baselineUtc = [string]$lastRec.ts
+                $reason = 'verified-journal-tail-baseline'
+            }
+        }
+    }
+
+    return [pscustomobject]@{
+        Found                   = $found
+        Path                    = $Path
+        ChainValid              = $chainValid
+        BaselineUtc             = $baselineUtc
+        BaselineEnrollmentCount = $baselineEnrollments
+        Reason                  = $reason
+    }
+}
+
 function Get-PostRebootWatchState {
     <#
       Read-only collector for S6 post-reboot evidence: OS LastBootUpTime via
@@ -7645,7 +7759,8 @@ function Get-PostRebootWatchState {
     #>
     param(
         [AllowNull()][string]$BaselineUtc = $null,
-        [int]$BaselineEnrollmentCount = 0
+        [int]$BaselineEnrollmentCount = 0,
+        [bool]$BaselineChainValid = $true
     )
 
     $readErrors  = @()
@@ -7723,6 +7838,7 @@ function Get-PostRebootWatchState {
 
     return Compare-PostRebootEvidence `
         -BootInfoReadable $bootReadable -BaselineUtc $BaselineUtc -LastBootUtc $lastBootUtc `
+        -BaselineChainValid $BaselineChainValid `
         -BaselineEnrollmentCount $BaselineEnrollmentCount -CurrentEnrollmentCount $enrollCount `
         -EnterpriseMgmtTaskCount $emTaskCount -DcsvcRunning $dcsvcRun -ImePresent $imePresent `
         -MdmEnrollSuccessEvents $ev75 -MdmEnrollFailureEvents $ev76 `
@@ -9082,17 +9198,28 @@ function Invoke-Phase {
             Write-Status -Status 'OK' -PhaseId 'S4' -Message 'S4 read-only safety audit complete (zero BitLocker/TPM/BIOS mutations; destructive companion actions require verified recovery-key escrow and human confirmation per docs/COMPANION-ACTIONS.md)'
         }
         'S6' {
-            # S6-01: read-only post-reboot evidence & opt-in bounded watch plan.
+            # S6-01/S6-02: read-only post-reboot evidence, S7 journal baseline diff & opt-in bounded watch plan.
             # Placed after 'S4' in switch so legacy S1/S2/S10/S5 slice tests remain bounded.
-            $s6 = Get-PostRebootWatchState
+            $priorJournalPath = $null
+            if ($null -ne $Journal -and -not [string]::IsNullOrWhiteSpace([string]$Journal.Path)) {
+                $jDir = Split-Path -Parent $Journal.Path
+                if (Test-Path -LiteralPath $jDir) {
+                    $priors = @(Get-ChildItem -LiteralPath $jDir -Filter 'journal-*.jsonl' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $Journal.Path } | Sort-Object Name -Descending)
+                    if ($priors.Count -gt 0) { $priorJournalPath = $priors[0].FullName }
+                }
+            }
+            $baseline = Get-S6BaselineFromJournal -Path $priorJournalPath
+            $s6 = Get-PostRebootWatchState -BaselineUtc $baseline.BaselineUtc -BaselineEnrollmentCount $baseline.BaselineEnrollmentCount -BaselineChainValid $baseline.ChainValid
             $watchPlan = Get-WatchTaskPlan -ScriptPath $PSCommandPath
+            $watchSym = Test-WatchTaskSymmetry -Plan $watchPlan
 
             Write-Output ''
             Write-Output '=== S6 POST-REBOOT EVIDENCE & BOUNDED WATCH PLAN (read-only) ==='
+            Write-Output ("  baseline      : found={0}   chainValid={1}   reason={2}" -f $baseline.Found, $baseline.ChainValid, $baseline.Reason)
             Write-Output ("  boot readable : {0}   last boot UTC: {1}" -f $(if ($s6.BootInfoReadable) { 'yes' } else { 'NO (UNKNOWN)' }), $(if ($s6.LastBootUtc) { $s6.LastBootUtc } else { '(unavailable)' }))
             Write-Output ("  reboot proved : {0}   enrollments: {1}   EnterpriseMgmt tasks: {2}" -f $s6.RebootVerified, $s6.CurrentEnrollmentCount, $s6.EnterpriseMgmtTaskCount)
             Write-Output ("  channels      : dcsvcRunning={0}   imePresent={1}   MDM Event75={2}   Event76={3}" -f $s6.DcsvcRunning, $s6.ImePresent, $s6.MdmEnrollSuccessEvents, $s6.MdmEnrollFailureEvents)
-            Write-Output ("  watch task    : installed={0}   name={1}{2}" -f $s6.WatchTaskInstalled, $watchPlan.TaskPath, $watchPlan.TaskName)
+            Write-Output ("  watch task    : installed={0}   symmetry={1}   name={2}{3}" -f $s6.WatchTaskInstalled, $(if ($watchSym.Symmetric) { 'PASS' } else { 'FAIL' }), $watchPlan.TaskPath, $watchPlan.TaskName)
             Write-Output ("  verdict       : {0}" -f $s6.Verdict)
             Write-Output ("  {0}" -f $s6.Reason)
             Write-Output ("  POST-REBOOT   : {0}" -f $s6.PostRebootCaveat)
@@ -9109,10 +9236,13 @@ function Invoke-Phase {
                 prior_value = ('verdict={0};reboot={1};enrollments={2};ev75={3};ev76={4};watch={5}' -f $s6.Verdict, $s6.RebootVerified, $s6.CurrentEnrollmentCount, $s6.MdmEnrollSuccessEvents, $s6.MdmEnrollFailureEvents, $s6.WatchTaskInstalled)
                 prior_value_kind = 'post-reboot-evidence'; prior_value_restorable = $false
                 sig_status = 'NOT-APPLICABLE'; error_code = $null
-                note = ('patterns-loaded={0};watch-created=false' -f @($script:S6RogueDevicePatterns).Count)
+                note = ('patterns-loaded={0};watch-created=false;watch-symmetry={1};baseline-chain={2}' -f @($script:S6RogueDevicePatterns).Count, $watchSym.Symmetric, $baseline.ChainValid)
             } | Out-Null
 
-            if ($s6.Verdict -eq 'UNKNOWN') {
+            if ($s6.Verdict -eq 'BASELINE-CHAIN-INVALID') {
+                Write-Status -Status 'REFUSED' -PhaseId 'S6' -Message 'prior baseline journal failed hash-chain verification (fail-closed)'
+            }
+            elseif ($s6.Verdict -eq 'UNKNOWN') {
                 Write-Status -Status 'NOT RUN' -PhaseId 'S6' -Message 'post-reboot evidence UNKNOWN - not clean'
             }
             else {

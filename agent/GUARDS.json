@@ -845,6 +845,20 @@
       "status": "PASSING",
       "clause": "§8 S6, §17.4",
       "where": "tests/test_s6_watch.py::S6PostRebootWatchTest (15 tests, 8/8 mutation) - pins Compare-PostRebootEvidence 5 states & reboot proof, MDM Event 75/76 + CIM boot-time probe, opt-in bounded watch-task plan with single-command Unregister-ScheduledTask symmetry (R-0072), and read-only Audit safety"
+    },
+    {
+      "id": "G-111",
+      "pid": "PB-0137",
+      "status": "PASSING",
+      "clause": "§17.2, G-005, §6.10",
+      "where": "tests/test_s6_watch.py::S6ExitFixtureHarnessTest::test_s6_baseline_journal_redacts_synthetic_jwt_and_prt_material - pins runtime-constructed JWT redaction without tripping V-080/RealRepoCleanTest and contiguous fail-closed condition+verdict assertions"
+    },
+    {
+      "id": "G-112",
+      "pid": "PB-0138",
+      "status": "PASSING",
+      "clause": "§8 S6 EXIT, §8 S7",
+      "where": "tests/test_s6_watch.py::S6ExitFixtureHarnessTest (14 tests, 8/8 mutation) - pins Get-S6BaselineFromJournal fail-closed hash-chain check, all S6 recurrence channels (certs/policies/NGC/PRT/device-code), Test-WatchTaskSymmetry, and byte-identical disposable watch install/remove round-trip"
     }
   ],
   "version": 1

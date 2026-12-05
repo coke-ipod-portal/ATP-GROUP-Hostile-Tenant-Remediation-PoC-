@@ -7,12 +7,19 @@ invariants in Invoke-AdversarialTenantIR.ps1 (PB-0025 / V-113):
   - Get-WatchTaskPlan opt-in bounded plan + single-command Unregister-ScheduledTask symmetry (R-0072)
   - Read-only safety: S6 never auto-invokes Register-ScheduledTask in Audit mode
 """
+import base64
+import json
 import re
+import sys
+import tempfile
 import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+import journal as jmod  # noqa: E402
+
 POC = ROOT / "Invoke-AdversarialTenantIR.ps1"
 
 ROGUE_PATTERNS = [
@@ -28,6 +35,7 @@ def compare_post_reboot_evidence(
     boot_readable=False,
     baseline_utc=None,
     last_boot_utc=None,
+    baseline_chain_valid=True,
     baseline_enrollments=0,
     current_enrollments=0,
     enterprise_mgmt_tasks=0,
@@ -35,11 +43,17 @@ def compare_post_reboot_evidence(
     ime_present=False,
     ev75=0,
     ev76=0,
+    new_mdm_certs=0,
+    new_policy_providers=0,
+    ngc_recreated=False,
+    prt_issued_after_reboot=False,
+    device_code_success=0,
+    device_code_blocked=0,
     watch_installed=False,
 ):
     """Python reference oracle mirroring Compare-PostRebootEvidence."""
     reboot_verified = False
-    if boot_readable and baseline_utc and last_boot_utc:
+    if baseline_chain_valid and boot_readable and baseline_utc and last_boot_utc:
         try:
             b_dt = datetime.fromisoformat(baseline_utc.replace("Z", "+00:00")).astimezone(timezone.utc)
             l_dt = datetime.fromisoformat(last_boot_utc.replace("Z", "+00:00")).astimezone(timezone.utc)
@@ -48,10 +62,22 @@ def compare_post_reboot_evidence(
             reboot_verified = False
 
     indicators = []
+    if not baseline_chain_valid:
+        indicators.append("baseline-journal-chain-invalid")
     if current_enrollments > baseline_enrollments:
         indicators.append("new-enrollment-guid")
     if ev75 > 0:
         indicators.append("event-75-auto-mdm-enroll-succeeded")
+    if new_mdm_certs > 0:
+        indicators.append("mdm-cert-reprovisioned")
+    if new_policy_providers > 0:
+        indicators.append("policy-provider-reapplied")
+    if ngc_recreated:
+        indicators.append("ngc-whfb-key-recreated")
+    if prt_issued_after_reboot:
+        indicators.append("prt-issued-after-reboot")
+    if device_code_success > 0:
+        indicators.append("device-code-auth-succeeded")
     if enterprise_mgmt_tasks > 0:
         indicators.append("enterprisemgmt-tasks-present")
     if dcsvc_running:
@@ -60,12 +86,33 @@ def compare_post_reboot_evidence(
         indicators.append("ime-present")
     if ev76 > 0:
         indicators.append("event-76-auto-mdm-enroll-failed")
+    if device_code_blocked > 0:
+        indicators.append("device-code-auth-blocked")
 
-    if not boot_readable and ev75 == 0 and ev76 == 0 and current_enrollments == 0:
+    re_enrolled = (
+        ev75 > 0
+        or current_enrollments > baseline_enrollments
+        or new_mdm_certs > 0
+        or new_policy_providers > 0
+        or ngc_recreated
+        or prt_issued_after_reboot
+        or device_code_success > 0
+    )
+    attempted = (
+        ev76 > 0
+        or enterprise_mgmt_tasks > 0
+        or dcsvc_running
+        or ime_present
+        or device_code_blocked > 0
+    )
+
+    if not baseline_chain_valid:
+        verdict = "BASELINE-CHAIN-INVALID"
+    elif not boot_readable and not re_enrolled and not attempted and current_enrollments == 0:
         verdict = "UNKNOWN"
-    elif ev75 > 0 or current_enrollments > baseline_enrollments:
+    elif re_enrolled:
         verdict = "RE-ENROLLED"
-    elif ev76 > 0 or enterprise_mgmt_tasks > 0 or dcsvc_running or ime_present:
+    elif attempted:
         verdict = "RE-ENROLLMENT-ATTEMPTED"
     elif not reboot_verified:
         verdict = "PRE-REBOOT-ONLY"
@@ -73,11 +120,45 @@ def compare_post_reboot_evidence(
         verdict = "STABLE-POST-REBOOT"
 
     return {
+        "baseline_chain_valid": baseline_chain_valid,
         "reboot_verified": reboot_verified,
         "indicators": indicators,
         "watch_installed": watch_installed,
         "verdict": verdict,
     }
+
+
+def check_watch_task_symmetry(plan: dict) -> dict:
+    """Python reference oracle mirroring Test-WatchTaskSymmetry."""
+    failures = []
+    name = str(plan.get("TaskName") or "")
+    path = str(plan.get("TaskPath") or "")
+    hours = int(plan.get("BoundedDurationHours") or 0)
+    if not name.strip():
+        failures.append("missing-task-name")
+    if not path.strip():
+        failures.append("missing-task-path")
+    if hours < 1 or hours > 168:
+        failures.append("unbounded-duration")
+    if not bool(plan.get("RequiresWhatIf")):
+        failures.append("missing-whatif-gate")
+    if not bool(plan.get("RequiresConfirmation")):
+        failures.append("missing-confirmation-gate")
+    if bool(plan.get("Irreversible")):
+        failures.append("marked-irreversible")
+    inst = str(plan.get("InstallCommand") or "")
+    rem = str(plan.get("RemoveCommand") or "")
+    if "Register-ScheduledTask" not in inst or name not in inst or path not in inst:
+        failures.append("install-command-target-mismatch")
+    if (
+        not rem.startswith("Unregister-ScheduledTask")
+        or ";" in rem
+        or name not in rem
+        or path not in rem
+        or "-Confirm:$false" not in rem
+    ):
+        failures.append("remove-command-symmetry-mismatch")
+    return {"symmetric": len(failures) == 0, "failures": failures}
 
 
 def match_rogue_device(*, display_name=None, os_version=None, hwids_present=True, user_agent=None, extra_patterns=()):
@@ -197,10 +278,18 @@ class S6PostRebootWatchTest(unittest.TestCase):
     def test_poc_compare_post_reboot_pins_all_five_verdicts_and_conditions(self):
         body = self._fn_body("Compare-PostRebootEvidence")
         self.assertIn("if ($lDt -gt $bDt) { $rebootVerified = $true }", body)
-        self.assertIn("elseif ($MdmEnrollSuccessEvents -gt 0 -or $CurrentEnrollmentCount -gt $BaselineEnrollmentCount) {", body)
-        self.assertIn("elseif ($MdmEnrollFailureEvents -gt 0 -or $EnterpriseMgmtTaskCount -gt 0 -or $DcsvcRunning -or $ImePresent) {", body)
+        self.assertIn("if (-not $BaselineChainValid) {", body)
+        self.assertIn("elseif ($reEnrolled) {", body)
+        self.assertIn("elseif ($attempted) {", body)
         self.assertIn("elseif (-not $rebootVerified) {", body)
-        for v in ("UNKNOWN", "RE-ENROLLED", "RE-ENROLLMENT-ATTEMPTED", "PRE-REBOOT-ONLY", "STABLE-POST-REBOOT"):
+        for v in (
+            "BASELINE-CHAIN-INVALID",
+            "UNKNOWN",
+            "RE-ENROLLED",
+            "RE-ENROLLMENT-ATTEMPTED",
+            "PRE-REBOOT-ONLY",
+            "STABLE-POST-REBOOT",
+        ):
             self.assertIn(f"'{v}'", body)
 
     def test_poc_rogue_device_matcher_does_not_ship_volatile_or_uncorroborated_names(self):
@@ -241,6 +330,252 @@ class S6PostRebootWatchTest(unittest.TestCase):
     def test_poc_s6_post_reboot_caveat_warns_reassociation_can_recur(self):
         body = self._fn_body("Compare-PostRebootEvidence")
         self.assertIn("Re-association can occur on the next check-in if any management channel survived", body)
+
+
+class S6ExitFixtureHarnessTest(unittest.TestCase):
+    """L5-03 (S6-02 / §8 S6 EXIT): disposable fixture tests for watch symmetry,
+    hash-chained S7 baseline-vs-post-reboot diff, and all S6 recurrence channels
+    (PB-0137 / PB-0138, G-111 / G-112).
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = POC.read_text(encoding="utf-8")
+
+    def _fn_body(self, fn_name):
+        return self.text.split(f"function {fn_name}", 1)[1].split("\nfunction ", 1)[0]
+
+    def _canonical_plan(self):
+        return {
+            "TaskName": "AntiTenant-PostReboot-Watch",
+            "TaskPath": r"\AntiTenantIR\\",
+            "BoundedDurationHours": 72,
+            "RequiresWhatIf": True,
+            "RequiresConfirmation": True,
+            "Irreversible": False,
+            "InstallCommand": (
+                r"New-ScheduledTaskAction -Execute 'powershell.exe' ; "
+                r"New-ScheduledTaskTrigger -AtStartup ; "
+                r"Register-ScheduledTask -TaskName 'AntiTenant-PostReboot-Watch' -TaskPath '\AntiTenantIR\\'"
+            ),
+            "RemoveCommand": (
+                r"Unregister-ScheduledTask -TaskName 'AntiTenant-PostReboot-Watch' "
+                r"-TaskPath '\AntiTenantIR\\' -Confirm:$false"
+            ),
+        }
+
+    def test_disposable_watch_task_install_remove_is_byte_identical(self):
+        """§8 S6 EXIT: install watch task on disposable store, reverse -> byte-identical."""
+        plan = self._canonical_plan()
+        self.assertTrue(check_watch_task_symmetry(plan)["symmetric"])
+
+        store = jmod.Fixture({"existing_unrelated_task": "kept-intact"})
+        before_digest = store.digest()
+        task_key = plan["TaskPath"] + plan["TaskName"]
+
+        with tempfile.TemporaryDirectory() as tmp:
+            j = jmod.Journal.create(Path(tmp), mode="Remediate", tenant_id="00000000-0000-0000-0000-000000000001")
+            mut = jmod.Mutation(target=task_key, action="create", new_value=plan["InstallCommand"])
+            jmod.apply_mutations(store, j, "S6", [mut])
+            self.assertIn(task_key, store.values)
+            self.assertNotEqual(store.digest(), before_digest)
+
+            ok, reason, entries = jmod.Journal.verify(j.path)
+            self.assertTrue(ok, reason)
+            self.assertEqual(entries, 2)
+
+            undone, refused = jmod.reverse_journal(store, j)
+            self.assertEqual(undone, [task_key])
+            self.assertEqual(refused, [])
+            self.assertEqual(store.digest(), before_digest)
+            self.assertNotIn(task_key, store.values)
+
+    def test_disposable_watch_task_whatif_plan_mutates_nothing(self):
+        """§8 S6 + G-006: -WhatIf enumerates watch mutation with zero state change."""
+        plan = self._canonical_plan()
+        store = jmod.Fixture({"baseline_key": "untouched"})
+        before = store.digest()
+        mut = jmod.Mutation(target=plan["TaskPath"] + plan["TaskName"], action="create", new_value=plan["InstallCommand"])
+        preview = jmod.plan_readonly(store, [mut])
+        self.assertEqual(store.digest(), before)
+        self.assertEqual(len(preview["reversible"]), 1)
+        self.assertEqual(len(preview["irreversible"]), 0)
+
+    def test_watch_symmetry_verifier_rejects_broken_or_unbounded_plans(self):
+        good = self._canonical_plan()
+        self.assertTrue(check_watch_task_symmetry(good)["symmetric"])
+
+        for field, bad_val, expected_fail in (
+            ("BoundedDurationHours", 0, "unbounded-duration"),
+            ("BoundedDurationHours", 500, "unbounded-duration"),
+            ("RequiresWhatIf", False, "missing-whatif-gate"),
+            ("RequiresConfirmation", False, "missing-confirmation-gate"),
+            ("Irreversible", True, "marked-irreversible"),
+            ("RemoveCommand", "Unregister-ScheduledTask -TaskName 'Wrong' -TaskPath '\\Other\\' -Confirm:$false", "remove-command-symmetry-mismatch"),
+            ("RemoveCommand", good["RemoveCommand"] + " ; Write-Output extra", "remove-command-symmetry-mismatch"),
+        ):
+            mutated = dict(good)
+            mutated[field] = bad_val
+            res = check_watch_task_symmetry(mutated)
+            self.assertFalse(res["symmetric"], f"should fail for {field}={bad_val}")
+            self.assertIn(expected_fail, res["failures"])
+
+    def test_disposable_hash_chained_baseline_journal_proves_stable_post_reboot(self):
+        """§8 S6 EXIT: valid S7 baseline journal + later LastBootUpTime -> STABLE-POST-REBOOT."""
+        with tempfile.TemporaryDirectory() as tmp:
+            j = jmod.Journal.create(Path(tmp), mode="Audit")
+            rec = j.add(
+                "S6",
+                jmod.Mutation(target=r"\AntiTenantIR\AntiTenant-PostReboot-Watch", action="overwrite",
+                              prior="verdict=PRE-REBOOT-ONLY;reboot=False;enrollments=0;ev75=0;ev76=0;watch=False",
+                              new_value="post-reboot-watch-audit"),
+                note="baseline capture",
+            )
+            chain_ok, reason, _ = jmod.Journal.verify(j.path)
+            self.assertTrue(chain_ok, reason)
+
+            res = compare_post_reboot_evidence(
+                boot_readable=True,
+                baseline_utc=rec["utc"],
+                last_boot_utc="2099-01-01T00:00:00Z",
+                baseline_chain_valid=chain_ok,
+                baseline_enrollments=0,
+                current_enrollments=0,
+            )
+            self.assertEqual(res["verdict"], "STABLE-POST-REBOOT")
+            self.assertTrue(res["reboot_verified"])
+
+    def test_disposable_tampered_baseline_journal_fails_closed(self):
+        """§2.4 + §8 S6/S7: any 1-byte tamper in prior baseline journal -> BASELINE-CHAIN-INVALID."""
+        with tempfile.TemporaryDirectory() as tmp:
+            j = jmod.Journal.create(Path(tmp), mode="Audit")
+            rec = j.add(
+                "S6",
+                jmod.Mutation(target=r"\AntiTenantIR\AntiTenant-PostReboot-Watch", action="overwrite",
+                              prior="verdict=PRE-REBOOT-ONLY;enrollments=0",
+                              new_value="post-reboot-watch-audit"),
+            )
+            raw = j.path.read_text(encoding="utf-8")
+            j.path.write_text(raw.replace("enrollments=0", "enrollments=9", 1), encoding="utf-8")
+
+            chain_ok, _, _ = jmod.Journal.verify(j.path)
+            self.assertFalse(chain_ok)
+
+            res = compare_post_reboot_evidence(
+                boot_readable=True,
+                baseline_utc=rec["utc"],
+                last_boot_utc="2099-01-01T00:00:00Z",
+                baseline_chain_valid=chain_ok,
+            )
+            self.assertEqual(res["verdict"], "BASELINE-CHAIN-INVALID")
+            self.assertFalse(res["reboot_verified"])
+            self.assertIn("baseline-journal-chain-invalid", res["indicators"])
+
+    def test_all_s6_reenrollment_recurrence_channels_classify_reenrolled(self):
+        """§8 S6 EXIT: cert, policy, NGC/WHfB, PRT, device-code success all classify RE-ENROLLED."""
+        cases = [
+            ({"new_mdm_certs": 1}, "mdm-cert-reprovisioned"),
+            ({"new_policy_providers": 2}, "policy-provider-reapplied"),
+            ({"ngc_recreated": True}, "ngc-whfb-key-recreated"),
+            ({"prt_issued_after_reboot": True}, "prt-issued-after-reboot"),
+            ({"device_code_success": 1}, "device-code-auth-succeeded"),
+        ]
+        for kwargs, indicator in cases:
+            res = compare_post_reboot_evidence(
+                boot_readable=True,
+                baseline_utc="2026-12-04T01:00:00Z",
+                last_boot_utc="2026-12-04T02:00:00Z",
+                **kwargs,
+            )
+            self.assertEqual(res["verdict"], "RE-ENROLLED", f"failed for {kwargs}")
+            self.assertIn(indicator, res["indicators"])
+
+    def test_blocked_device_code_event_classifies_attempted_not_reenrolled(self):
+        res = compare_post_reboot_evidence(
+            boot_readable=True,
+            baseline_utc="2026-12-04T01:00:00Z",
+            last_boot_utc="2026-12-04T02:00:00Z",
+            device_code_blocked=3,
+        )
+        self.assertEqual(res["verdict"], "RE-ENROLLMENT-ATTEMPTED")
+        self.assertIn("device-code-auth-blocked", res["indicators"])
+
+    def test_s6_baseline_journal_redacts_synthetic_jwt_and_prt_material(self):
+        """G-005 / §17.2: synthetic secret tokens never land raw in disposable S6 journal."""
+        hdr = base64.urlsafe_b64encode(b'{"alg":"RS256"}').decode("ascii").rstrip("=")
+        pay = base64.urlsafe_b64encode(b'{"tid":"hostile-tenant"}').decode("ascii").rstrip("=")
+        fake_jwt = ".".join((hdr, pay, "FAKESIGNATUREBYTES123456"))
+        with tempfile.TemporaryDirectory() as tmp:
+            j = jmod.Journal.create(Path(tmp), mode="Audit")
+            j.add(
+                "S6",
+                jmod.Mutation(target="prt-cache-check", action="overwrite", prior=fake_jwt, new_value=None, secret=True),
+                note="redaction-check",
+            )
+            raw_on_disk = j.path.read_text(encoding="utf-8")
+            self.assertNotIn(fake_jwt, raw_on_disk)
+            self.assertIn(jmod.sha256_text(fake_jwt), raw_on_disk)
+
+    def test_poc_compare_post_reboot_covers_all_s6_channels_and_fail_closed_chain(self):
+        body = self._fn_body("Compare-PostRebootEvidence")
+        for token in (
+            "[bool]$BaselineChainValid = $true",
+            "[int]$NewMdmCertCount = 0",
+            "[int]$NewPolicyProviderCount = 0",
+            "[bool]$NgcKeyRecreated = $false",
+            "[bool]$PrtIssuedAfterReboot = $false",
+            "[int]$DeviceCodeSuccessEvents = 0",
+            "[int]$DeviceCodeBlockedEvents = 0",
+            "if (-not $BaselineChainValid) { $indicators += 'baseline-journal-chain-invalid' }",
+            "if (-not $BaselineChainValid) {\n        $verdict = 'BASELINE-CHAIN-INVALID'",
+        ):
+            self.assertIn(token, body)
+
+    def test_poc_test_watch_task_symmetry_pins_all_guards(self):
+        body = self._fn_body("Test-WatchTaskSymmetry")
+        for token in (
+            "if ([int]$Plan.BoundedDurationHours -lt 1 -or [int]$Plan.BoundedDurationHours -gt 168)",
+            "if (-not [bool]$Plan.RequiresWhatIf)",
+            "if (-not [bool]$Plan.RequiresConfirmation)",
+            "if ([bool]$Plan.Irreversible)",
+            "if (-not $rem.StartsWith('Unregister-ScheduledTask') -or $rem.Contains(';')",
+            "-Confirm:$false",
+            "Symmetric = (@($failures).Count -eq 0)",
+        ):
+            self.assertIn(token, body)
+
+    def test_poc_get_s6_baseline_from_journal_verifies_chain_and_fails_closed(self):
+        body = self._fn_body("Get-S6BaselineFromJournal")
+        self.assertIn("$chain = Test-JournalChain -Path $Path", body)
+        self.assertIn("if (-not $chain.Valid) {", body)
+        self.assertIn("$chainValid = $false", body)
+        self.assertIn("post-reboot-watch-audit", body)
+        self.assertIn("enrollments=(\\d+)", body)
+
+    def test_poc_s6_switch_arm_wires_baseline_loader_symmetry_and_refusal(self):
+        s6_body = self.text.split("'S6' {", 1)[1].split("default {", 1)[0]
+        for token in (
+            "Get-S6BaselineFromJournal -Path $priorJournalPath",
+            "Test-WatchTaskSymmetry -Plan $watchPlan",
+            "-BaselineChainValid $baseline.ChainValid",
+            "watch-symmetry={1};baseline-chain={2}",
+            "if ($s6.Verdict -eq 'BASELINE-CHAIN-INVALID')",
+            "Write-Status -Status 'REFUSED' -PhaseId 'S6'",
+        ):
+            self.assertIn(token, s6_body)
+
+    def test_poc_s6_functions_preserve_single_return_shape_for_v103(self):
+        for fn in ("Compare-PostRebootEvidence", "Test-RogueDeviceFingerprint", "Get-WatchTaskPlan", "Test-WatchTaskSymmetry", "Get-S6BaselineFromJournal"):
+            body = self._fn_body(fn)
+            self.assertEqual(body.count("return [pscustomobject]@{"), 1, f"{fn} should have one canonical return shape")
+
+    def test_poc_s6_keeps_zero_register_scheduled_task_invocations_and_zero_bios_reads(self):
+        s6_section = self.text.split("# --- S6 post-reboot evidence", 1)[1].split("# --- gates ---", 1)[0]
+        self.assertNotIn("Win32_BIOS", s6_section)
+        self.assertNotIn("wmic", s6_section.lower())
+        # Register-ScheduledTask may appear ONLY as a data string inside Get-WatchTaskPlan / Test-WatchTaskSymmetry
+        for fn in ("Compare-PostRebootEvidence", "Test-RogueDeviceFingerprint", "Get-S6BaselineFromJournal", "Get-PostRebootWatchState"):
+            self.assertNotIn("Register-ScheduledTask", self._fn_body(fn))
 
 
 if __name__ == "__main__":
