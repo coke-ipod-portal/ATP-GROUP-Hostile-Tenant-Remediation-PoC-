@@ -8,6 +8,17 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 68 — Lap 6 `L6-04` R-Cycle per §7.4)
+- **Lap 6 R-Cycle & 30-day cohort rotation (`agent/RESEARCH.jsonl`, `tests/test_sitrep.py`, `tests/test_research_currency.py`).**
+  Rotated the 8-claim `2027-01-03` cohort (`R-0043`, `R-0047`, `R-0048`, `R-0060`,
+  `R-0061`, `R-0067`, `R-0071`, `R-0075`) to `2027-01-04` and recorded `R-0076`
+  (L2, `2026-12-05` -> `2027-01-04`) covering MC1509780 (published `2026-10-15`,
+  effective `2027-01-15`), Microsoft Learn Intune endpoints (`2026-08-21`), and
+  Huntress/Howler Cell Entra/Intune management-plane abuse corroboration. Added
+  `ResearchRCycleLap6Test` (+2 -> **775 tests OK**), `PB-0145`, and `G-119`
+  (120 guards PASSING); logged turn 68 (`drift: 0`) and regenerated
+  `validation/records.json`.
+
 ### Added (turn 67 — Lap 6 `L6-03` S8 / Linux CI & Machine-Derived SITREP per §8 S8 & §13.0)
 - **Linux CI workflow (`.github/workflows/validate.yml`).** Added `ubuntu-latest`
   workflow running `tools/state.py`, `tools/validate.py` (with `VERDICT: GREEN`

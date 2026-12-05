@@ -10,10 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S8 / Lap 6** (**`L6-03` S8 Linux CI & Machine-Derived SITREP DONE
-  (turn 67)**; `L6-02` S8 Playbook `STABLE` Compaction turn 66; `L6-01` S7 EXIT
-  READY & Turn-65 §6.10 calibration turn 65; S9 Lap 5 wrap turn 64; S1/S3/S10/
-  S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L6-04` Lap 6 R-Cycle**).
+- cursor: **S8 / Lap 6** (**`L6-04` Lap 6 R-Cycle DONE (turn 68)**; `L6-03` S8
+  Linux CI & Machine-Derived SITREP turn 67; `L6-02` S8 Playbook `STABLE`
+  Compaction turn 66; `L6-01` S7 EXIT READY & Turn-65 §6.10 calibration turn 65;
+  S9 Lap 5 wrap turn 64; S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY;
+  next: **`L6-05` S9 Lap 6 Wrap & Lap 7 Rollover**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -55,8 +56,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     reversible vs irreversible `-WhatIf` split, and byte-identical multi-store
     newest-first disposable rollback symmetry verified in
     `tests/test_s7_rollback.py`, 8/8 mutation; Windows store writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 773 tests OK; 119 guards all
-    PASSING; playbook `ACTIVE` 31 entries / 44.8 KB <= 64 KB cap with 112
+  - **S8**: Strong (`tools/validate.py` 55 checks; 775 tests OK; 120 guards all
+    PASSING; playbook `ACTIVE` 32 entries / 46.2 KB <= 64 KB cap with 112
     `STABLE` guarded entries; Linux CI `validate.yml` with zero-step guard +
     `tools/sitrep.py` machine-derived SITREP; `pwsh` and
     `tree-sitter-powershell` absent in sandbox).
@@ -161,6 +162,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 68 (2026-12-05Taa0000, ADOPT / R): **drift 0** — all components zero
+  (`L6-04` Lap 6 R-Cycle: rotated 2027-01-03 8-claim cohort to 2027-01-04,
+  recorded `R-0076` L2 [MC1509780, Learn Intune endpoints, Huntress/Howler Cell],
+  added `ResearchRCycleLap6Test` +2 -> 775, `PB-0145`, `G-119`)
 - turn 67 (2026-12-04Tap0000, ADOPT / S8): **drift 0** — all components zero
   (`L6-03` S8 Linux CI & Machine-Derived SITREP: added
   `.github/workflows/validate.yml` with zero-step guard, `tools/sitrep.py`

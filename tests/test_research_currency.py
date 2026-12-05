@@ -215,8 +215,8 @@ class ResearchCurrencyAndSupersessionTest(unittest.TestCase):
         self.assertIn("enterpriseregistration.windows.net", flat)
 
     def test_expiring_within_helper_identifies_upcoming_30_day_rotations(self):
-        # Evaluated deterministically at 2026-12-04: R-0007 and R-0037 expire 2026-12-18 (14d).
-        upcoming = expiring_within(self.claims, dt.date(2026, 12, 4), days=30)
+        # Evaluated deterministically at 2026-12-05: R-0007 and R-0037 expire 2026-12-18 (13d); R-0067 rotated to 2027-01-04 (30d).
+        upcoming = expiring_within(self.claims, dt.date(2026, 12, 5), days=30)
         self.assertIn("R-0007", upcoming)
         self.assertIn("R-0037", upcoming)
         self.assertIn("R-0067", upcoming)

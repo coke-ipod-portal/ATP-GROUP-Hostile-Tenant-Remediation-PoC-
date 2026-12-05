@@ -1,0 +1,30 @@
+{
+  "turn": "68",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0145",
+        "sig": "s5_s8_lap6_rcycle_cohort_mc1509780_denylist_v1",
+        "kind": "STRATEGY",
+        "scope": ["S5", "S1", "S6", "S8"],
+        "severity": "MED",
+        "status": "ACTIVE",
+        "trigger": "Lap 6 R-Cycle (L6-04) rotating 2027-01-03 30-day cohort and checking §7.4 Entra/Intune management-plane abuse, MC1509780, and S5 denylist currency",
+        "wrong_assumption": "Treating MC1509780 CNAME deprecation (2027-01-15) as removing Windows MDM-only enrollment or assuming 2027-01-03 cohort claims remain current without re-verification",
+        "root_cause": "MC1509780 retires only EnterpriseEnrollment DNS CNAME auto-discovery for Windows MDM-only enrollment while preserving manual discovery.svc; Nov 2026 Broker+DRS+python-requests/2.32.5 campaign (468 devices / 305 orgs) and S5 endpoints require explicit 30-day R-Cycle verification",
+        "correction": "Rotate the 8-claim 30-day cohort to 2027-01-04, record R-0076 (L2) with MC1509780, Learn Intune endpoints, and Huntress/Howler Cell corroboration, and guard both in ResearchRCycleLap6Test",
+        "oracle": "python3 -m unittest tests.test_sitrep.ResearchRCycleLap6Test -v",
+        "guard": "tests/test_sitrep.py::ResearchRCycleLap6Test",
+        "src": ["R-0076"],
+        "helpful": 1,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

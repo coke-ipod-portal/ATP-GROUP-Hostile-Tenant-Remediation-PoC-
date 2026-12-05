@@ -901,6 +901,14 @@
       "status": "PASSING",
       "clause": "§8 S8 / §13.0 / L6-03 — Linux CI with zero-step detection and machine-derived SITREP",
       "where": "tests/test_sitrep.py (12 tests: SitrepDerivationTest, SitrepJsonTest, CiWorkflowTest)"
+    },
+    {
+      "id": "G-119",
+      "pid": "PB-0145",
+      "clause": "§7.4",
+      "status": "PASSING",
+      "file": "tests/test_sitrep.py",
+      "symbol": "ResearchRCycleLap6Test"
     }
   ],
   "version": 1

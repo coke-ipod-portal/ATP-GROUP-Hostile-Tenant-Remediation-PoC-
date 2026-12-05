@@ -114,5 +114,31 @@ class CiWorkflowTest(unittest.TestCase):
         self.assertIsNone(re.search(r"gh[pousr]_[A-Za-z0-9]{36,}", wf))
 
 
+class ResearchRCycleLap6Test(unittest.TestCase):
+    def test_r0076_present_valid_l2(self):
+        rows = [
+            json.loads(line)
+            for line in (ROOT / "agent" / "RESEARCH.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        by_id = {r["id"]: r for r in rows}
+        self.assertIn("R-0076", by_id)
+        r76 = by_id["R-0076"]
+        self.assertEqual(r76["status"], "VALID")
+        self.assertEqual(r76["confidence"], "L2")
+        self.assertGreaterEqual(len(r76["sources"]), 2)
+
+    def test_2027_01_03_cohort_rotated(self):
+        cohort = {"R-0043", "R-0047", "R-0048", "R-0060", "R-0061", "R-0067", "R-0071", "R-0075"}
+        rows = [
+            json.loads(line)
+            for line in (ROOT / "agent" / "RESEARCH.jsonl").read_text(encoding="utf-8").splitlines()
+            if line.strip()
+        ]
+        for r in rows:
+            if r["id"] in cohort:
+                self.assertEqual(r["expires_on"], "2027-01-04", r["id"])
+
+
 if __name__ == "__main__":
     unittest.main()
