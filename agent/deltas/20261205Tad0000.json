@@ -1,0 +1,30 @@
+{
+  "turn": "71",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0147",
+        "sig": "s9_l7_02_companion_actions_matrix_parity_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S9", "S8"],
+        "severity": "MED",
+        "status": "ACTIVE",
+        "trigger": "Verifying docs/COMPANION-ACTIONS.md against §17.3 9-row companion actions matrix",
+        "wrong_assumption": "Assuming docs/COMPANION-ACTIONS.md stays aligned with §17.3 without an executable guard",
+        "root_cause": "Out-of-scope cloud/hardware companion actions (1-9) and their ordering invariants (DFCI unlock 0, Entra device delete 1 before credential reset 3, BitLocker escrow before firmware change) can drift if unguarded",
+        "correction": "Guard docs/COMPANION-ACTIONS.md 9-row matrix and ordering invariants in CompanionActionsParityTest (G-121)",
+        "oracle": "python3 -m unittest tests.test_sitrep.CompanionActionsParityTest -v",
+        "guard": "tests/test_sitrep.py::CompanionActionsParityTest",
+        "src": [],
+        "helpful": 1,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

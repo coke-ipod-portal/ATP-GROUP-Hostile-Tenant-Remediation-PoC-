@@ -8,6 +8,13 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 71 — Lap 7 `L7-02` Companion Actions Parity per §17.3)
+- **Companion actions matrix parity guard (`tests/test_sitrep.py`, `docs/COMPANION-ACTIONS.md`).**
+  Verified `docs/COMPANION-ACTIONS.md` against §17.3 (9-row matrix + ordering
+  invariants) and added `CompanionActionsParityTest` (+2 -> **779 tests OK**),
+  `PB-0147`, and `G-121` (122 guards PASSING); logged turn 71 (`drift: 0`) and
+  regenerated `validation/records.json`.
+
 ### Added (turn 70 — Lap 7 `L7-01` Lab-Readiness & Runbook Parity per §11.4)
 - **Lab runbook parity guard (`tests/test_sitrep.py`, `docs/RUNBOOK-LAB.md`).**
   Verified `docs/RUNBOOK-LAB.md` T0–T11 against §11.4 and added

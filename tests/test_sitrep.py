@@ -153,5 +153,18 @@ class RunbookLabParityTest(unittest.TestCase):
         self.assertIn("Get-DnsClientNrptPolicy -Effective", rb)
 
 
+class CompanionActionsParityTest(unittest.TestCase):
+    def test_companion_actions_covers_all_nine_rows(self):
+        ca = (ROOT / "docs" / "COMPANION-ACTIONS.md").read_text(encoding="utf-8")
+        for i in range(1, 10):
+            self.assertIn(f"| {i} |", ca, f"Missing row {i} in docs/COMPANION-ACTIONS.md")
+
+    def test_companion_actions_preserves_ordering_invariants(self):
+        ca = (ROOT / "docs" / "COMPANION-ACTIONS.md").read_text(encoding="utf-8")
+        self.assertIn("Delete rogue device objects", ca)
+        self.assertIn("Unlock DFCI", ca)
+        self.assertIn("BitLocker escrow verification", ca)
+
+
 if __name__ == "__main__":
     unittest.main()

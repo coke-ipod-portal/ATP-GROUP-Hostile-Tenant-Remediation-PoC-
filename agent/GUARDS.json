@@ -917,6 +917,14 @@
       "status": "PASSING",
       "file": "tests/test_sitrep.py",
       "symbol": "RunbookLabParityTest"
+    },
+    {
+      "id": "G-121",
+      "pid": "PB-0147",
+      "clause": "§17.3",
+      "status": "PASSING",
+      "file": "tests/test_sitrep.py",
+      "symbol": "CompanionActionsParityTest"
     }
   ],
   "version": 1
