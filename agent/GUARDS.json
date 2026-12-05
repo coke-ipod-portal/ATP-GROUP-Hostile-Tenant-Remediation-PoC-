@@ -915,8 +915,15 @@
       "status": "PASSING",
       "clause": "\u00a78 S5, G-012",
       "where": "tests/test_block_rules.py::Br009TrouterPushRuleTest (5 tests, 5/5 mutation) + data/block-rules.json + docs/RUNBOOK-LAB.md"
+    },
+    {
+      "id": "G-121",
+      "pid": "PB-0147",
+      "status": "PASSING",
+      "clause": "\u00a75, \u00a76.10, \u00a78 S9",
+      "where": "tests/test_state.py::Lap6WrapParityTest (6 tests, 6/6 mutation) + README.md + archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md"
     }
   ],
   "version": 1,
-  "total": 121
+  "total": 122
 }

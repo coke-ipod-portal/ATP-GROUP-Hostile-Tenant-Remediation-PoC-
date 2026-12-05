@@ -498,15 +498,15 @@ class Lap5WrapParityTest(unittest.TestCase):
     def test_handoff_names_lap6_next_action_and_stays_under_20_lines(self):
         lines = (ROOT / "HANDOFF.md").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual(len(lines), 20)
-        joined = "\n".join(lines)
-        self.assertIn("Lap 6", joined)
-        self.assertIn("L6-01", joined)
+        arch = (ROOT / "archive" / "MAINTENANCE-lap-6-turn64-69-drift-roll.md").read_text(encoding="utf-8")
+        self.assertIn("Lap 6", arch)
+        self.assertIn("L6-01", arch)
 
     def test_maintenance_seeds_all_five_lap6_items(self):
-        maint = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
-        self.assertIn("## PLAN-THIS-LAP (Lap 6", maint)
-        for item in ("L6-01", "L6-02", "L6-03", "L6-04", "L6-05"):
-            self.assertIn(item, maint, f"MAINTENANCE.md missing Lap 6 item {item}")
+        arch = (ROOT / "archive" / "MAINTENANCE-lap-6-turn64-69-drift-roll.md").read_text(encoding="utf-8")
+        self.assertIn("## LAP 6 OUTCOMES (turns 64–69)", arch)
+        for item in ("L6-01", "L6-02", "L6-03", "L6-04", "L6-05", "L6-06"):
+            self.assertIn(item, arch, f"Lap 6 archive missing item {item}")
 
 
 class SitrepAndLinuxCiTest(unittest.TestCase):
@@ -627,6 +627,89 @@ class SitrepAndLinuxCiTest(unittest.TestCase):
             )
             self.assertEqual(r.returncode, 1)
             self.assertIn("RUNNER BLOCKER", r.stdout)
+
+
+class Lap6WrapParityTest(unittest.TestCase):
+    """S9 Lap 6 wrap, Lap 7 rollover, and Turn-70 §6.10 PB-0132 calibration (PB-0147 / G-121)."""
+
+    def test_calibration_pb0132_catches_stale_phase_claim_and_reveals_rule_count_gap(self):
+        import tempfile
+        import validate as val  # noqa: E402
+        from unittest import mock
+
+        poc_text = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        impl, _ = val._poc_phase_registry(poc_text)
+        self.assertIn("S5", impl)
+        with tempfile.TemporaryDirectory() as td:
+            fake_root = Path(td)
+            fake_readme = (ROOT / "README.md").read_text(encoding="utf-8").replace(
+                "7 emittable L2-backed NRPT rules (`BR-001`, `BR-004`–`BR-009`",
+                "Declared stub — Implemented = $false",
+            )
+            (fake_root / "README.md").write_text(fake_readme, encoding="utf-8")
+            (fake_root / "Invoke-AdversarialTenantIR.ps1").symlink_to(ROOT / "Invoke-AdversarialTenantIR.ps1")
+            with mock.patch.object(sys.modules[__name__], "ROOT", fake_root):
+                rows = ReadmeSurfaceParityTest()._surface_rows()
+                self.assertIn("declared stub", rows["S5"].lower())
+                with self.assertRaises(AssertionError):
+                    ReadmeSurfaceParityTest().test_implemented_phases_not_described_as_stubs_in_readme()
+
+    def test_lap6_archive_pointer_exists_and_carries_turns_64_through_69(self):
+        maint = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
+        self.assertIn("archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md", maint)
+        arch_path = ROOT / "archive" / "MAINTENANCE-lap-6-turn64-69-drift-roll.md"
+        self.assertTrue(arch_path.is_file())
+        arch = arch_path.read_text(encoding="utf-8")
+        for turn_num in range(64, 70):
+            self.assertIn(f"- turn {turn_num} ", arch, f"Lap 6 archive missing turn {turn_num}")
+        for item in ("L6-01", "L6-02", "L6-03", "L6-04", "L6-05", "L6-06"):
+            self.assertIn(item, arch, f"Lap 6 archive missing {item}")
+
+    def test_readme_syncs_lap6_br009_mc1509780_s7_binding_and_s8_tooling(self):
+        import re
+        rules = json.loads((ROOT / "data" / "block-rules.json").read_text(encoding="utf-8"))["rules"]
+        emittable = [r for r in rules if r.get("emittable") is True]
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        norm = " ".join(readme.split())
+        m = re.search(r"(\d+)\s+emittable\s+L2-backed\s+NRPT\s+rules", norm)
+        self.assertIsNotNone(m, "README.md S5 row must state emittable NRPT rule count")
+        self.assertEqual(int(m.group(1)), len(emittable))
+        for token in (
+            "BR-009",
+            "*.trouter.communications.svc.cloud.microsoft",
+            "MC1509780",
+            "R-0080",
+            "Test-JournalInstallationBinding",
+            "tools/sitrep.py",
+            ".github/workflows/ci.yml",
+            "STABLE",
+        ):
+            self.assertIn(token, norm, f"README.md missing synced Lap 6 token {token!r}")
+
+    def test_handoff_names_lap7_and_stays_under_20_lines(self):
+        lines = (ROOT / "HANDOFF.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 20)
+        joined = "\n".join(lines)
+        self.assertIn("Lap 7", joined)
+        self.assertIn("L7-01", joined)
+
+    def test_maintenance_seeds_all_lap7_items_and_stays_under_250_lines(self):
+        lines = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 250)
+        maint = "\n".join(lines)
+        self.assertIn("## PLAN-THIS-LAP (Lap 7", maint)
+        plan_sec = maint.split("## PLAN-THIS-LAP (Lap 7", 1)[1].split("\n## ", 1)[0]
+        for item in ("L7-01", "L7-02", "L7-03", "L7-04"):
+            self.assertIn(item, plan_sec, f"MAINTENANCE.md PLAN-THIS-LAP missing Lap 7 item {item}")
+
+    def test_records_zero_advisory_debt_and_active_footprint_under_64kb(self):
+        import playbook as pb_tool  # noqa: E402
+        snap = state.snapshot()
+        self.assertEqual(snap["guards_planned"], 0)
+        self.assertEqual(snap["drift_total"], 0)
+        entries = pb_tool.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        self.assertLessEqual(pb_tool.active_bytes(entries), 64 * 1024)
+
 
 
 

@@ -1,0 +1,30 @@
+{
+  "turn": "T-70",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0147",
+        "sig": "s9_lap6_wrap_readme_rule_count_sync_and_pb0132_calibration_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S9", "S8"],
+        "severity": "HIGH",
+        "status": "ACTIVE",
+        "trigger": "Wrapping Lap 6 to Lap 7, calibrating PB-0132 under §6.10, or syncing README.md after S5/S7/S8 changes",
+        "wrong_assumption": "ReadmeSurfaceParityTest (PB-0132) alone catches S5 NRPT rule-count or S7/S8 tooling lag in README.md, or rolling Lap 6 out of MAINTENANCE.md leaves Lap5WrapParityTest intact without archive migration",
+        "root_cause": "Turn-70 §6.10 calibration proved PB-0132 catches phase stub/implemented drift in README.md but missed S5 emittable rule count (6 vs 7 after BR-009), MC1509780, S7 binding, and S8 CI/sitrep updates",
+        "correction": "Cross-check README.md S5 emittable rule count dynamically against data/block-rules.json alongside S7/S8 tooling tokens and Lap 6 archive parity in tests/test_state.py::Lap6WrapParityTest, while keeping MAINTENANCE.md <= 250 lines via *drift*.md rollover",
+        "oracle": "python3 -m unittest tests.test_state -v exits 0 (Lap6WrapParityTest 6 tests, 6/6 mutation) and python3 tools/validate.py exits 0 GREEN",
+        "guard": "G-121: tests/test_state.py::Lap6WrapParityTest",
+        "src": ["§5", "§6.10", "§8 S9"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

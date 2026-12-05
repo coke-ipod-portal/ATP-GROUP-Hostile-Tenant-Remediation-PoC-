@@ -8,6 +8,30 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 70 — S9 Lap 6 wrap, `README.md` sync, Turn-70 §6.10 `PB-0132` calibration & Lap 7 rollover)
+- **Lap 6 archive & DRIFT rollover (`archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md`,
+  `MAINTENANCE.md`, `HANDOFF.md`).** Archived Lap 6 (`L6-01`–`L6-06`, turns
+  64–69) and rolled turns 64–69 DRIFT to keep `MAINTENANCE.md` compact (~170/250
+  lines); seeded Lap 7 (`L7-01` Jan-03 `R-0061`/`R-0067`/`R-0075` pre-expiry
+  rotation & §7.4 watchlist, `L7-02` Turn-75 calibration & Lap 4/5 `STABLE`
+  compaction, `L7-03` pre-`2027-01-15` `MC1509780`/`BR-009` readiness audit,
+  `L7-04` human-only physical hardware lab & `Q-4`); advanced cursor to
+  `S9 / Lap 7`.
+- **Documentation parity (`README.md`).** Synced S5 (`7 emittable` L2-backed
+  NRPT rules `BR-001`, `BR-004`–`BR-009` incl.
+  `*.trouter.communications.svc.cloud.microsoft` with Teams/Remote Help
+  collateral disclosure), S7 (`Test-JournalInstallationBinding` 4-axis binding &
+  `§8 S7 EXIT READY`), S8 (`STABLE` compaction, `tools/sitrep.py`,
+  `.github/workflows/ci.yml`), and Lap 6 containment/identity-eviction notes
+  (`MC1509780` `R-0081`, corroborated `468`-device ROADtools/GraphSpy `R-0080`).
+- **Turn-70 §6.10 `PB-0132` calibration & Lap 6 wrap guard (`tests/test_state.py::Lap6WrapParityTest`,
+  `agent/deltas/20261205T030000.json`, `agent/GUARDS.json`).** Added 6 tests
+  (-> 785 tests OK, 6/6 mutation kill rate) proving `PB-0132` catches stale
+  phase stub claims, migrating `Lap5WrapParityTest` Lap 6 plan checks to the
+  Lap 6 archive, and enforcing dynamic `README.md` emittable-rule-count, S7/S8
+  tooling, archive, `HANDOFF.md`, `MAINTENANCE.md` (`<= 250` lines), and zero
+  advisory-debt / `<= 64 KB` active-playbook invariants (`PB-0147`, `G-121`).
+
 ### Added (turn 69 — Lap 6 `L6-06` S5 / `BR-009` Intune Trouter Push Containment per §8 S5 & G-012)
 - **Intune push-notification NRPT block (`data/block-rules.json`, `BR-009`).**
   Verified Microsoft Learn Intune Endpoints (Endpoint Set ID 181, TCP 443)
