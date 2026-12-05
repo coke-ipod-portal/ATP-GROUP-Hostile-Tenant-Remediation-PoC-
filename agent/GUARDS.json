@@ -945,6 +945,14 @@
       "clause": "\u00a74.3, \u00a78 S5, \u00a711.4",
       "where": "tests/test_block_rules.py::Mc1509780AndBr009RunbookParityTest (5 tests, 5/5 mutation): T10 rollback removes all 7 AntiTenant-BR-* rules, T3/T6 reflect 7 rules, T7 probes all non-wildcard emittable hosts & NotificationInfra.log, MC1509780 & BR-009 parity across RUNBOOK-LAB.md & COMPANION-ACTIONS.md, R-0081/R-0082 VALID L2",
       "last_verified_turn": 73
+    },
+    {
+      "id": "G-125",
+      "pid": "PB-0151",
+      "status": "PASSING",
+      "clause": "\u00a75, \u00a78 S9",
+      "where": "tests/test_state.py::Lap7WrapParityTest (6 tests, 6/6 mutation): archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md pointer & turns 70-73, README.md Lap 7 deliverables parity, HANDOFF.md <=20 lines Lap 8, MAINTENANCE.md <=250 lines Lap 8, ACTIVE <=40 KB & 0 pending ACTIVE guards, 0 <=29d claims & 0 advisory debt",
+      "last_verified_turn": 74
     }
   ],
   "version": 1,

@@ -8,6 +8,21 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Changed (turn 74 — S9 Lap 7 Wrap & Lap 8 Rollover per §5 / §8 S9)
+- **Lap 7 wrap, `README.md` parity sync, and Lap 8 rollover (`README.md`, `archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md`, `MAINTENANCE.md`, `HANDOFF.md`).**
+  Synchronized `README.md` with Lap 7 deliverables (`GhostCode` Intune
+  persistence `R-0086`, `KB5016061` Event `1032` `R-0083`, `AADSTS530036`
+  cloud protocol tracking `R-0084`, `MC1509780` `discovery.svc` fallback,
+  `BR-009` `NotificationInfra.log` concrete-host verification & full 7-rule
+  `AntiTenant-BR-*` T10 rollback). Archived Lap 7 outcomes (`L7-01`–`L7-04`) and
+  rolled DRIFT turns 70–73 into `archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md`;
+  seeded Lap 8 (`L8-01`..`L8-04`, starting with Turn-75 §6.10 calibration).
+- **Executable S9 parity guard (`tests/test_state.py::Lap7WrapParityTest`, `PB-0151`, `G-125`).**
+  Rolled `Lap6WrapParityTest` Lap-7 checks to the Lap-7 archive and added 6
+  Lap-7 wrap parity tests (`+6 -> 806` tests OK, `6/6` mutation kills); merged
+  `agent/deltas/20261205T070000.json` (`PB-0151`, `151` entries), registered
+  `G-125` (`126` PASSING guards), and regenerated `validation/records.json`.
+
 ### Changed & Hardened (turn 73 — Lap 7 `L7-03` Pre-`2027-01-15` `MC1509780` & `BR-009` Readiness Audit per §4.3 / §8 S5 / §11.4)
 - **Lab runbook & companion-actions alignment (`docs/RUNBOOK-LAB.md`, `docs/COMPANION-ACTIONS.md`).**
   Updated `docs/RUNBOOK-LAB.md` T3, T6, T7, T8, and T10 from the stale two-rule

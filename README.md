@@ -236,18 +236,24 @@ provisioning VLAN. All are companion actions; this tool changes no boot setting.
   absence at `C:\Windows\System32\Recovery` is the healthy state on a registered
   device; `ReAgent.xml` is reported as historical state only, and the PoC is
   restricted by test to `reagentc /info` (never `/disable`).
-- **Lap 6 containment & identity-eviction currency (`MC1509780`, `BR-009`,
-  `R-0080`, `docs/COMPANION-ACTIONS.md` §13):** `MC1509780` (`R-0081`) retires
-  `EnterpriseEnrollment.<domain>` CNAME auto-discovery for Windows MDM-only
-  enrollment on January 15, 2027, while manual `discovery.svc` enrollment and
-  Entra/hybrid join remain active — `BR-001`..`BR-008` blocking remains required
-  both before and after that date. `BR-009` (`R-0082`) adds opt-in NRPT
-  containment for `*.trouter.communications.svc.cloud.microsoft` (Intune push
-  channel for immediate Device actions, Win32 apps, PowerShell scripts, and
-  Remediations) with explicit Microsoft Teams and Remote Help collateral
-  disclosure. Corroborated `R-0080` (`468` rogue devices via ROADtools/GraphSpy)
-  confirms phished PRTs survive password resets, requiring rogue-device deletion
-  before `revokeSignInSessions` and credential rotation.
+- **Lap 6 & Lap 7 containment, firmware, and identity-eviction currency (`MC1509780`,
+  `BR-009`, `R-0080`, `R-0083`–`R-0086`, `docs/COMPANION-ACTIONS.md` §13–§15):**
+  `MC1509780` (`R-0081`) retires `EnterpriseEnrollment.<domain>` CNAME
+  auto-discovery for Windows MDM-only enrollment on January 15, 2027, while
+  manual `discovery.svc` enrollment and Entra/hybrid join remain active —
+  `BR-001`..`BR-008` blocking remains required both before and after that date.
+  `BR-009` (`R-0082`) adds opt-in NRPT containment for
+  `*.trouter.communications.svc.cloud.microsoft` (Intune push channel for
+  immediate Device actions, Win32 apps, PowerShell scripts, and Remediations)
+  with explicit Microsoft Teams and Remote Help collateral disclosure, verified
+  in `docs/RUNBOOK-LAB.md` via concrete hostnames logged in
+  `NotificationInfra.log` alongside full 7-rule `AntiTenant-BR-*` T10 rollback.
+  Corroborated `R-0080` (`468` rogue devices) and `GhostCode` (`R-0086`,
+  Intune enrollment surviving token revocation) confirm rogue-device deletion
+  must precede `revokeSignInSessions` and credential rotation; `R-0083`
+  (`KB5016061` Event `1032`) and `R-0084` (`AADSTS530036` cloud protocol
+  tracking) remain current alongside `CVE-2026-97631` (NOT in CISA KEV
+  `2026.11.30`, `R-0085`).
 
 ### Validation reality and VM-vs-physical split
 

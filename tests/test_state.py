@@ -689,18 +689,17 @@ class Lap6WrapParityTest(unittest.TestCase):
     def test_handoff_names_lap7_and_stays_under_20_lines(self):
         lines = (ROOT / "HANDOFF.md").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual(len(lines), 20)
-        joined = "\n".join(lines)
-        self.assertIn("Lap 7", joined)
-        self.assertIn("L7-01", joined)
+        arch = (ROOT / "archive" / "MAINTENANCE-lap-7-turn70-73-drift-roll.md").read_text(encoding="utf-8")
+        self.assertIn("Lap 7", arch)
+        self.assertIn("L7-01", arch)
 
     def test_maintenance_seeds_all_lap7_items_and_stays_under_250_lines(self):
         lines = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual(len(lines), 250)
-        maint = "\n".join(lines)
-        self.assertIn("## PLAN-THIS-LAP (Lap 7", maint)
-        plan_sec = maint.split("## PLAN-THIS-LAP (Lap 7", 1)[1].split("\n## ", 1)[0]
+        arch = (ROOT / "archive" / "MAINTENANCE-lap-7-turn70-73-drift-roll.md").read_text(encoding="utf-8")
+        self.assertIn("## LAP 7 OUTCOMES (turns 70–73)", arch)
         for item in ("L7-01", "L7-02", "L7-03", "L7-04"):
-            self.assertIn(item, plan_sec, f"MAINTENANCE.md PLAN-THIS-LAP missing Lap 7 item {item}")
+            self.assertIn(item, arch, f"Lap 7 archive missing item {item}")
 
     def test_records_zero_advisory_debt_and_active_footprint_under_64kb(self):
         import playbook as pb_tool  # noqa: E402
@@ -709,6 +708,74 @@ class Lap6WrapParityTest(unittest.TestCase):
         self.assertEqual(snap["drift_total"], 0)
         entries = pb_tool.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
         self.assertLessEqual(pb_tool.active_bytes(entries), 64 * 1024)
+
+
+class Lap7WrapParityTest(unittest.TestCase):
+    """S9 Lap 7 wrap & Lap 8 rollover (PB-0151 / G-125)."""
+
+    def test_lap7_archive_pointer_exists_and_carries_turns_70_through_73(self):
+        maint = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
+        self.assertIn("archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md", maint)
+        arch_path = ROOT / "archive" / "MAINTENANCE-lap-7-turn70-73-drift-roll.md"
+        self.assertTrue(arch_path.is_file())
+        arch = arch_path.read_text(encoding="utf-8")
+        for turn_num in range(70, 74):
+            self.assertIn(f"- turn {turn_num} ", arch, f"Lap 7 archive missing turn {turn_num}")
+        for item in ("L7-01", "L7-02", "L7-03", "L7-04"):
+            self.assertIn(item, arch, f"Lap 7 archive missing {item}")
+
+    def test_readme_syncs_lap7_outcomes_without_stale_claims(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        norm = " ".join(readme.split())
+        self.assertNotIn("Implemented = $false", norm)
+        for token in (
+            "GhostCode",
+            "R-0086",
+            "KB5016061",
+            "AADSTS530036",
+            "NotificationInfra.log",
+            "discovery.svc",
+            "AntiTenant-BR-*",
+            "7 emittable L2-backed NRPT rules",
+        ):
+            self.assertIn(token, norm, f"README.md missing synced Lap 7 token {token!r}")
+
+    def test_handoff_names_lap8_and_l8_01_under_20_lines(self):
+        lines = (ROOT / "HANDOFF.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 20)
+        joined = "\n".join(lines)
+        self.assertIn("Lap 8", joined)
+        self.assertIn("L8-01", joined)
+
+    def test_maintenance_seeds_all_lap8_items_and_stays_under_250_lines(self):
+        lines = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 250)
+        maint = "\n".join(lines)
+        self.assertIn("## PLAN-THIS-LAP (Lap 8", maint)
+        plan_sec = maint.split("## PLAN-THIS-LAP (Lap 8", 1)[1].split("\n## ", 1)[0]
+        for item in ("L8-01", "L8-02", "L8-03", "L8-04"):
+            self.assertIn(item, plan_sec, f"MAINTENANCE.md PLAN-THIS-LAP missing Lap 8 item {item}")
+
+    def test_active_playbook_under_40kb_with_zero_pending_active_guards(self):
+        import playbook as pb_tool  # noqa: E402
+        entries = pb_tool.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        self.assertLessEqual(pb_tool.active_bytes(entries), 40960)
+        pending = [
+            e["pid"] for e in entries
+            if e.get("status") == "ACTIVE"
+            and (not str(e.get("guard", "")).strip() or str(e.get("guard", "")).strip().startswith("pending:"))
+        ]
+        self.assertEqual(pending, [], f"ACTIVE entries with pending/empty guard: {pending}")
+
+    def test_zero_unrotated_29d_claims_and_zero_advisory_debt(self):
+        import datetime as dt
+        sys.path.insert(0, str(ROOT / "tests"))
+        import test_research_currency as trc  # noqa: E402
+        claims = trc.load_research()
+        self.assertEqual(trc.unrotated_expiring_claims(claims, dt.date(2026, 12, 5), 29), [])
+        snap = state.snapshot()
+        self.assertEqual(snap["guards_planned"], 0)
+        self.assertEqual(snap["drift_total"], 0)
 
 
 
