@@ -2624,6 +2624,18 @@ $script:BitLockerCimProtectorTypeMap    = @{
 $script:BitLockerTpmProtectorTypes      = @('Tpm', 'TpmPin', 'TpmStartupKey', 'TpmPinStartupKey', 'TpmCertificate', 'TpmNetworkKey')  # SRC: R-0062
 $script:BitLockerRecoveryProtectorTypes = @('RecoveryPassword', 'NumericalPassword', 'ExternalKey')                                    # SRC: R-0062, R-0063
 
+# S4-02 TPM ownership/state & vendor BIOS WMI interface read-only audit constants
+# (Microsoft Learn Get-Tpm / Win32_Tpm; osquery wmi_bios_info.cpp & Fleet OEM guides).
+$script:TpmCimNamespace            = 'Root\CIMV2\Security\MicrosoftTpm'  # SRC: R-0064
+$script:TpmCimClass                = 'Win32_Tpm'                         # SRC: R-0064
+$script:TpmOwnerAuthRedactionLabel = 'TpmOwnerAuth'                      # SRC: R-0064
+$script:VendorBiosWmiInterfaces    = @(
+    @{ Vendor = 'HP';          Namespace = 'root\hp\instrumentedBIOS';           ClassName = 'HP_BiosSetting'       }  # SRC: R-0065
+    @{ Vendor = 'Lenovo';      Namespace = 'root\wmi';                           ClassName = 'Lenovo_BiosSetting'   }  # SRC: R-0065
+    @{ Vendor = 'Dell';        Namespace = 'root\dcim\sysman\biosattributes';    ClassName = 'EnumerationAttribute' }  # SRC: R-0065
+    @{ Vendor = 'Dell-Legacy'; Namespace = 'root\dcim\sysman';                   ClassName = 'DCIM_BIOSEnumeration' }  # SRC: R-0065
+)                                                                        # SRC: R-0065
+
 $script:DfciNamespaceSettings         = '{D41C8C24-3F5E-4EF4-8FDD-073E1866CD01}'  # SRC: R-0036
 $script:DfciNamespacePermission       = '{3A9777EA-0D9F-4B65-9EF3-7CAA7C41994B}'  # SRC: R-0036
 $script:DfciNamespaceIdentity         = '{DE6A8726-05DF-43CE-B600-92BD5D286CFD}'  # SRC: R-0036
@@ -3657,6 +3669,487 @@ function Get-BitLockerSafetyState {
 
     $res = Resolve-BitLockerSafetyState -Volumes $rawVolumes -QueryReadable $queryReadable -QuerySource $querySource
     $res.ReadErrors = @($readErrors)
+    return $res
+}
+
+function Resolve-TpmOwnershipState {
+    <#
+      S4-02: pure reducer for read-only TPM ownership and state audit (§8 S4, R-0064).
+
+      Classifies the host TPM into one of five explicit states:
+        UNKNOWN             - TPM query failed or unreadable (fail-closed)
+        ABSENT              - no TPM hardware present (TpmPresent = false)
+        LOCKED-OUT          - TPM present and in dictionary-attack lockout
+        OWNED-AND-READY     - TPM present, enabled, activated, owned, and ready
+        PRESENT-NOT-READY   - TPM present but not enabled/activated/owned/ready
+                              (also used when Win32_Tpm CIM fallback succeeds,
+                               because Win32_Tpm does not expose TpmReady)
+
+      REDACTION (§2.4 / §17.2 / R-0064): Get-Tpm exposes OwnerAuth. This reducer
+      NEVER stores, returns, or emits OwnerAuth plaintext - only a boolean
+      OwnerAuthPresent flag and a length-only redaction marker.
+    #>
+    [CmdletBinding()]
+    param(
+        [object]$TpmRecord = $null,
+        [bool]$QueryReadable = $false,
+        [string]$QuerySource = 'none',
+        [string]$BitLockerHostVerdict = 'UNKNOWN'
+    )
+
+    $res = [pscustomobject]@{
+        QueryReadable       = $QueryReadable
+        QuerySource         = $QuerySource
+        TpmPresent          = $null
+        TpmReady            = $null
+        TpmEnabled          = $null
+        TpmActivated        = $null
+        TpmOwned            = $null
+        LockedOut           = $null
+        OwnerClearDisabled  = $null
+        ManagedAuthLevel    = $null
+        AutoProvisioning    = $null
+        SpecVersion         = $null
+        ManufacturerIdTxt   = $null
+        OwnerAuthPresent    = $false
+        OwnerAuthMarker     = $null
+        TpmVerdict          = 'UNKNOWN'
+        TpmReason           = ''
+        TpmClearHazard      = ''
+        ReadErrors          = @()
+    }
+
+    if ($BitLockerHostVerdict -ne 'NOT-ENCRYPTED') {
+        $res.TpmClearHazard = ('CRITICAL: BitLocker host verdict is {0} - clearing or re-initializing the TPM destroys TPM-sealed keys (BitLocker, WHfB/NGC, Device Association) and triggers BitLocker recovery; verify offline owner-controlled recovery-key escrow before any human-witnessed TPM clear (docs/COMPANION-ACTIONS.md).' -f $BitLockerHostVerdict)
+    }
+    else {
+        $res.TpmClearHazard = 'TPM clear destroys WHfB/NGC credentials and Device Association keys; S4 performs zero TPM mutations - any TPM clear is a human-witnessed companion action (docs/COMPANION-ACTIONS.md).'
+    }
+
+    if (-not $QueryReadable -or $null -eq $TpmRecord) {
+        $res.TpmVerdict = 'UNKNOWN'
+        $res.TpmReason  = 'TPM ownership/state could not be queried (requires elevation and TrustedPlatformModule module or Win32_Tpm CIM access); treat TPM state as UNKNOWN, never as absent or unowned.'
+        return $res
+    }
+
+    $hasProp = {
+        param([object]$Obj, [string]$Name)
+        if ($null -eq $Obj) { return $false }
+        if ($Obj -is [System.Collections.IDictionary]) { return $Obj.Contains($Name) }
+        return ($null -ne $Obj.PSObject.Properties[$Name])
+    }
+    $getProp = {
+        param([object]$Obj, [string]$Name)
+        if ($null -eq $Obj) { return $null }
+        if ($Obj -is [System.Collections.IDictionary]) {
+            if ($Obj.Contains($Name)) { return $Obj[$Name] }
+            return $null
+        }
+        $p = $Obj.PSObject.Properties[$Name]
+        if ($null -ne $p) { return $p.Value }
+        return $null
+    }
+
+    $present   = & $getProp $TpmRecord 'TpmPresent'
+    $ready     = & $getProp $TpmRecord 'TpmReady'
+    $enabled   = & $getProp $TpmRecord 'TpmEnabled'
+    $activated = & $getProp $TpmRecord 'TpmActivated'
+    $owned     = & $getProp $TpmRecord 'TpmOwned'
+    $locked    = & $getProp $TpmRecord 'LockedOut'
+
+    # Win32_Tpm CIM fallback exposes *_InitialValue properties and omits TpmReady/LockedOut (R-0064).
+    if ($null -eq $enabled -and (& $hasProp $TpmRecord 'IsEnabled_InitialValue'))     { $enabled   = & $getProp $TpmRecord 'IsEnabled_InitialValue' }
+    if ($null -eq $activated -and (& $hasProp $TpmRecord 'IsActivated_InitialValue')) { $activated = & $getProp $TpmRecord 'IsActivated_InitialValue' }
+    if ($null -eq $owned -and (& $hasProp $TpmRecord 'IsOwned_InitialValue'))         { $owned     = & $getProp $TpmRecord 'IsOwned_InitialValue' }
+    if ($null -eq $present -and ($QuerySource -eq 'Win32_Tpm')) { $present = $true }
+
+    $res.TpmPresent         = $(if ($null -ne $present)   { [bool]$present }   else { $null })
+    $res.TpmReady           = $(if ($null -ne $ready)     { [bool]$ready }     else { $null })
+    $res.TpmEnabled         = $(if ($null -ne $enabled)   { [bool]$enabled }   else { $null })
+    $res.TpmActivated       = $(if ($null -ne $activated) { [bool]$activated } else { $null })
+    $res.TpmOwned           = $(if ($null -ne $owned)     { [bool]$owned }     else { $null })
+    $res.LockedOut          = $(if ($null -ne $locked)    { [bool]$locked }    else { $null })
+    $res.OwnerClearDisabled = & $getProp $TpmRecord 'OwnerClearDisabled'
+    $res.ManagedAuthLevel   = & $getProp $TpmRecord 'ManagedAuthLevel'
+    $res.AutoProvisioning   = & $getProp $TpmRecord 'AutoProvisioning'
+    $res.SpecVersion        = & $getProp $TpmRecord 'SpecVersion'
+    $res.ManufacturerIdTxt  = & $getProp $TpmRecord 'ManufacturerIdTxt'
+
+    # Never store or emit OwnerAuth plaintext - length-only redaction marker (§2.4 / §17.2 / R-0064).
+    $oaLen = 0
+    $rawOaLen = & $getProp $TpmRecord 'OwnerAuthLength'
+    if ($null -ne $rawOaLen -and [int]$rawOaLen -gt 0) {
+        $oaLen = [int]$rawOaLen
+    }
+    else {
+        $rawOa = & $getProp $TpmRecord 'OwnerAuth'
+        if ($null -ne $rawOa -and ([string]$rawOa).Length -gt 0) {
+            $oaLen = ([string]$rawOa).Length
+        }
+    }
+    if ($oaLen -gt 0) {
+        $res.OwnerAuthPresent = $true
+        $res.OwnerAuthMarker  = ('«REDACTED:{0}:{1}»' -f $script:TpmOwnerAuthRedactionLabel, $oaLen)
+    }
+
+    if ($res.TpmPresent -eq $false) {
+        $res.TpmVerdict = 'ABSENT'
+        $res.TpmReason  = 'No TPM device reported present by host query.'
+    }
+    elseif ($res.TpmPresent -ne $true) {
+        $res.TpmVerdict = 'UNKNOWN'
+        $res.TpmReason  = 'TPM presence field missing or non-boolean; fail-closed as UNKNOWN.'
+    }
+    elseif ($res.LockedOut -eq $true) {
+        $res.TpmVerdict = 'LOCKED-OUT'
+        $res.TpmReason  = 'TPM is present and currently in dictionary-attack lockout; do not attempt credential operations or TPM clear without verified BitLocker escrow.'
+    }
+    elseif ($res.TpmReady -eq $true -and $res.TpmOwned -eq $true -and $res.TpmEnabled -eq $true -and $res.TpmActivated -eq $true) {
+        $res.TpmVerdict = 'OWNED-AND-READY'
+        $res.TpmReason  = 'TPM is present, enabled, activated, owned, and ready; TPM-bound keys (BitLocker, WHfB/NGC, Device Association) may reside in this TPM.'
+    }
+    else {
+        $res.TpmVerdict = 'PRESENT-NOT-READY'
+        if ($null -eq $res.TpmReady -and $QuerySource -eq 'Win32_Tpm') {
+            $res.TpmReason = ('TPM present via Win32_Tpm (enabled={0}, activated={1}, owned={2}); Win32_Tpm does not expose TpmReady or Lockout state, so full readiness is unverified.' -f $res.TpmEnabled, $res.TpmActivated, $res.TpmOwned)
+        }
+        else {
+            $res.TpmReason = ('TPM present but not fully owned and ready (ready={0}, enabled={1}, activated={2}, owned={3}).' -f $res.TpmReady, $res.TpmEnabled, $res.TpmActivated, $res.TpmOwned)
+        }
+    }
+
+    return $res
+}
+
+function Get-TpmOwnershipState {
+    <#
+      S4-02: strictly read-only TPM ownership & state collector (§8 S4, R-0064).
+
+      Primary source : Get-Tpm (TrustedPlatformModule module)
+      Fallback source: Get-CimInstance Root\CIMV2\Security\MicrosoftTpm Win32_Tpm
+
+      NEVER calls Clear-Tpm, Initialize-Tpm, Disable-TpmAutoProvisioning,
+      Set-TpmOwnerAuth, Unblock-Tpm, or any Win32_Tpm method.
+      Strips OwnerAuth to its length immediately at collection so no secret
+      passes further down the pipeline.
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$BitLockerHostVerdict = 'UNKNOWN'
+    )
+
+    $readErrors    = @()
+    $queryReadable = $false
+    $querySource   = 'none'
+    $tpmRecord     = $null
+
+    if (Get-Command -Name 'Get-Tpm' -ErrorAction SilentlyContinue) {
+        try {
+            $t = Get-Tpm -ErrorAction Stop
+            if ($null -ne $t) {
+                $oaLen = 0
+                if ($null -ne $t.OwnerAuth) { $oaLen = ([string]$t.OwnerAuth).Length }
+                $tpmRecord = [pscustomobject]@{
+                    TpmPresent         = $t.TpmPresent
+                    TpmReady           = $t.TpmReady
+                    TpmEnabled         = $t.TpmEnabled
+                    TpmActivated       = $t.TpmActivated
+                    TpmOwned           = $t.TpmOwned
+                    LockedOut          = $t.LockedOut
+                    OwnerClearDisabled = $t.OwnerClearDisabled
+                    ManagedAuthLevel   = $(if ($null -ne $t.ManagedAuthLevel) { [string]$t.ManagedAuthLevel } else { $null })
+                    AutoProvisioning   = $(if ($null -ne $t.AutoProvisioning) { [string]$t.AutoProvisioning } else { $null })
+                    ManufacturerIdTxt  = $(if ($null -ne $t.ManufacturerIdTxt) { [string]$t.ManufacturerIdTxt } else { $null })
+                    SpecVersion        = $null
+                    OwnerAuthLength    = $oaLen
+                }
+                $queryReadable = $true
+                $querySource   = 'Get-Tpm'
+            }
+        }
+        catch {
+            $readErrors += ('Get-Tpm failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    if (-not $queryReadable) {
+        try {
+            $cimTpm = @(Get-CimInstance -Namespace $script:TpmCimNamespace -ClassName $script:TpmCimClass -ErrorAction Stop)
+            if ($cimTpm.Count -gt 0) {
+                $c = $cimTpm[0]
+                $tpmRecord = [pscustomobject]@{
+                    TpmPresent               = $true
+                    IsEnabled_InitialValue   = $c.IsEnabled_InitialValue
+                    IsActivated_InitialValue = $c.IsActivated_InitialValue
+                    IsOwned_InitialValue     = $c.IsOwned_InitialValue
+                    SpecVersion              = $(if ($null -ne $c.SpecVersion) { [string]$c.SpecVersion } else { $null })
+                    ManufacturerIdTxt        = $(if ($null -ne $c.ManufacturerVersionInfo) { [string]$c.ManufacturerVersionInfo } else { $null })
+                    OwnerAuthLength          = 0
+                }
+                $queryReadable = $true
+                $querySource   = 'Win32_Tpm'
+            }
+            else {
+                $tpmRecord = [pscustomobject]@{ TpmPresent = $false; OwnerAuthLength = 0 }
+                $queryReadable = $true
+                $querySource   = 'Win32_Tpm'
+            }
+        }
+        catch {
+            $queryReadable = $false
+            $readErrors += ('Win32_Tpm query failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    $res = Resolve-TpmOwnershipState -TpmRecord $tpmRecord -QueryReadable $queryReadable -QuerySource $querySource -BitLockerHostVerdict $BitLockerHostVerdict
+    $res.ReadErrors = @($readErrors)
+    return $res
+}
+
+function Resolve-FirmwareInterfaceState {
+    <#
+      S4-02: pure reducer for read-only BIOS auth / DFCI lock, vendor firmware
+      WMI interface inventory, and SMBIOS hardware identifiers (§8 S4, R-0036, R-0065).
+
+      Fail-closed rules:
+        - Missing or unreadable DFCI UEFI variables -> BiosLockVerdict = DFCI-UNKNOWN
+          (never report BIOS menus unlocked when DFCI variables could not be read).
+        - Vendor WMI probe errors -> VendorInterfaceVerdict = VENDOR-WMI-PROBE-ERROR
+          (distinguish access/query error from clean absence of OEM WMI namespace).
+        - DFCI unlock guidance repeats §8 S2 / G-009: deleting a DFCI profile does
+          NOT unlock BIOS menus; edit the controlling profile to permit local UEFI
+          changes and let the device check in.
+    #>
+    [CmdletBinding()]
+    param(
+        [object]$HardwareInfo = $null,
+        [object[]]$VendorProbes = @(),
+        [object]$DfciState = $null
+    )
+
+    $getProp = {
+        param([object]$Obj, [string]$Name)
+        if ($null -eq $Obj) { return $null }
+        if ($Obj -is [System.Collections.IDictionary]) {
+            if ($Obj.Contains($Name)) { return $Obj[$Name] }
+            return $null
+        }
+        $p = $Obj.PSObject.Properties[$Name]
+        if ($null -ne $p) { return $p.Value }
+        return $null
+    }
+
+    $res = [pscustomobject]@{
+        HardwareManufacturer    = & $getProp $HardwareInfo 'Manufacturer'
+        HardwareModel           = & $getProp $HardwareInfo 'Model'
+        BiosManufacturer        = & $getProp $HardwareInfo 'BiosManufacturer'
+        BiosVersion             = & $getProp $HardwareInfo 'BiosVersion'
+        BiosReleaseDate         = & $getProp $HardwareInfo 'BiosReleaseDate'
+        SerialNumber            = & $getProp $HardwareInfo 'SerialNumber'
+        SystemUuid              = & $getProp $HardwareInfo 'SystemUuid'
+        SmbiosAvailable         = $false
+        HardwareIdReadable      = $false
+        DfciVerdict             = 'UNKNOWN'
+        BiosLockVerdict         = 'DFCI-UNKNOWN'
+        DfciVariablesPresent    = @()
+        DfciVariablesUnreadable = @()
+        DfciUnlockGuidance      = ''
+        VendorProbes            = @()
+        VendorInterfacesPresent = @()
+        VendorProbeErrors       = @()
+        VendorInterfaceVerdict  = 'UNKNOWN'
+        VendorInterfaceNote     = ''
+        ProbeErrors             = @()
+    }
+
+    $smbiosFlag = & $getProp $HardwareInfo 'SmbiosAvailable'
+    if ($null -ne $smbiosFlag) {
+        $res.SmbiosAvailable = [bool]$smbiosFlag
+    }
+    elseif ($res.BiosVersion -or $res.SerialNumber) {
+        $res.SmbiosAvailable = $true
+    }
+
+    if ($res.HardwareManufacturer -or $res.HardwareModel -or $res.BiosVersion -or $res.SerialNumber -or $res.SystemUuid) {
+        $res.HardwareIdReadable = $true
+    }
+
+    # DFCI BIOS menu lock classification (reuses Get-DfciState verdicts from S2-04, R-0036).
+    $dfciVerdict = & $getProp $DfciState 'DfciVerdict'
+    if ($dfciVerdict) { $res.DfciVerdict = [string]$dfciVerdict }
+    $dfciPres = & $getProp $DfciState 'VariablesPresent'
+    $dfciUnrd = & $getProp $DfciState 'VariablesUnreadable'
+    if ($null -ne $dfciPres) { $res.DfciVariablesPresent    = @($dfciPres) }
+    if ($null -ne $dfciUnrd) { $res.DfciVariablesUnreadable = @($dfciUnrd) }
+
+    if ($res.DfciVerdict -eq 'DFCI-MANAGED') {
+        $res.BiosLockVerdict    = 'DFCI-LOCKED'
+        $res.DfciUnlockGuidance = 'DFCI UEFI control variables are PRESENT: BIOS/UEFI menus may be locked by a controlling tenant. Deleting the Intune DFCI profile does NOT unlock BIOS menus - edit the controlling profile to allow local UEFI changes and check in, or follow OEM recovery guidance (docs/COMPANION-ACTIONS.md).'
+    }
+    elseif ($res.DfciVerdict -eq 'NO-KNOWN-DFCI-VARIABLE-PRESENT') {
+        $res.BiosLockVerdict    = 'DFCI-NOT-DETECTED-IN-KNOWN-NAMESPACES'
+        $res.DfciUnlockGuidance = 'None of the 5 known DFCI UEFI control variables were present; this does NOT rule out a local BIOS supervisor password or an OEM-proprietary lock.'
+    }
+    else {
+        $res.BiosLockVerdict    = 'DFCI-UNKNOWN'
+        $res.DfciUnlockGuidance = 'DFCI UEFI state is UNKNOWN (firmware variables unreadable or host API unavailable). Do NOT assume BIOS menus are unlocked; deleting an Intune DFCI profile never unlocks DFCI.'
+    }
+
+    # Vendor BIOS WMI interface classification (R-0065).
+    $normalizedProbes = @()
+    $presentVendors   = @()
+    $probeErrors      = @()
+    foreach ($vp in @($VendorProbes)) {
+        if ($null -eq $vp) { continue }
+        $vName = [string](& $getProp $vp 'Vendor')
+        $vNs   = [string](& $getProp $vp 'Namespace')
+        $vCls  = [string](& $getProp $vp 'ClassName')
+        $vAv   = [bool](& $getProp $vp 'Available')
+        $vCnt  = [int]($(if ($null -ne (& $getProp $vp 'SettingCount')) { & $getProp $vp 'SettingCount' } else { 0 }))
+        $vErr  = & $getProp $vp 'Error'
+
+        $normalizedProbes += [pscustomobject]@{
+            Vendor       = $vName
+            Namespace    = $vNs
+            ClassName    = $vCls
+            Available    = $vAv
+            SettingCount = $vCnt
+            Error        = $(if ($vErr) { [string]$vErr } else { $null })
+        }
+        if ($vAv) {
+            $presentVendors += ('{0} ({1}:{2}, {3} setting(s))' -f $vName, $vNs, $vCls, $vCnt)
+        }
+        elseif ($vErr) {
+            $probeErrors += ('{0} ({1}:{2}): {3}' -f $vName, $vNs, $vCls, $vErr)
+        }
+    }
+
+    $res.VendorProbes            = @($normalizedProbes)
+    $res.VendorInterfacesPresent = @($presentVendors)
+    $res.VendorProbeErrors       = @($probeErrors)
+
+    if ($presentVendors.Count -gt 0) {
+        $res.VendorInterfaceVerdict = 'VENDOR-WMI-PRESENT'
+        $res.VendorInterfaceNote    = ('Detected {0} OEM BIOS WMI interface(s) read-only: {1}. Inspect vendor BIOS password/lock settings in-band or in BIOS setup; S4 performs zero vendor WMI writes.' -f $presentVendors.Count, ($presentVendors -join '; '))
+    }
+    elseif ($probeErrors.Count -gt 0) {
+        $res.VendorInterfaceVerdict = 'VENDOR-WMI-PROBE-ERROR'
+        $res.VendorInterfaceNote    = ('One or more OEM BIOS WMI probes errored ({0}); cannot conclude vendor BIOS WMI interfaces are absent.' -f ($probeErrors -join '; '))
+    }
+    elseif ($normalizedProbes.Count -gt 0) {
+        $res.VendorInterfaceVerdict = 'VENDOR-WMI-ABSENT'
+        $res.VendorInterfaceNote    = ('None of the {0} known OEM BIOS WMI interfaces (HP, Lenovo, Dell) were exposed on this host.' -f $normalizedProbes.Count)
+    }
+    else {
+        $res.VendorInterfaceVerdict = 'UNKNOWN'
+        $res.VendorInterfaceNote    = 'No OEM BIOS WMI interfaces were probed; vendor firmware interface state is UNKNOWN.'
+    }
+
+    return $res
+}
+
+function Get-FirmwareInterfaceState {
+    <#
+      S4-02: strictly read-only collector for SMBIOS hardware identifiers,
+      DFCI BIOS menu lock state (via Get-DfciState), and OEM BIOS WMI
+      interfaces (HP, Lenovo, Dell) (§8 S4, R-0036, R-0065).
+
+      Uses Get-CimInstance only; NEVER invokes any vendor WMI setter method
+      or UEFI variable write. Records SMBIOS degradation explicitly via
+      SmbiosAvailable and ProbeErrors (both throw and empty-result paths).
+    #>
+    [CmdletBinding()]
+    param()
+
+    $probeErrors = @()
+    $hw = [pscustomobject]@{
+        Manufacturer     = $null
+        Model            = $null
+        BiosManufacturer = $null
+        BiosVersion      = $null
+        BiosReleaseDate  = $null
+        SerialNumber     = $null
+        SystemUuid       = $null
+        SmbiosAvailable  = $false
+        ProbeErrors      = @()
+    }
+
+    try {
+        $cs = Get-CimInstance -ClassName 'Win32_ComputerSystem' -ErrorAction Stop | Select-Object -First 1
+        if ($null -ne $cs) {
+            $hw.Manufacturer = [string]$cs.Manufacturer
+            $hw.Model        = [string]$cs.Model
+        }
+    }
+    catch {
+        $probeErrors += ('Win32_ComputerSystem query failed: {0}' -f $_.Exception.Message)
+    }
+
+    try {
+        $bios = Get-CimInstance -ClassName 'Win32_BIOS' -ErrorAction Stop | Select-Object -First 1
+        if ($null -ne $bios) {
+            $hw.BiosManufacturer = [string]$bios.Manufacturer
+            $hw.BiosVersion      = [string]$bios.SMBIOSBIOSVersion
+            $hw.BiosReleaseDate  = $(if ($null -ne $bios.ReleaseDate) { [string]$bios.ReleaseDate } else { $null })
+            $hw.SerialNumber     = [string]$bios.SerialNumber
+            $hw.SmbiosAvailable  = $true
+        }
+        else {
+            # Empty result is a degradation, not a clean bill of health (S3 X-4 / PB-0079).
+            $hw.SmbiosAvailable = $false
+            $hw.ProbeErrors    += 'Win32_BIOS returned nothing'
+            $probeErrors       += 'Win32_BIOS returned nothing'
+        }
+    }
+    catch {
+        $hw.SmbiosAvailable = $false
+        $hw.ProbeErrors    += ('Win32_BIOS query failed: {0}' -f $_.Exception.Message)
+        $probeErrors       += ('Win32_BIOS query failed: {0}' -f $_.Exception.Message)
+    }
+
+    try {
+        $csp = Get-CimInstance -ClassName 'Win32_ComputerSystemProduct' -ErrorAction Stop | Select-Object -First 1
+        if ($null -ne $csp) {
+            $hw.SystemUuid = [string]$csp.UUID
+        }
+    }
+    catch {
+        $probeErrors += ('Win32_ComputerSystemProduct query failed: {0}' -f $_.Exception.Message)
+    }
+
+    $vendorProbes = @()
+    foreach ($entry in $script:VendorBiosWmiInterfaces) {
+        $vAvail = $false
+        $vCount = 0
+        $vErr   = $null
+        try {
+            $rows = @(Get-CimInstance -Namespace $entry.Namespace -ClassName $entry.ClassName -ErrorAction Stop)
+            if ($rows.Count -gt 0) {
+                $vAvail = $true
+                $vCount = $rows.Count
+            }
+        }
+        catch {
+            $msg = $_.Exception.Message
+            # Cleanly distinguish absent namespace/class from permission or WMI runtime errors.
+            if ($msg -notmatch 'Invalid namespace|Invalid class|Not found') {
+                $vErr = $msg
+                $probeErrors += ('{0} ({1}:{2}) probe error: {3}' -f $entry.Vendor, $entry.Namespace, $entry.ClassName, $msg)
+            }
+        }
+        $vendorProbes += [pscustomobject]@{
+            Vendor       = $entry.Vendor
+            Namespace    = $entry.Namespace
+            ClassName    = $entry.ClassName
+            Available    = $vAvail
+            SettingCount = $vCount
+            Error        = $vErr
+        }
+    }
+
+    $dfci = Get-DfciState
+    $res = Resolve-FirmwareInterfaceState -HardwareInfo $hw -VendorProbes $vendorProbes -DfciState $dfci
+    $res.ProbeErrors = @($probeErrors)
     return $res
 }
 
@@ -8005,7 +8498,68 @@ function Invoke-Phase {
             else {
                 Write-Status -Status 'OK' -PhaseId 'S4' -Message ('BitLocker safety audit: {0} ({1} volume(s))' -f $bl.HostVerdict, $bl.VolumeCount)
             }
-            Write-Status -Status 'NOT RUN' -PhaseId 'S4' -Message 'S4-01 is read-only (no protector/TPM/BIOS mutation); TPM ownership & DFCI BIOS lock audit queued (L4-03)'
+
+            # S4-02: TPM ownership/state audit (strictly read-only; never emits OwnerAuth).
+            $tpm = Get-TpmOwnershipState -BitLockerHostVerdict $bl.HostVerdict
+
+            Write-Output ''
+            Write-Output '=== S4 TPM OWNERSHIP & STATE AUDIT (read-only) ==='
+            Write-Output ("  query source : {0}   readable: {1}" -f $tpm.QuerySource, $(if ($true -eq $tpm.QueryReadable) { 'yes' } else { 'NO (UNKNOWN)' }))
+            Write-Output ("  verdict      : {0}   present={1}  ready={2}  owned={3}  locked_out={4}" -f $tpm.TpmVerdict, $tpm.TpmPresent, $tpm.TpmReady, $tpm.TpmOwned, $tpm.LockedOut)
+            Write-Output ("  auth/spec    : managed_auth={0}  owner_clear_disabled={1}  spec={2}  owner_auth={3}" -f $tpm.ManagedAuthLevel, $tpm.OwnerClearDisabled, $tpm.SpecVersion, $(if ($tpm.OwnerAuthMarker) { $tpm.OwnerAuthMarker } else { 'absent' }))
+            Write-Output ("  {0}" -f $tpm.TpmReason)
+            Write-Output ("  TPM HAZARD   : {0}" -f $tpm.TpmClearHazard)
+            if (@($tpm.ReadErrors).Count -gt 0) {
+                Write-Output ("  READ ERRORS  : {0}" -f (@($tpm.ReadErrors) -join '; '))
+            }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S4'; action = 'tpm-ownership-audit'; target = $tpm.QuerySource
+                irreversible = $false
+                # §2.4 / §17.2: verdict & metadata only - NEVER OwnerAuth value.
+                value_sha256 = $null; value_length = $null
+                prior_value = ('verdict={0};present={1};owned={2};ready={3};locked_out={4}' -f $tpm.TpmVerdict, $tpm.TpmPresent, $tpm.TpmOwned, $tpm.TpmReady, $tpm.LockedOut); prior_value_kind = 'tpm-state'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = $tpm.TpmVerdict
+            } | Out-Null
+
+            if ($tpm.TpmVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S4' -Message 'TPM ownership/state UNKNOWN - do NOT assume TPM is absent or unowned'
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S4' -Message ('TPM ownership audit: {0} (source={1})' -f $tpm.TpmVerdict, $tpm.QuerySource)
+            }
+
+            # S4-02: BIOS auth / DFCI menu lock, vendor firmware WMI interfaces & hardware IDs (read-only).
+            $fwIf = Get-FirmwareInterfaceState
+
+            Write-Output ''
+            Write-Output '=== S4 BIOS AUTH, DFCI LOCK & VENDOR FIRMWARE INTERFACES (read-only) ==='
+            Write-Output ("  hardware     : {0} / {1}   bios={2}   serial={3}" -f $fwIf.HardwareManufacturer, $fwIf.HardwareModel, $fwIf.BiosVersion, $fwIf.SerialNumber)
+            Write-Output ("  dfci lock    : {0} (raw={1})" -f $fwIf.BiosLockVerdict, $fwIf.DfciVerdict)
+            Write-Output ("  DFCI GUIDE   : {0}" -f $fwIf.DfciUnlockGuidance)
+            Write-Output ("  vendor WMI   : {0}" -f $fwIf.VendorInterfaceVerdict)
+            Write-Output ("  {0}" -f $fwIf.VendorInterfaceNote)
+            if (@($fwIf.ProbeErrors).Count -gt 0) {
+                Write-Output ("  PROBE ERRORS : {0}" -f (@($fwIf.ProbeErrors) -join '; '))
+            }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S4'; action = 'firmware-interface-dfci-audit'; target = 'smbios+dfci+oem-wmi'
+                irreversible = $false
+                value_sha256 = $null; value_length = $null
+                prior_value = ('bios_lock={0};vendor_wmi={1};hw_readable={2}' -f $fwIf.BiosLockVerdict, $fwIf.VendorInterfaceVerdict, $fwIf.HardwareIdReadable); prior_value_kind = 'firmware-interface-inventory'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = ('{0}/{1}' -f $fwIf.BiosLockVerdict, $fwIf.VendorInterfaceVerdict)
+            } | Out-Null
+
+            if ($fwIf.BiosLockVerdict -eq 'DFCI-UNKNOWN' -or $fwIf.VendorInterfaceVerdict -eq 'VENDOR-WMI-PROBE-ERROR') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S4' -Message ('BIOS/DFCI/vendor interface audit incomplete: lock={0}, vendor_wmi={1}' -f $fwIf.BiosLockVerdict, $fwIf.VendorInterfaceVerdict)
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S4' -Message ('BIOS/DFCI/vendor interface audit: lock={0}, vendor_wmi={1}' -f $fwIf.BiosLockVerdict, $fwIf.VendorInterfaceVerdict)
+            }
+            Write-Status -Status 'OK' -PhaseId 'S4' -Message 'S4 read-only safety audit complete (zero BitLocker/TPM/BIOS mutations; destructive companion actions require verified recovery-key escrow and human confirmation per docs/COMPANION-ACTIONS.md)'
         }
         default {
             Write-Status -Status 'NOT RUN' -PhaseId $PhaseDef.Id -Message 'no execution body'

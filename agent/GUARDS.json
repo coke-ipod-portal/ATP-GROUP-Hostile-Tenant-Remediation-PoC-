@@ -782,6 +782,20 @@
       "status": "PASSING",
       "clause": "§8 S4, S8",
       "where": "tests/test_bitlocker_safety.py::BitLockerSafetyAuditTest::test_collector_and_s4_are_read_only_with_zero_bitlocker_or_tpm_mutations - uses character-level quote-aware comment/string stripping to verify strict read-only cmdlets in S4"
+    },
+    {
+      "id": "G-102",
+      "pid": "PB-0128",
+      "status": "PASSING",
+      "clause": "§8 S4, §8 S3 X-4",
+      "where": "tests/test_s4_hardware_safety.py::S4HardwareSafetyAuditTest::test_smbios_collector_records_degradation_on_throw_and_empty_result - pins SmbiosAvailable=$false + ProbeErrors on both catch and empty-result Win32_BIOS paths (S3 X-4 / V-115 parity)"
+    },
+    {
+      "id": "G-103",
+      "pid": "PB-0129",
+      "status": "PASSING",
+      "clause": "§8 S4, §8 S2, §2.4, §17.2, G-005, G-009",
+      "where": "tests/test_s4_hardware_safety.py::S4HardwareSafetyAuditTest (15 tests, 8/8 mutation) - pins 5 TPM verdicts, OwnerAuth length-only redaction, Win32_Tpm TpmReady fail-closed honesty, TPM-clear BitLocker hazard, DFCI BIOS lock guidance, HP/Lenovo/Dell BIOS WMI probes, BitLocker-first S4 ordering, and strict read-only cmdlets"
     }
   ],
   "version": 1

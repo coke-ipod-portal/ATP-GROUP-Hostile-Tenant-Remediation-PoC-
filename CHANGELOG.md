@@ -10,6 +10,34 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 57 — S4-02 TPM ownership/state + DFCI BIOS lock & vendor firmware interface audit, §8 S4 EXIT MET)
+- **S4-02 TPM ownership & state read-only audit (`Invoke-AdversarialTenantIR.ps1`,
+  R-0064).** Added sourced constants (`$script:TpmCimNamespace`, `$script:TpmCimClass`,
+  `$script:TpmOwnerAuthRedactionLabel`), pure reducer `Resolve-TpmOwnershipState`
+  (5 verdicts: `UNKNOWN`, `ABSENT`, `LOCKED-OUT`, `OWNED-AND-READY`,
+  `PRESENT-NOT-READY`), and strictly read-only collector `Get-TpmOwnershipState`
+  (`Get-Tpm` primary + `Root\CIMV2\Security\MicrosoftTpm` / `Win32_Tpm` CIM
+  fallback). Immediately strips `OwnerAuth` to its integer length at collection
+  (`«REDACTED:TpmOwnerAuth:<len>»`), refuses to claim `OWNED-AND-READY` on
+  `Win32_Tpm`-only fallback (which omits `TpmReady` and `LockedOut`), and
+  escalates `TpmClearHazard` for every non-`NOT-ENCRYPTED` BitLocker host verdict.
+- **S4-02 BIOS auth / DFCI menu lock, OEM WMI interfaces & SMBIOS hardware IDs
+  (`Invoke-AdversarialTenantIR.ps1`, R-0036, R-0065).** Added sourced OEM BIOS
+  WMI table `$script:VendorBiosWmiInterfaces` (HP `root\hp\instrumentedBIOS`,
+  Lenovo `root\wmi`, Dell `root\dcim\sysman\biosattributes` & `root\dcim\sysman`),
+  pure reducer `Resolve-FirmwareInterfaceState`, and read-only collector
+  `Get-FirmwareInterfaceState` reusing `Get-DfciState` (with `G-009` DFCI
+  non-unlock guidance) and recording explicit `SmbiosAvailable = $false` +
+  `ProbeErrors` degradation on both `Win32_BIOS` catch and empty-result paths
+  (`S3 X-4` / `V-115` parity). Wired both audits into `'S4'` strictly after the
+  BitLocker-first audit (`tpm-ownership-audit` and `firmware-interface-dfci-audit`
+  read-only journal entries), completing **§8 S4 EXIT** (read-only, L0 on Linux).
+- **Tests, playbook, and guards (`tests/test_s4_hardware_safety.py`,
+  `agent/deltas/20261204Taf0000.json`, `agent/GUARDS.json`).** Added
+  `S4HardwareSafetyAuditTest` (+15 tests -> 666 total, 8/8 mutation kill rate),
+  merged `PB-0128`/`PB-0129` (129 playbook entries, 0 problems), and registered
+  `G-102`/`G-103` (104/104 guards PASSING).
+
 ### Added (turn 56 — S4-01 BitLocker-first read-only protector inventory & safety audit)
 - **S4-01 BitLocker-first read-only audit (`Invoke-AdversarialTenantIR.ps1`,
   R-0062, R-0063).** Implemented pure reducer `Resolve-BitLockerSafetyState` and

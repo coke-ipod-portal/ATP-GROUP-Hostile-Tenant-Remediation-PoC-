@@ -126,10 +126,12 @@
     "G-098": "PASSING",
     "G-099": "PASSING",
     "G-100": "PASSING",
-    "G-101": "PASSING"
+    "G-101": "PASSING",
+    "G-102": "PASSING",
+    "G-103": "PASSING"
   },
   "guards_summary": {
-    "PASSING": 102
+    "PASSING": 104
   },
   "implementation": {
     "implemented_phases": [
@@ -158,21 +160,21 @@
       "pass": 53
     },
     "guards_summary": {
-      "PASSING": 102
+      "PASSING": 104
     },
     "journal_tool_sha256": "8cab7ed3dd3ccf3d5f57aa1c7734f47b5d9d15bd57db759c58d396cac04a1508",
     "merger_sha256": "ca030255f4ef721466b7e9ba9c67a14c2e094ae5d9fe3006540ad9da348f8d7c",
-    "oracle_tier": "UNIT (Ran 651 tests) + 55 python structural checks (53 pass, 0 fail, 2 NOT RUN: V-030 pwsh absent, V-031 tree-sitter-powershell absent); PS RUNTIME on Windows NOT RUN",
-    "po_c_bytes": 439159,
+    "oracle_tier": "UNIT (Ran 666 tests) + 55 python structural checks (53 pass, 0 fail, 2 NOT RUN: V-030 pwsh absent, V-031 tree-sitter-powershell absent); PS RUNTIME on Windows NOT RUN",
+    "po_c_bytes": 466703,
     "po_c_file": "Invoke-AdversarialTenantIR.ps1",
-    "po_c_lines": 8129,
-    "po_c_sha256": "6b3a5131296c2d6d5f44255a3233651b262e7d0478afd9a3b3ca9fef683d4503",
-    "research_sha256": "432a240d902e9d617fd061af9efd7824c8b84adc4ae906c8f102325be17569e4",
+    "po_c_lines": 8683,
+    "po_c_sha256": "ec038ac430ee4ebd1375fcb8c88a7e7d3baab3a8aecdc8105484b64a8709e4df",
+    "research_sha256": "9425ae32bc076a36cb2867edbdb9198922863713b19ee1ef8d2bf7fff3e669cc",
     "runbook_sha256": "ea5a1b22a665e938b89c08f9f9e07624e805d67f207c7a4085d0801c34ad7788",
     "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae",
     "state_tool_sha256": "beecf2f224a590e223a46845677a8dda2a3416827d215636b068c99898cfeea8",
     "test_suite": {
-      "count": 651,
+      "count": 666,
       "result": "OK"
     },
     "test_suite_exit": 0,
