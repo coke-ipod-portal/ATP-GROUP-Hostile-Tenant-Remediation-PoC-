@@ -8,6 +8,18 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Changed & Hardened (turn 72 — Lap 7 `L7-02` Lap 3–4 `STABLE` Compaction & Pending-Guard Resolution per §5 / §6.5 / §6.10)
+- **Lap 3–4 `STABLE` playbook compaction & `PB-0006` pending-guard resolution (`agent/deltas/20261205T050000.json`, `agent/PLAYBOOK.jsonl`).**
+  Evaluated all Lap 3–5 guarded playbook entries for §6.5 compaction: stabilized
+  10 replay-clean `>=3`-lap guarded entries (`PB-0120`, `PB-0122`, `PB-0124`–`PB-0131`)
+  carrying `PASSING` guards in `agent/GUARDS.json`, and superseded stale `PB-0006`
+  (`pending:GUARD-0016`) with `G-016`-linked `PB-0149` (eliminating all `pending:`
+  guards on `ACTIVE` entries). Reduced `ACTIVE` footprint from `51,194 B` (`35`
+  entries) to `35,371 B` (`25 ACTIVE`, `122 STABLE`, `2 SUPERSEDED`; `149` total,
+  `0` deletions) and pinned Turn-75 §6.10 calibration readiness (`PB-0144`–`PB-0146`)
+  in `tests/test_playbook.py::Lap4CompactionAndPendingGuardAuditTest` (`+5 -> 795`
+  tests OK, `5/5` mutation; `G-123` `124` guards).
+
 ### Added (turn 71 — Lap 7 `L7-01` Complete Jan-03 Cohort Rotation & GhostCode Intune-Persistence Watchlist per §7.4)
 - **Zero unrotated `2027-01-03` research claims (`agent/RESEARCH.jsonl`, `R-0083`–`R-0085`).**
   Re-verified and rotated the remaining three `2027-01-03` claims to `L2` within

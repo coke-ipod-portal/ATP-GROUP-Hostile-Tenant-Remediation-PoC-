@@ -929,6 +929,14 @@
       "status": "PASSING",
       "clause": "\u00a77.3, \u00a77.4",
       "where": "tests/test_research_currency.py::Lap7RCycleCurrencyTest (5 tests, 5/5 mutation) + docs/COMPANION-ACTIONS.md"
+    },
+    {
+      "id": "G-123",
+      "pid": "PB-0149",
+      "status": "PASSING",
+      "where": "tests/test_playbook.py::Lap4CompactionAndPendingGuardAuditTest (5 tests, 5/5 mutation): active_bytes <= 40 KB, 0 ACTIVE pending: guards, PB-0006 SUPERSEDED -> PB-0149, 10 Lap 3-4 entries STABLE & PASSING, PB-0144..PB-0149 ACTIVE with oracles",
+      "last_verified_turn": 72,
+      "clause": "\u00a75, \u00a76.5, \u00a76.10"
     }
   ],
   "version": 1,

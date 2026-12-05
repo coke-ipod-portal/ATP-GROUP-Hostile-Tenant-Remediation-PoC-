@@ -396,5 +396,58 @@ class StableCompactionTest(unittest.TestCase):
         self.assertIn("PB-0143", pids)
 
 
+class Lap4CompactionAndPendingGuardAuditTest(unittest.TestCase):
+    """L7-02 (§5, §6.5, §6.10): Lap 3-4 STABLE compaction, zero pending ACTIVE guards, and Turn-75 readiness."""
+
+    STABILIZED_LAP3_4 = (
+        "PB-0120", "PB-0122",
+        "PB-0124", "PB-0125", "PB-0126", "PB-0127",
+        "PB-0128", "PB-0129", "PB-0130", "PB-0131",
+    )
+
+    def test_active_footprint_compacted_below_40kb_and_preserving_all_entries(self):
+        live = playbook.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        self.assertGreaterEqual(len(live), 149)
+        ab = playbook.active_bytes(live)
+        self.assertLessEqual(ab, 40960, f"expected post-L7-02 ACTIVE footprint <= 40 KB, got {ab} B")
+
+    def test_zero_active_entries_carry_pending_or_empty_guard(self):
+        live = playbook.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        bad = [
+            (e["pid"], e.get("guard"))
+            for e in live
+            if e.get("status") == "ACTIVE"
+            and (not str(e.get("guard", "")).strip() or str(e.get("guard", "")).strip().startswith("pending:"))
+        ]
+        self.assertEqual(bad, [], f"ACTIVE entries with missing/pending guard: {bad}")
+
+    def test_pb0006_superseded_by_pb0149_and_g016_passing(self):
+        live = {e["pid"]: e for e in playbook.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")}
+        self.assertEqual(live["PB-0006"]["status"], "SUPERSEDED")
+        self.assertEqual(live["PB-0006"].get("superseded_by"), "PB-0149")
+        self.assertEqual(live["PB-0149"]["status"], "ACTIVE")
+        guards = {g["id"]: g for g in json.loads((ROOT / "agent" / "GUARDS.json").read_text(encoding="utf-8"))["guards"]}
+        self.assertEqual(guards["G-016"]["status"], "PASSING")
+
+    def test_lap3_4_stabilized_entries_are_stable_excluded_from_retrieve_and_passing(self):
+        live_list = playbook.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        by_pid = {e["pid"]: e for e in live_list}
+        guards = {g["id"]: g for g in json.loads((ROOT / "agent" / "GUARDS.json").read_text(encoding="utf-8"))["guards"]}
+        for pid in self.STABILIZED_LAP3_4:
+            self.assertEqual(by_pid[pid]["status"], "STABLE", f"{pid} should be STABLE")
+        for scope in (None, "S3", "S4", "S5", "S8", "S10"):
+            got = {e["pid"] for e in state.retrieve(live_list, scope)}
+            self.assertEqual(got & set(self.STABILIZED_LAP3_4), set(), f"STABLE Lap 3-4 leaked into {scope}")
+        for g in guards.values():
+            if g.get("pid") in self.STABILIZED_LAP3_4:
+                self.assertEqual(g["status"], "PASSING", f"guard {g['id']} for STABLE {g['pid']} not PASSING")
+
+    def test_lap5_to_lap7_and_turn75_calibration_candidates_remain_active_with_oracles(self):
+        by_pid = {e["pid"]: e for e in playbook.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")}
+        for pid in ("PB-0144", "PB-0145", "PB-0146", "PB-0147", "PB-0148", "PB-0149"):
+            self.assertEqual(by_pid[pid]["status"], "ACTIVE", f"recent {pid} must stay ACTIVE")
+            self.assertTrue(str(by_pid[pid].get("oracle", "")).strip(), f"{pid} missing oracle")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

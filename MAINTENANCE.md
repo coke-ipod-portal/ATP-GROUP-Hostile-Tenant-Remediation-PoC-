@@ -10,11 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **R / Lap 7** (**`L7-01` Complete Jan-03 R-Cycle & GhostCode Watchlist DONE (turn 71)**;
-  S9 Lap 6 wrap & Turn-70 §6.10 `PB-0132` calibration turn 70; S1/S3/S10/S4/S9
-  EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L7-02` Lap 4/5 `STABLE` compaction
-  & Turn-75 calibration prep, `L7-03` `MC1509780`/`BR-009` readiness audit, or
-  `L7-04` human lab**).
+- cursor: **R / Lap 7** (**`L7-02` Lap 3–4 `STABLE` Compaction & Pending-Guard Resolution DONE (turn 72)**;
+  `L7-01` Jan-03 R-Cycle & GhostCode Watchlist turn 71; S9 Lap 6 wrap & Turn-70
+  §6.10 `PB-0132` calibration turn 70; S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7
+  EXIT READY; next: **`L7-03` `MC1509780`/`BR-009` readiness audit + Turn-75
+  §6.10 calibration, or `L7-04` human lab**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -42,18 +42,19 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   - **S7**: **EXIT READY (L1/L0 on Linux)** (journal, hash chain, fail-closed
     4-axis `Test-JournalInstallationBinding`, reversible/irreversible `-WhatIf`
     split, byte-identical multi-store disposable rollback symmetry; writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 790 tests OK; 123 guards all
-    PASSING; playbook `ACTIVE` compacted <= 64 KB cap with 112 `STABLE` guarded
-    entries; `.github/workflows/ci.yml` + `tools/sitrep.py` active; `pwsh` absent).
+  - **S8**: Strong (`tools/validate.py` 55 checks; 795 tests OK; 124 guards all
+    PASSING; playbook `ACTIVE` compacted to 25 entries / 35,371 B <= 64 KB cap
+    with 122 `STABLE`, 2 `SUPERSEDED`, 0 `pending:` `ACTIVE` guards; CI +
+    `tools/sitrep.py` active; `pwsh` absent).
   - **S9**: Synchronized & **EXIT MET** at turn 70 (Lap 6 wrap & Lap 7 rollover;
     `README.md` parity guarded by `G-106`/`G-121`, Lap 6 wrap guarded by `G-121`).
-- last 3 completed: **`L7-01` Complete Jan-03 R-Cycle & GhostCode Watchlist**
-  (turn 71; rotated `R-0061`/`R-0067`/`R-0075` via `R-0083`–`R-0085`, recorded
-  `GhostCode` Intune-persistence & Dec 2026 ROADtools watchlist `R-0086`, added
-  `docs/COMPANION-ACTIONS.md` §14 & `Lap7RCycleCurrencyTest` +5 -> 790 tests,
-  5/5 mutation; `PB-0148`, `G-122`) · **S9 Lap 6 wrap & Turn-70 §6.10
-  `PB-0132` calibration** (turn 70) · **`L6-06` S5 `BR-009` Trouter Push**
-  (turn 69).
+- last 3 completed: **`L7-02` Lap 3–4 `STABLE` Compaction & Pending-Guard
+  Resolution** (turn 72; stabilized 10 replay-clean Lap 3–4 guarded entries
+  `PB-0120`/`PB-0122`/`PB-0124`–`PB-0131`, superseded `PB-0006`
+  `pending:GUARD-0016` -> `PB-0149`, compacted `ACTIVE` 51.2 KB -> 35,371 B,
+  added `Lap4CompactionAndPendingGuardAuditTest` +5 -> 795 tests, 5/5 mutation;
+  `G-123`) · **`L7-01` Complete Jan-03 R-Cycle & GhostCode Watchlist** (turn 71)
+  · **S9 Lap 6 wrap & Turn-70 §6.10 `PB-0132` calibration** (turn 70).
 - open P1/P2: 0/3 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
@@ -66,14 +67,17 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   2026 ROADtools campaign, `5/5` budget); updated `docs/COMPANION-ACTIONS.md`
   §14 & `tests/test_research_currency.py::Lap7RCycleCurrencyTest` (+5 -> 790
   tests, 5/5 mutation); `PB-0148`, `G-122`.
-- **L7-02 [P2 · S8 / Calibration & Compaction]**: Execute Turn-75 §6.10
-  falsifiability calibration on an uncalibrated `ACTIVE` entry (`PB-0144`,
-  `PB-0145`, or `PB-0146`) and evaluate eligible Lap 4/5 guarded entries for
-  `tools/playbook.py` `STABILIZE` compaction.
-- **L7-03 [P2 · S5 / S10 Readiness]**: Run pre-`2027-01-15` `MC1509780`
+- **L7-02 [DONE · turn 72 · S8 Compaction]**: Evaluated Lap 3–5 guarded entries;
+  stabilized 10 replay-clean `>=3`-lap entries (`PB-0120`, `PB-0122`,
+  `PB-0124`–`PB-0131`) via `tools/playbook.py`, superseded stale `PB-0006`
+  (`pending:GUARD-0016`) -> `PB-0149` (0 `ACTIVE` `pending:` guards), reduced
+  `ACTIVE` 51,194 B -> 35,371 B (25 `ACTIVE`, 122 `STABLE`, 2 `SUPERSEDED`), and
+  pinned Turn-75 §6.10 calibration candidates (`PB-0144`–`PB-0146`) in
+  `Lap4CompactionAndPendingGuardAuditTest` (+5 -> 795 tests, 5/5 mutation; `G-123`).
+- **L7-03 [P2 · S5 / S10 / Calibration]**: Run pre-`2027-01-15` `MC1509780`
   (`R-0081`) & `*.trouter.communications.svc.cloud.microsoft` (`BR-009`)
-  readiness audit across `docs/RUNBOOK-LAB.md` and `docs/COMPANION-ACTIONS.md`
-  after the next watchlist cycle.
+  readiness audit across `docs/RUNBOOK-LAB.md` & `docs/COMPANION-ACTIONS.md`,
+  and execute Turn-75 §6.10 calibration on `PB-0144`/`PB-0145`/`PB-0146` at turn 75.
 - **L7-04 [P2 · Human]** (carried from `L6-05`): Resolve `Q-4` (NGC container
   path) and execute `docs/RUNBOOK-LAB.md` on isolated physical hardware
   (`L4-HW`, human-only; never agent-run).
@@ -87,8 +91,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (148 entries
-  from 77 deltas: 35 `ACTIVE` <= 64 KB, 112 `STABLE`, 1 `SUPERSEDED`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (149 entries
+  from 78 deltas: 25 `ACTIVE` / 35,371 B <= 64 KB, 122 `STABLE`, 2 `SUPERSEDED`,
   idempotent), `tools/state.py`, `tools/sitrep.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`, `.github/workflows/ci.yml`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
@@ -114,10 +118,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 
 ## PLAYBOOK-ACTIVE (top 7, ranked)
 1. **PB-0002** HIGH · Derive every state field from a command this turn, or `UNKNOWN`.
-2. **PB-0122** HIGH · Parse typed ledger fields structurally (never `if m:` over `str(dict)`); verify all recorded digests/phases in V-109.
-3. **PB-0132** HIGH · Guard `README.md` phase-status table parity directly against `$script:PhaseRegistry` (`G-106`, calibrated turn 70).
-4. **PB-0147** HIGH · Guard S9 Lap 6 wrap, `README.md` rule-count/CI sync, archive parity, and Lap 7 seeding (`G-121`).
-5. **PB-0120** HIGH · Mutation-test source-scanning auditors before trusting their verdicts.
+2. **PB-0132** HIGH · Guard `README.md` phase-status table parity directly against `$script:PhaseRegistry` (`G-106`, calibrated turn 70).
+3. **PB-0147** HIGH · Guard S9 Lap 6 wrap, `README.md` rule-count/CI sync, archive parity, and Lap 7 seeding (`G-121`).
+4. **PB-0144** HIGH · Guard `tools/sitrep.py` & `.github/workflows/ci.yml` parity (`G-118`; Turn-75 calibration candidate).
+5. **PB-0149** MEDIUM · Keep `ACTIVE` <= 40 KB via `STABILIZE` (`>=3` laps), resolve `pending:` guards (`G-123`).
 6. **PB-0011** HIGH · Never inspect an artifact by mutating it; verify on a copy.
 7. **PB-0003** HIGH · Absent input ⇒ `NOT RUN`, never `PASS`.
 
@@ -128,6 +132,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 72 (2026-12-05T050000, ADOPT / S8): **drift 0** — all components zero
+  (`L7-02` Lap 3–4 `STABLE` Compaction & Pending-Guard Resolution: stabilized
+  10 replay-clean guarded Lap 3–4 entries `PB-0120`/`PB-0122`/`PB-0124`–`PB-0131`,
+  superseded `PB-0006` `pending:GUARD-0016` -> `PB-0149`, compacted `ACTIVE`
+  51,194 B -> 35,371 B (25 `ACTIVE`, 122 `STABLE`, 2 `SUPERSEDED`), added
+  `Lap4CompactionAndPendingGuardAuditTest` +5 -> 795 tests, 5/5 mutation; `G-123`)
 - turn 71 (2026-12-05T040000, ADOPT / R): **drift 0** — all components zero
   (`L7-01` Complete Jan-03 R-Cycle & GhostCode Watchlist: rotated `R-0061`/
   `R-0067`/`R-0075` via `L2` `R-0083`–`R-0085` and logged `GhostCode` Intune
