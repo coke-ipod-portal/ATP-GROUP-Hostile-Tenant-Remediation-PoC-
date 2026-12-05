@@ -859,6 +859,20 @@
       "status": "PASSING",
       "clause": "§8 S6 EXIT, §8 S7",
       "where": "tests/test_s6_watch.py::S6ExitFixtureHarnessTest (14 tests, 8/8 mutation) - pins Get-S6BaselineFromJournal fail-closed hash-chain check, all S6 recurrence channels (certs/policies/NGC/PRT/device-code), Test-WatchTaskSymmetry, and byte-identical disposable watch install/remove round-trip"
+    },
+    {
+      "id": "G-113",
+      "pid": "PB-0139",
+      "status": "PASSING",
+      "clause": "§7.3, §4.4",
+      "where": "tests/test_research_currency.py::Lap5RCycleCurrencyTest (test_zero_unrotated_imminent_14_day_expiries, test_r0073_*, test_r0074_*) - pins proactive append-only L2 superseding rotation for all claims within 14d of expiry (R-0073 -> R-0007, R-0074 -> R-0037)"
+    },
+    {
+      "id": "G-114",
+      "pid": "PB-0140",
+      "status": "PASSING",
+      "clause": "§7.4, §8 S10, §8 S3",
+      "where": "tests/test_research_currency.py::Lap5RCycleCurrencyTest (test_r0075_*, test_companion_actions_documents_kb5132953_*, 6/6 mutation) - pins KB5132953 post-Oct-2026 PCA 2011 frozen bootloader & WDAC pinning documentation plus CVE-2026-97631 edk2-stable202611 / non-KEV PatchState UNKNOWN currency"
     }
   ],
   "version": 1

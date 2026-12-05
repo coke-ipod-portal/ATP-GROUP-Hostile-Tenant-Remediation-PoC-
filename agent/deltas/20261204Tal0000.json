@@ -1,0 +1,55 @@
+{
+  "turn": "2026-12-04Tal0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0139",
+        "kind": "CONSTRAINT",
+        "status": "ACTIVE",
+        "src": ["R-0073", "R-0074"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["R", "S5", "S10"],
+        "severity": "HIGH",
+        "sig": "proactively rotate claims expiring within 14 days by appending fresh L2 superseding claims rather than mutating append-only RESEARCH.jsonl entries",
+        "trigger": "Running R-Cycle expiry rotation when VALID claims (R-0007, R-0037) approach their 14-day expiry window (2026-12-18).",
+        "wrong_assumption": "Editing existing VALID lines in agent/RESEARCH.jsonl to extend expires_on or mark them EXPIRED early is harmless, or waiting until after expiry is acceptable.",
+        "root_cause": "agent/RESEARCH.jsonl is an append-only ledger and existing currency tests assert deterministic 30-day expiry membership for R-0007/R-0037; letting imminent claims pass unrotated silently erodes L2 provenance.",
+        "correction": "Preserve original VALID records intact in agent/RESEARCH.jsonl, append fresh L2 claims carrying supersedes and an expiry beyond the horizon (R-0073 -> R-0007, R-0074 -> R-0037), and enforce unrotated_expiring_claims(..., days=14) == [] via test.",
+        "oracle": "python3 -m unittest tests.test_research_currency.Lap5RCycleCurrencyTest",
+        "guard": "G-113 (tests/test_research_currency.py::Lap5RCycleCurrencyTest::test_zero_unrotated_imminent_14_day_expiries)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0140",
+        "kind": "CONSTRAINT",
+        "status": "ACTIVE",
+        "src": ["R-0075"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S10", "S3", "R"],
+        "severity": "HIGH",
+        "sig": "post-2026-10-19 KB5132953 PCA 2011 expiration freezes 2011 Windows Boot Manager binaries and introduces WDAC pinning risk on unrotated endpoints",
+        "trigger": "Auditing S10 Secure Boot 2023 CA rotation and S3/companion firmware guidance after 2026-10-19.",
+        "wrong_assumption": "Expired 2011 Secure Boot certificates either prevent Windows from booting or carry no side effects beyond Secure Boot DB/KEK updates.",
+        "root_cause": "Per Microsoft KB5132953 (2026-10-22), Windows Production PCA 2011 expired on 2026-10-19: devices keep booting on frozen static 2011 bootloaders with no future security patches, Microsoft stopped signing binaries/catalogs with PCA 2011, and custom App Control for Business (WDAC) policies pinning PCA 2011 can block updated binaries.",
+        "correction": "Document the KB5132953 frozen-2011-bootloader & WDAC PCA-2011 pinning hazard in docs/COMPANION-ACTIONS.md alongside CVE-2026-97631 (edk2-stable202611, non-KEV, OEM delivery uneven -> PatchState UNKNOWN), and never advise disabling Secure Boot or resetting factory UEFI keys.",
+        "oracle": "python3 -m unittest tests.test_research_currency.Lap5RCycleCurrencyTest",
+        "guard": "G-114 (tests/test_research_currency.py::Lap5RCycleCurrencyTest::test_companion_actions_documents_kb5132953_frozen_bootloader_and_wdac_pinning)"
+      }
+    }
+  ]
+}

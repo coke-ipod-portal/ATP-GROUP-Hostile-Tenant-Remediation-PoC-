@@ -106,6 +106,27 @@ def expiring_within(claims: list[dict], today: dt.date, days: int = 30) -> list[
     return [cid for _, cid in hits]
 
 
+def unrotated_expiring_claims(claims: list[dict], today: dt.date, days: int = 14) -> list[str]:
+    """Return VALID claims expiring within (0, days] lacking a VALID L2+ superseding claim beyond horizon."""
+    horizon = today + dt.timedelta(days=days)
+    rotated: set[str] = set()
+    for c in claims:
+        if c.get("status") != "VALID":
+            continue
+        sup = c.get("supersedes")
+        if not sup:
+            continue
+        if CONFIDENCE_RANK.get(c.get("confidence", "L0"), 0) < 2:
+            continue
+        try:
+            exp = dt.date.fromisoformat(str(c.get("expires_on")))
+        except (TypeError, ValueError):
+            continue
+        if exp > horizon:
+            rotated.add(sup)
+    return [cid for cid in expiring_within(claims, today, days=days) if cid not in rotated]
+
+
 class ResearchCurrencyAndSupersessionTest(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -201,6 +222,117 @@ class ResearchCurrencyAndSupersessionTest(unittest.TestCase):
         self.assertIn("R-0067", upcoming)
         self.assertNotIn("R-0004", upcoming)
         self.assertNotIn("R-0066", upcoming)
+
+
+class Lap5RCycleCurrencyTest(unittest.TestCase):
+    """Lap 5 R-Cycle (L5-04) proactive rotation and §7.4 watchlist guards."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.claims = load_research()
+        cls.by_id = {c["id"]: c for c in cls.claims}
+        cls.companion = COMPANION_DOC.read_text(encoding="utf-8")
+        cls.today = dt.date.today()
+
+    def test_zero_unrotated_imminent_14_day_expiries(self):
+        unrotated = unrotated_expiring_claims(self.claims, dt.date(2026, 12, 4), days=14)
+        self.assertEqual(
+            unrotated,
+            [],
+            f"imminent-expiry claims lacking VALID L2 superseding claim beyond 14d horizon: {unrotated}",
+        )
+
+    def test_unrotated_expiring_claims_catches_missing_or_sub_l2_supersession(self):
+        synthetic = [
+            {"id": "R-8001", "status": "VALID", "confidence": "L2", "expires_on": "2026-12-18"},
+            {"id": "R-8002", "status": "VALID", "confidence": "L2", "expires_on": "2026-12-18"},
+            {"id": "R-8003", "status": "VALID", "confidence": "L1", "supersedes": "R-8002", "expires_on": "2027-03-04"},
+            {"id": "R-8004", "status": "VALID", "confidence": "L2", "expires_on": "2026-12-18"},
+            {"id": "R-8005", "status": "VALID", "confidence": "L2", "supersedes": "R-8004", "expires_on": "2027-03-04"},
+        ]
+        got = unrotated_expiring_claims(synthetic, dt.date(2026, 12, 4), days=14)
+        self.assertEqual(got, ["R-8001", "R-8002"])
+
+    def test_r0073_proactively_supersedes_r0007_with_l2_device_code_ca_guidance(self):
+        r73 = self.by_id["R-0073"]
+        self.assertEqual(r73["status"], "VALID")
+        self.assertEqual(r73["confidence"], "L2")
+        self.assertEqual(r73.get("supersedes"), "R-0007")
+        self.assertIn("microsoft.com/devicelogin", r73["claim"])
+        self.assertIn("login.microsoftonline.com", r73["claim"])
+        self.assertIn("BR-003", r73["claim"])
+        self.assertGreater(dt.date.fromisoformat(r73["expires_on"]), dt.date(2026, 12, 18))
+
+    def test_r0074_proactively_supersedes_r0037_preserving_three_value_enum_and_readonly_policy(self):
+        r74 = self.by_id["R-0074"]
+        self.assertEqual(r74["status"], "VALID")
+        self.assertEqual(r74["confidence"], "L2")
+        self.assertEqual(r74.get("supersedes"), "R-0037")
+        for token in (
+            "UEFICA2023Status",
+            "NotStarted",
+            "InProgress",
+            "Updated",
+            "WindowsUEFICA2023Capable",
+            "AvailableUpdatesPolicy",
+            "0x5944",
+        ):
+            self.assertIn(token, r74["claim"], f"R-0074 missing {token}")
+        self.assertGreater(dt.date.fromisoformat(r74["expires_on"]), dt.date(2026, 12, 18))
+
+    def test_r0075_records_kb5132953_pca2011_expiration_wdac_hazard_and_cve_2026_97631_status(self):
+        r75 = self.by_id["R-0075"]
+        self.assertEqual(r75["status"], "VALID")
+        self.assertEqual(r75["confidence"], "L2")
+        for token in (
+            "KB5132953",
+            "2026-10-19",
+            "Windows Production PCA 2011",
+            "Windows UEFI CA 2023",
+            "WDAC",
+            "CVE-2026-97631",
+            "edk2-stable202611",
+            "NOT in CISA KEV",
+            "PatchState must remain UNKNOWN",
+        ):
+            self.assertIn(token, r75["claim"], f"R-0075 missing {token}")
+
+    def test_l5_rcycle_claims_satisfy_l2_two_sources_and_25_word_quote_cap(self):
+        for cid in ("R-0073", "R-0074", "R-0075"):
+            c = self.by_id[cid]
+            urls = {s["url"] for s in c["sources"] if s.get("url", "").startswith("https://")}
+            self.assertGreaterEqual(len(urls), 2, f"{cid} L2 claim needs >=2 distinct https URLs")
+            for s in c["sources"]:
+                wc = len(s["quote"].split())
+                self.assertLessEqual(wc, 25, f"{cid} quote exceeds 25 words ({wc})")
+            self.assertGreater(dt.date.fromisoformat(c["expires_on"]), self.today)
+
+    def test_companion_actions_documents_kb5132953_frozen_bootloader_and_wdac_pinning(self):
+        flat = " ".join(self.companion.split())
+        for token in (
+            "KB5132953",
+            "R-0075",
+            "R-0073",
+            "R-0074",
+            "October 19, 2026",
+            "frozen in static binary form",
+            "WDAC",
+            "AvailableUpdatesPolicy",
+            "edk2-stable202611",
+        ):
+            self.assertIn(token, flat, f"COMPANION-ACTIONS.md missing {token}")
+
+    def test_all_research_claims_have_unique_ids_and_recent_claims_obey_quote_cap(self):
+        seen: set[str] = set()
+        for c in self.claims:
+            cid = c["id"]
+            self.assertNotIn(cid, seen, f"duplicate claim ID {cid}")
+            seen.add(cid)
+            num = int(cid.split("-")[1])
+            if num >= 66:
+                for s in c.get("sources", []):
+                    wc = len(str(s.get("quote", "")).split())
+                    self.assertLessEqual(wc, 25, f"{cid} quote exceeds 25 words ({wc})")
 
 
 if __name__ == "__main__":

@@ -10,12 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **R-Cycle / Lap 5** (`L5-01` S5 EXIT READY turn 60; `L5-02` S6-01
-  turn 61; **`L5-03` S6-02 / S6 EXIT READY (L0 on Linux) DONE (turn 62)**; S1
-  EXIT MET turn 31; S2 EXIT READY turn 42; S3 EXIT MET turn 53; S10 EXIT MET
-  turn 55; S4 EXIT MET turn 57; Lap 4 R-Cycle DONE turn 58; S9 Lap 4 wrap
-  turn 59; next: **`L5-04` Lap 5 R-Cycle & expiry rotation** for `R-0007`/
-  `R-0037` before `2026-12-18` + §7.4 watchlist).
+- cursor: **S9 / Lap 5 Wrap** (`L5-01` S5 EXIT READY turn 60; `L5-02`/`L5-03`
+  S6 EXIT READY turns 61–62; **`L5-04` Lap 5 R-Cycle & expiry rotation DONE
+  (turn 63)**; S1 EXIT MET turn 31; S2 EXIT READY turn 42; S3 EXIT MET turn 53;
+  S10 EXIT MET turn 55; S4 EXIT MET turn 57; S9 Lap 4 wrap turn 59; next:
+  **S9 Lap 5 wrap & Lap 6 rollover**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -55,19 +54,20 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     fixtures; 29 S6 unit/fixture cases, 8/8 mutation each).
   - **S7**: Journal creation, hash chain, installation binding, reversible vs
     irreversible plan split implemented (L1); store-level rollback gated.
-  - **S8**: Strong (`tools/validate.py` 55 checks; 721 tests OK; 113 guards all
+  - **S8**: Strong (`tools/validate.py` 55 checks; 729 tests OK; 115 guards all
     PASSING; `pwsh` and `tree-sitter-powershell` absent in sandbox).
   - **S9**: Synchronized & **EXIT MET** at turn 59 (`README.md` parity guarded
-    by `G-106`, updated turn 62 for S6 EXIT READY).
-- last 3 completed: **`L5-03` S6-02 / S6 EXIT READY Disposable Fixture Harness,
-  Hash-Chained Baseline Diff & Watch Symmetry** (turn 62;
-  `Get-S6BaselineFromJournal`, `Test-WatchTaskSymmetry`, expanded S6 recurrence
-  channels, `S6ExitFixtureHarnessTest` +14 -> 721, 8/8 mutation; `PB-0137`/
-  `PB-0138`, `G-111`/`G-112`) · **`L5-02` S6-01 Read-Only Post-Reboot Evidence,
-  Rogue-Device Matcher & Bounded Watch Plan** (turn 61; `R-0071`/`R-0072`, 0
-  stubs, +15 -> 707, 8/8 mutation; `PB-0135`/`PB-0136`, `G-109`/`G-110`) ·
-  **`L5-01` S5 Encrypted-DNS + Entra DRS Containment & Turn-60 Calibration**
-  (turn 60; `R-0069`/`R-0070`, `BR-005`..`BR-008`, `PB-0133`/`PB-0134`).
+    by `G-106`, updated turn 62 for S6 EXIT READY; Lap 5 wrap queued next).
+- last 3 completed: **`L5-04` Lap 5 R-Cycle & Expiry Rotation** (turn 63;
+  proactively rotated `R-0007`->`R-0073` & `R-0037`->`R-0074` to `L2`, logged
+  `KB5132953` post-Oct-2026 PCA 2011 bootloader freeze & WDAC pinning hazard +
+  `CVE-2026-97631` `edk2-stable202611` non-KEV status in `R-0075` &
+  `docs/COMPANION-ACTIONS.md` §12, `Lap5RCycleCurrencyTest` +8 -> 729, 6/6
+  mutation; `PB-0139`/`PB-0140`, `G-113`/`G-114`) · **`L5-03` S6-02 / S6 EXIT
+  READY** (turn 62; `Get-S6BaselineFromJournal`, `Test-WatchTaskSymmetry`,
+  `S6ExitFixtureHarnessTest` +14 -> 721, 8/8 mutation; `PB-0137`/`PB-0138`,
+  `G-111`/`G-112`) · **`L5-02` S6-01 Post-Reboot Evidence & Watch Plan** (turn
+  61; `R-0071`/`R-0072`, 0 stubs, +15 -> 707, 8/8 mutation; `PB-0135`/`PB-0136`).
 - open P1/P2: 0/2 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
@@ -90,13 +90,17 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   tampered-journal refusal, and JWT/PRT redaction in `S6ExitFixtureHarnessTest`
   (+14 -> 721, 8/8 mutation); synced `README.md`; `PB-0137`/`PB-0138`;
   `G-111`/`G-112`.
-- **L5-04 [P2 · R-Cycle / Calibration]**: Rotate `R-0007` and `R-0037` before
-  their `2026-12-18` expiry (plus 30-day cohort `R-0043`/`R-0047`/`R-0048`/
-  `R-0060`/`R-0061`/`R-0067`/`R-0071`) and rotate §7.4 watchlist (firmware/UEFI
-  & Secure Boot servicing).
+- **L5-04 [DONE · turn 63 · Lap 5 R-Cycle & Expiry Rotation]**: Proactively
+  rotated `R-0007`->`R-0073` & `R-0037`->`R-0074` (`L2`, expiring `2027-03-04`)
+  before `2026-12-18`; recorded §7.4 watchlist check `R-0075` (`KB5132953`
+  Oct 19 2026 PCA 2011 bootloader freeze & WDAC pinning hazard + `CVE-2026-97631`
+  `edk2-stable202611`/non-KEV `PatchState UNKNOWN`); updated
+  `docs/COMPANION-ACTIONS.md` §12; added `unrotated_expiring_claims` &
+  `Lap5RCycleCurrencyTest` (+8 -> 729, 6/6 mutation); `PB-0139`/`PB-0140`,
+  `G-113`/`G-114`.
 - **L5-05 [P2 · Human]**: Resolve `Q-4` (NGC container path) and execute
   `docs/RUNBOOK-LAB.md` on isolated physical hardware (`L4-HW`, human-only;
-  never agent-run).
+  never agent-run). Next agent turn: **S9 Lap 5 wrap & Lap 6 rollover**.
 
 ## IMPLEMENTED-VS-CLAIMED (verified against live PoC `$script:Phases`)
 - **Implemented (`Implemented = $true`)**: **ALL 8 PHASES** — `S1`, `S2`,
@@ -107,8 +111,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (138 entries
-  from 68 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (140 entries
+  from 69 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
   sandbox; every PoC behavior claim is `L0` / `UNVERIFIED` until human-attested
@@ -147,6 +151,13 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 63 (2026-12-04Tal0000, ADOPT / R): **drift 0** — all components zero
+  (`L5-04` Lap 5 R-Cycle & Expiry Rotation: proactively rotated `R-0007`->`R-0073`
+  & `R-0037`->`R-0074` to `L2`, logged `KB5132953` post-Oct-2026 PCA 2011
+  bootloader freeze & WDAC pinning hazard + `CVE-2026-97631` `edk2-stable202611`
+  non-KEV status in `R-0075` & `docs/COMPANION-ACTIONS.md` §12;
+  `Lap5RCycleCurrencyTest` +8 -> 729, 6/6 mutation; `PB-0139`/`PB-0140`;
+  `G-113`/`G-114`)
 - turn 62 (2026-12-04Tak0000, ADOPT / S6): **drift 0** — all components zero
   (`L5-03` S6-02 / S6 EXIT READY: `Get-S6BaselineFromJournal` hash-chain-verified
   baseline loader failing closed as `BASELINE-CHAIN-INVALID`, expanded S6
@@ -177,12 +188,15 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 `archive/MAINTENANCE-lap-4-turn54-58-drift-roll.md`]
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **72 claims, 71 VALID, 1 EXPIRED** (`R-0004`, expired
+- `agent/RESEARCH.jsonl`: **75 claims, 74 VALID, 1 EXPIRED** (`R-0004`, expired
   2026-03-04, retained append-only and **superseded turn 58 by `L2` `R-0066`**;
-  0 unresolved expired claims). Turn 61 added `R-0071` (Huntress + Unit 42
-  rogue-device registration fingerprints) and `R-0072` (MDM Diagnostics Event
-  75/76 + `ScheduledTasks` `Unregister-ScheduledTask` symmetry). Next expiring
-  within 30d: `R-0007`, `R-0037` (`2026-12-18`, queued in `L5-04`).
+  0 unresolved expired claims, **0 unrotated imminent <=14d claims**). Turn 63
+  added `R-0073` (supersedes `R-0007`, expires `2027-03-04`), `R-0074`
+  (supersedes `R-0037`, expires `2027-03-04`), and `R-0075` (§7.4 watchlist:
+  `KB5132953` post-Oct-2026 PCA 2011 bootloader freeze & WDAC pinning hazard +
+  `CVE-2026-97631` `edk2-stable202611` / non-KEV status, expires `2027-01-03`).
+  Next 30d cohort (`2027-01-03`): `R-0043`, `R-0047`, `R-0048`, `R-0060`,
+  `R-0061`, `R-0067`, `R-0071`, `R-0075`.
 - Standing weaknesses: `R-0012` MDM issuer CN literals rest on community
   write-ups + CSP structure (no Microsoft literal retrieved); `R-0013` confirms
   PRT is opaque locally so only cloud session revocation proves invalidation.

@@ -8,6 +8,39 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 63 — Lap 5 `L5-04` R-Cycle & Expiry Rotation: proactive `R-0007`/`R-0037` rotation & §7.4 `KB5132953` / `CVE-2026-97631` watchlist)
+- **Lap 5 R-Cycle L2 research claims (`agent/RESEARCH.jsonl`).** Within the §7.2
+  5-call web budget, proactively superseded imminent-expiry claims (`2026-12-18`)
+  while preserving append-only ledger history: `R-0073` (`L2`, supersedes
+  `R-0007`, expires `2027-03-04` — re-verified `microsoft.com/devicelogin` path
+  vs `login.microsoftonline.com` token endpoint and Microsoft Entra unilateral
+  Conditional Access Device Code Flow block, confirming `BR-003` stays
+  `WITHDRAWN`) and `R-0074` (`L2`, supersedes `R-0037`, expires `2027-03-04` —
+  re-verified 3-value `UEFICA2023Status` enum, read-only `WindowsUEFICA2023Capable`
+  and `AvailableUpdatesPolicy`, and `AvailableUpdates = 0x5944` step bitmask &
+  event IDs). Added `R-0075` (`L2`, expires `2027-01-03`) for the §7.4 watchlist
+  rotation (checked: Windows servicing/Secure Boot trust-chain & firmware/UEFI
+  advisories; skipped: Entra/Intune & S5 denylist already verified turns 58–61):
+  records Microsoft `KB5132953` (2026-10-22) post-2026-10-19 PCA 2011 expiration
+  (frozen 2011 Windows Boot Manager binaries with no future security patches,
+  cessation of PCA 2011 signing, and WDAC/App Control PCA 2011 pinning hazard)
+  plus `CVE-2026-97631` Dec 2026 status (`edk2-stable202611` 2026-11-23,
+  Project Mu backports, HPE/Supermicro/RHEL shipping, NOT in CISA KEV 2026.11.30,
+  confirming local `PatchState = UNKNOWN`).
+- **Companion guidance (`docs/COMPANION-ACTIONS.md`).** Added §12 documenting
+  post-October-2026 `KB5132953` PCA 2011 expiration, frozen 2011 bootloaders,
+  WDAC PCA 2011 pinning audit guidance, and `R-0073`/`R-0074`/`R-0075` citations.
+- **Executable currency guards (`tests/test_research_currency.py`).** Added
+  `unrotated_expiring_claims` helper and `Lap5RCycleCurrencyTest` (+8 tests ->
+  729 OK, 6/6 mutation kill rate) pinning zero unrotated imminent <=14d claims,
+  `R-0073`/`R-0074`/`R-0075` L2 provenance & <=25w quotes, and
+  `docs/COMPANION-ACTIONS.md` §12 parity.
+- **Substrate & ledgers.** Merged delta `agent/deltas/20261204Tal0000.json`
+  (`PB-0139`, `PB-0140` -> 140 playbook entries, idempotent); registered
+  `G-113`, `G-114` (115 guards all PASSING); logged turn 63 in
+  `agent/TURNLOG.jsonl` (65 entries, `drift: 0`); updated `MAINTENANCE.md`,
+  `HANDOFF.md`, and mechanically regenerated `validation/records.json`.
+
 ### Added (turn 62 — Lap 5 `L5-03` S6-02 / §8 S6 EXIT READY: hash-chained baseline diff, watch symmetry & recurrence fixture harness)
 - **S6 hash-chained baseline diff, full recurrence channels & watch-task symmetry
   (`Invoke-AdversarialTenantIR.ps1`, `README.md`).** Expanded
