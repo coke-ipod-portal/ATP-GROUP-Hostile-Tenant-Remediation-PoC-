@@ -778,5 +778,114 @@ class Lap7WrapParityTest(unittest.TestCase):
         self.assertEqual(snap["drift_total"], 0)
 
 
+class Pb0144CalibrationTest(unittest.TestCase):
+    """L8-01 (§6.10): Falsifiability calibration of PB-0144 (tools/sitrep.py & .github/workflows/ci.yml)."""
+
+    def test_calibration_pb0144_rejects_contradictory_fail_or_red_with_trailing_green(self):
+        import sitrep  # noqa: E402
+
+        contradictory_fail = (
+            "[ FAIL  ] V-108 (§5.4)  head mismatch\n"
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(contradictory_fail, steps_run=3)
+        self.assertFalse(ok)
+        self.assertIn("CI FAILED", msg)
+
+        contradictory_red = (
+            "RESULT: 52 pass, 1 fail, 2 not run — 55 checks\n"
+            "VERDICT: RED\n"
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(contradictory_red, steps_run=3)
+        self.assertFalse(ok)
+        self.assertIn("CI FAILED", msg)
+
+    def test_calibration_pb0144_rejects_duplicate_result_and_arithmetic_mismatch(self):
+        import sitrep  # noqa: E402
+
+        dup = (
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(dup, steps_run=3)
+        self.assertFalse(ok)
+        self.assertIn("CI FAILED", msg)
+
+        mismatch = (
+            "RESULT: 53 pass, 0 fail, 2 not run — 54 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(mismatch, steps_run=3)
+        self.assertFalse(ok)
+        self.assertIn("arithmetic mismatch", msg)
+
+    def test_calibration_pb0144_ci_validate_step_records_step_even_on_red_exit(self):
+        import tempfile
+
+        wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("set +e", wf)
+        self.assertIn("rc=${PIPESTATUS[0]}", wf)
+        self.assertIn("set -e", wf)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            (tmp / "tools").mkdir()
+            (tmp / "tools" / "validate.py").write_text(
+                "import sys\n"
+                "print('[ FAIL  ] V-999  synthetic failure')\n"
+                "print('RESULT: 52 pass, 1 fail, 2 not run — 55 checks')\n"
+                "print('VERDICT: RED')\n"
+                "sys.exit(1)\n",
+                encoding="utf-8",
+            )
+            steps_file = tmp / "ci_steps"
+            steps_file.write_text("state\nsitrep\n", encoding="utf-8")
+            out_file = tmp / "validator.out"
+            script = "\n".join([
+                "set -euo pipefail",
+                "set +e",
+                f"python3 tools/validate.py | tee '{out_file}'",
+                "rc=${PIPESTATUS[0]}",
+                "set -e",
+                f"echo 'validate' >> '{steps_file}'",
+                "exit \"$rc\"",
+            ])
+            res = subprocess.run(["bash", "-c", script], cwd=tmp, capture_output=True, text=True, timeout=30)
+            self.assertEqual(res.returncode, 1)
+            steps = len([ln for ln in steps_file.read_text(encoding="utf-8").splitlines() if ln.strip()])
+            self.assertEqual(steps, 3, "validate step must be recorded before exiting on RED")
+            gate = subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "sitrep.py"), "--ci-gate", str(out_file), "--steps", str(steps)],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(gate.returncode, 1)
+            self.assertIn("CI FAILED", gate.stdout)
+            self.assertNotIn("RUNNER BLOCKER", gate.stdout)
+
+    def test_calibration_pb0144_ci_gate_accepts_genuine_green_output(self):
+        import sitrep  # noqa: E402
+
+        genuine = (
+            "[ PASS  ] V-001 (PC-017)  contract ok\n"
+            "[NOT RUN] V-030 (§8 S8)  pwsh ABSENT\n"
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(genuine, steps_run=3)
+        self.assertTrue(ok, msg)
+        self.assertIn("CI GREEN: steps=3, 53/55", msg)
+
+    def test_calibration_pb0144_workflow_does_not_exit_before_validate_step_log(self):
+        wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        sec = wf.split("- name: Run canonical Linux validator", 1)[1].split("- name:", 1)[0]
+        self.assertLess(sec.index("set +e"), sec.index("python3 tools/validate.py"))
+        self.assertLess(sec.index("rc=${PIPESTATUS[0]}"), sec.index('echo "validate"'))
+        self.assertLess(sec.index('echo "validate"'), sec.index('exit "$rc"'))
+
+
 
 

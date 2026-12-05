@@ -190,13 +190,27 @@ def evaluate_ci_gate(validator_output: str, steps_run: int, min_steps: int = 3) 
     """§8 S8 zero-step / zero-check / RED runner-blocker detector."""
     if steps_run <= 0 or steps_run < min_steps:
         return False, f"RUNNER BLOCKER: zero-step or incomplete run (steps_run={steps_run} < {min_steps})"
-    m = re.search(r"RESULT:\s*(\d+)\s+pass,\s*(\d+)\s+fail,\s*(\d+)\s+not run\s+—\s*(\d+)\s+checks", validator_output)
-    if not m:
+    if re.search(r"^\[\s*FAIL\s*\]", validator_output, re.MULTILINE):
+        return False, "CI FAILED: failing check marker present in validator output"
+    if "VERDICT: RED" in validator_output:
+        return False, "CI FAILED: VERDICT: RED present in validator output"
+    verdicts = re.findall(r"^VERDICT:\s*(\S+)", validator_output, re.MULTILINE)
+    if verdicts != ["GREEN"]:
+        return False, f"CI FAILED: expected single VERDICT: GREEN, got {verdicts}"
+    matches = re.findall(
+        r"RESULT:\s*(\d+)\s+pass,\s*(\d+)\s+fail,\s*(\d+)\s+not run\s+—\s*(\d+)\s+checks",
+        validator_output,
+    )
+    if not matches:
         return False, "RUNNER BLOCKER: validator produced no RESULT summary"
-    passed, failed, _not_run, total = (int(x) for x in m.groups())
+    if len(matches) != 1:
+        return False, f"CI FAILED: expected single RESULT summary, got {len(matches)}"
+    passed, failed, not_run, total = (int(x) for x in matches[0])
     if total <= 0 or passed <= 0:
         return False, f"RUNNER BLOCKER: zero-check validator run (total={total}, pass={passed})"
-    if failed != 0 or "VERDICT: GREEN" not in validator_output:
+    if passed + failed + not_run != total:
+        return False, f"CI FAILED: RESULT arithmetic mismatch ({passed}+{failed}+{not_run} != {total})"
+    if failed != 0:
         return False, f"CI FAILED: fail={failed}, verdict not GREEN"
     return True, f"CI GREEN: steps={steps_run}, {passed}/{total} checks passed"
 

@@ -38,8 +38,10 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          set +e
           python3 tools/validate.py | tee "${{ runner.temp }}/validator.out"
           rc=${PIPESTATUS[0]}
+          set -e
           echo "validate" >> "${{ runner.temp }}/ci_steps"
           exit "$rc"
 

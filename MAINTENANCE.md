@@ -10,12 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **R / Lap 8** (**S9 Lap 7 wrap & Lap 8 rollover DONE (turn 74)**;
-  `L7-03` `MC1509780`/`BR-009` readiness audit turn 73; `L7-02` `STABLE`
-  compaction turn 72; `L7-01` Jan-03 R-Cycle & GhostCode watchlist turn 71;
-  S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L8-01` Turn-75
-  §6.10 falsifiability calibration (`PB-0144`/`PB-0145`/`PB-0146`), `L8-02`
-  Jan-04 R-Cycle rotation, or `L8-04` human lab**).
+- cursor: **R / Lap 8** (**`L8-01` Turn-75 §6.10 `PB-0144` Calibration DONE (turn 75)**;
+  S9 Lap 7 wrap turn 74; `L7-03` `MC1509780`/`BR-009` readiness audit turn 73;
+  S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L8-02` Jan-04
+  R-Cycle rotation + Lap 8 watchlist, `L8-03` Lap 5 `STABLE` compaction
+  evaluation, or `L8-04` human lab**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -43,28 +42,31 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   - **S7**: **EXIT READY (L1/L0 on Linux)** (journal, hash chain, fail-closed
     4-axis `Test-JournalInstallationBinding`, reversible/irreversible `-WhatIf`
     split, byte-identical multi-store disposable rollback symmetry; writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 806 tests OK; 126 guards all
-    PASSING; playbook `ACTIVE` compacted to 27 entries <= 64 KB cap with 122
+  - **S8**: Strong (`tools/validate.py` 55 checks; 811 tests OK; 127 guards all
+    PASSING; playbook `ACTIVE` compacted to 28 entries <= 64 KB cap with 122
     `STABLE`, 2 `SUPERSEDED`, 0 `pending:` `ACTIVE` guards; CI +
-    `tools/sitrep.py` active; `pwsh` absent).
+    `tools/sitrep.py` calibrated turn 75; `pwsh` absent).
   - **S9**: Synchronized & **EXIT MET** at turn 74 (Lap 7 wrap & Lap 8 rollover;
     `README.md` & Lap 7 archive parity guarded by `G-106`/`G-121`/`G-125`).
-- last 3 completed: **S9 Lap 7 wrap & Lap 8 rollover** (turn 74; synced
-  `README.md` with `GhostCode` `R-0086`, `KB5016061` `R-0083`, `AADSTS530036`
-  `R-0084`, `MC1509780`/`BR-009` `NotificationInfra.log` + 7-rule T10 rollback;
-  archived Lap 7 & turns 70–73 DRIFT in
-  `archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md`; seeded Lap 8
-  `L8-01`..`L8-04`; added `Lap7WrapParityTest` +6 -> 806 tests, 6/6 mutation;
-  `PB-0151`, `G-125`) · **`L7-03` Pre-`2027-01-15` `MC1509780` & `BR-009`
-  Readiness Audit** (turn 73) · **`L7-02` Lap 3–4 `STABLE` Compaction** (turn 72).
-- open P1/P2: 0/4 · drift 0 (normal work).
+- last 3 completed: **`L8-01` Turn-75 §6.10 `PB-0144` Calibration** (turn 75;
+  falsified `.github/workflows/ci.yml` `set -euo pipefail` validate step-log
+  masking bug & `tools/sitrep.py::evaluate_ci_gate` contradictory/arithmetic
+  spoofing gaps; hardened both + added `Pb0144CalibrationTest` +5 -> 811 tests,
+  5/5 mutation; `PB-0152`, bumped `PB-0144`, `G-126`) · **S9 Lap 7 wrap & Lap 8
+  rollover** (turn 74) · **`L7-03` Pre-`2027-01-15` `MC1509780` & `BR-009`
+  Readiness Audit** (turn 73).
+- open P1/P2: 0/3 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
 ## PLAN-THIS-LAP (Lap 8 — Turn-75 Calibration → Jan-04 R-Cycle → Lap 5 Compaction → Lab)
-- **L8-01 [P2 · Turn 75 §6.10 Calibration & S8]**: Execute Turn-75 §6.10
-  falsifiability calibration on an uncalibrated `ACTIVE` entry (`PB-0144`,
-  `PB-0145`, or `PB-0146`) with an executable falsification test/fixture.
+- **L8-01 [DONE · turn 75 · §6.10 Calibration & S8]**: Calibrated `PB-0144`
+  (`tools/sitrep.py` & `.github/workflows/ci.yml`): fixed `set -euo pipefail`
+  swallowing `"validate"` step logging on RED exit (which misreported
+  `CI FAILED` as `RUNNER BLOCKER`), hardened `evaluate_ci_gate` against
+  `[ FAIL  ]` / `VERDICT: RED` / duplicate `RESULT:` / arithmetic mismatches,
+  and added `Pb0144CalibrationTest` (+5 -> 811 tests, 5/5 mutation; bumped
+  `PB-0144`, added `PB-0152`, `G-126`).
 - **L8-02 [P2 · R-Cycle / Jan-04 Cohort]**: Rotate the 7-claim `2027-01-04`
   expiring cohort (`R-0076`, `R-0077`, `R-0079`, `R-0080`, `R-0082`, `R-0085`,
   `R-0086`) to `L2` within the `<= 5` search/fetch cap and run Lap 8 §7.4
@@ -85,8 +87,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (151 entries
-  from 80 deltas: 27 `ACTIVE` <= 64 KB, 122 `STABLE`, 2 `SUPERSEDED`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (152 entries
+  from 81 deltas: 28 `ACTIVE` <= 64 KB, 122 `STABLE`, 2 `SUPERSEDED`,
   idempotent), `tools/state.py`, `tools/sitrep.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`, `.github/workflows/ci.yml`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
@@ -114,7 +116,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 1. **PB-0002** HIGH · Derive every state field from a command this turn, or `UNKNOWN`.
 2. **PB-0132** HIGH · Guard `README.md` phase-status table parity directly against `$script:PhaseRegistry` (`G-106`, calibrated turn 70).
 3. **PB-0147** HIGH · Guard S9 Lap 6 wrap, `README.md` rule-count/CI sync, archive parity, and Lap 7 seeding (`G-121`).
-4. **PB-0144** HIGH · Guard `tools/sitrep.py` & `.github/workflows/ci.yml` parity (`G-118`; Turn-75 calibration candidate).
+4. **PB-0144** HIGH · Guard `tools/sitrep.py` & `.github/workflows/ci.yml` parity (`G-118`, `G-126`; calibrated turn 75, helpful: 1).
 5. **PB-0149** MEDIUM · Keep `ACTIVE` <= 40 KB via `STABILIZE` (`>=3` laps), resolve `pending:` guards (`G-123`).
 6. **PB-0011** HIGH · Never inspect an artifact by mutating it; verify on a copy.
 7. **PB-0003** HIGH · Absent input ⇒ `NOT RUN`, never `PASS`.
@@ -126,6 +128,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 75 (2026-12-05T080000, ADOPT / S8): **drift 0** — all components zero
+  (`L8-01` Turn-75 §6.10 `PB-0144` Calibration: fixed `.github/workflows/ci.yml`
+  `set -euo pipefail` validate step-log masking bug, hardened
+  `tools/sitrep.py::evaluate_ci_gate` against `[ FAIL  ]`/`VERDICT: RED`/
+  duplicate `RESULT:`/arithmetic mismatches, added `Pb0144CalibrationTest`
+  +5 -> 811 tests, 5/5 mutation; bumped `PB-0144`, added `PB-0152`, `G-126`)
 - turn 74 (2026-12-05T070000, ADOPT / S9): **drift 0** — all components zero
   (S9 Lap 7 wrap & Lap 8 rollover: synced `README.md` with Lap 7 outcomes
   `GhostCode` `R-0086`/`KB5016061` `R-0083`/`AADSTS530036` `R-0084`/

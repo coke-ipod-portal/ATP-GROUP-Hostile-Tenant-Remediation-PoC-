@@ -1,0 +1,35 @@
+{
+  "turn": "T-75",
+  "ops": [
+    {
+      "op": "BUMP",
+      "pid": "PB-0144",
+      "field": "helpful"
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0152",
+        "sig": "s8_ci_pipefail_step_logging_and_evaluate_ci_gate_contradiction_guard_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S8"],
+        "severity": "HIGH",
+        "status": "ACTIVE",
+        "trigger": "Evaluating validator output in tools/sitrep.py::evaluate_ci_gate or running validate.py under bash set -euo pipefail in .github/workflows/ci.yml",
+        "wrong_assumption": "Checking 'VERDICT: GREEN' in stdout or running 'validate.py | tee' under set -euo pipefail accurately separates CI FAILED from RUNNER BLOCKER",
+        "root_cause": "Turn-75 §6.10 calibration of PB-0144 proved set -euo pipefail aborts before echo 'validate' on RED exits (masking CI FAILED as steps_run=2 RUNNER BLOCKER), while evaluate_ci_gate accepted [ FAIL ]/VERDICT: RED with trailing GREEN, duplicate RESULT lines, and pass+fail+not_run != total mismatches",
+        "correction": "Wrap 'validate.py | tee' in set +e / rc=${PIPESTATUS[0]} / set -e before logging the ci_steps entry, and enforce single RESULT/VERDICT: GREEN, zero [ FAIL ]/VERDICT: RED markers, and pass+fail+not_run == total in evaluate_ci_gate",
+        "oracle": "python3 -m unittest tests.test_state.Pb0144CalibrationTest -v exits 0 (5 tests, 5/5 mutation) and python3 tools/validate.py exits 0 GREEN",
+        "guard": "G-126: tests/test_state.py::Pb0144CalibrationTest",
+        "src": ["§6.10", "§8"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

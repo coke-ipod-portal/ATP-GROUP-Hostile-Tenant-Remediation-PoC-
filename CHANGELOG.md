@@ -8,6 +8,23 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Changed & Hardened (turn 75 — Lap 8 `L8-01` Turn-75 §6.10 `PB-0144` Calibration per §6.10 / §8 S8)
+- **CI runner-blocker gate & workflow calibration (`tools/sitrep.py`, `.github/workflows/ci.yml`).**
+  Falsifiability calibration of `PB-0144` uncovered and fixed two real defects:
+  (1) `.github/workflows/ci.yml` previously ran `python3 tools/validate.py | tee ...`
+  under `set -euo pipefail`, which terminated the step before `rc=${PIPESTATUS[0]}`
+  and `echo "validate"` executed, causing real `RED` validator failures to be
+  misreported as `RUNNER BLOCKER (steps_run=2 < 3)`; wrapped the pipe with
+  `set +e`/`set -e` so `"validate"` is recorded before exiting with `$rc`.
+  (2) `tools/sitrep.py::evaluate_ci_gate` previously accepted outputs carrying
+  `[ FAIL  ]` / `VERDICT: RED` alongside a trailing `VERDICT: GREEN`, duplicate
+  `RESULT:` lines, or `passed + failed + not_run != total` arithmetic mismatches.
+- **Executable calibration guard (`tests/test_state.py::Pb0144CalibrationTest`, `PB-0152`, `G-126`).**
+  Added 5 falsification and regression tests (`+5 -> 811` tests OK, `5/5`
+  mutation kills); merged `agent/deltas/20261205T080000.json` (bumping `PB-0144`
+  `helpful`, adding `PB-0152`, `152` entries), registered `G-126` (`127`
+  PASSING guards), and regenerated `validation/records.json`.
+
 ### Changed (turn 74 — S9 Lap 7 Wrap & Lap 8 Rollover per §5 / §8 S9)
 - **Lap 7 wrap, `README.md` parity sync, and Lap 8 rollover (`README.md`, `archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md`, `MAINTENANCE.md`, `HANDOFF.md`).**
   Synchronized `README.md` with Lap 7 deliverables (`GhostCode` Intune

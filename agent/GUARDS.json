@@ -953,6 +953,14 @@
       "clause": "\u00a75, \u00a78 S9",
       "where": "tests/test_state.py::Lap7WrapParityTest (6 tests, 6/6 mutation): archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md pointer & turns 70-73, README.md Lap 7 deliverables parity, HANDOFF.md <=20 lines Lap 8, MAINTENANCE.md <=250 lines Lap 8, ACTIVE <=40 KB & 0 pending ACTIVE guards, 0 <=29d claims & 0 advisory debt",
       "last_verified_turn": 74
+    },
+    {
+      "id": "G-126",
+      "pid": "PB-0152",
+      "status": "PASSING",
+      "clause": "\u00a76.10, \u00a78 S8",
+      "where": "tests/test_state.py::Pb0144CalibrationTest (5 tests, 5/5 mutation): .github/workflows/ci.yml set +e/set -e preserves 'validate' ci_steps logging on RED exits, and tools/sitrep.py::evaluate_ci_gate rejects [ FAIL ]/VERDICT: RED markers, duplicate RESULT/VERDICT lines, and passed+failed+not_run != total mismatches",
+      "last_verified_turn": 75
     }
   ],
   "version": 1,
