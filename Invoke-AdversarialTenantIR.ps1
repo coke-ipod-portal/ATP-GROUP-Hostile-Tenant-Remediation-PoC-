@@ -2275,7 +2275,9 @@ $script:PhaseRegistry = @(
     # S10 is Implemented=$true and READ-ONLY: it reads servicing values and the
     # Secure Boot ban on key-store writes (CI-5) means there is no mutating path.
     [pscustomobject]@{ Id = 'S10'; Name = 'Secure Boot trust-chain currency'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
-    [pscustomobject]@{ Id = 'S4';  Name = 'BIOS auth, TPM, BitLocker safety'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
+    # S4-01 is Implemented=$true and READ-ONLY: BitLocker-first protector inventory,
+    # escrow guidance, and firmware-change risk warning. Never modifies protectors or TPM.
+    [pscustomobject]@{ Id = 'S4';  Name = 'BitLocker safety & protector audit (read-only; TPM/BIOS queued L4-03)'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
     [pscustomobject]@{ Id = 'S5';  Name = 'Network containment (NRPT, firewall, DoH)'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $true }
     [pscustomobject]@{ Id = 'S6';  Name = 'Persistent watch, post-reboot evidence'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $false }
     [pscustomobject]@{ Id = 'S7';  Name = 'Journal, binding, rollback coordination'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $true }
@@ -2600,6 +2602,27 @@ $script:SecureBootEventCatalog    = @{
     1032 = 'blocked because BitLocker configuration would enter recovery'               # SRC: R-0061
     1797 = 'PCA 2011 DBX revocation refused (Windows UEFI CA 2023 absent from DB)'      # SRC: R-0060
 }                                                                                       # SRC: R-0060, R-0061
+
+# S4-01 BitLocker-first read-only audit constants (Microsoft Learn operations-guide
+# & Win32_EncryptableVolume). Use Get-CimInstance only; never emit RecoveryPassword digits.
+$script:BitLockerCimNamespace           = 'Root\CIMV2\Security\MicrosoftVolumeEncryption'  # SRC: R-0062
+$script:BitLockerCimClass               = 'Win32_EncryptableVolume'                        # SRC: R-0062
+$script:BitLockerRedactionLabel         = 'BitLockerRecoveryPassword'                      # SRC: R-0063
+$script:BitLockerCimProtectorTypeMap    = @{
+    0  = 'Unknown'            # SRC: R-0062
+    1  = 'Tpm'                # SRC: R-0062
+    2  = 'ExternalKey'        # SRC: R-0062
+    3  = 'RecoveryPassword'   # SRC: R-0062
+    4  = 'TpmPin'             # SRC: R-0062
+    5  = 'TpmStartupKey'      # SRC: R-0062
+    6  = 'TpmPinStartupKey'   # SRC: R-0062
+    7  = 'PublicKey'          # SRC: R-0062
+    8  = 'Password'           # SRC: R-0062
+    9  = 'TpmCertificate'     # SRC: R-0062
+    10 = 'CngOrSid'           # SRC: R-0062
+}                                                                                          # SRC: R-0062
+$script:BitLockerTpmProtectorTypes      = @('Tpm', 'TpmPin', 'TpmStartupKey', 'TpmPinStartupKey', 'TpmCertificate', 'TpmNetworkKey')  # SRC: R-0062
+$script:BitLockerRecoveryProtectorTypes = @('RecoveryPassword', 'NumericalPassword', 'ExternalKey')                                    # SRC: R-0062, R-0063
 
 $script:DfciNamespaceSettings         = '{D41C8C24-3F5E-4EF4-8FDD-073E1866CD01}'  # SRC: R-0036
 $script:DfciNamespacePermission       = '{3A9777EA-0D9F-4B65-9EF3-7CAA7C41994B}'  # SRC: R-0036
@@ -3320,6 +3343,319 @@ function Get-SecureBootEventLogState {
     }
 
     $res = Resolve-SecureBootEventSignals -Events $rawEvents -LogReadable $logReadable
+    $res.ReadErrors = @($readErrors)
+    return $res
+}
+
+function Resolve-BitLockerSafetyState {
+    <#
+      S4-01: pure BitLocker-first safety & protector reducer, contract §8 S4.
+
+      THREE TRAPS THIS REDUCER CLOSES (R-0062, R-0063):
+      1. REDACTION (§2.4, §17.2): Get-BitLockerVolume returns the raw 48-digit
+         RecoveryPassword in plaintext on each KeyProtector object. This reducer
+         NEVER copies, logs, or returns raw recovery digits - it emits ONLY
+         KeyProtectorId, KeyProtectorType, and a redaction marker.
+      2. PROTECTION-OFF IS NOT UNENCRYPTED (R-0062): ProtectionStatus = Off (0)
+         occurs on BOTH Suspended and Waiting-for-Activation (clear-key) encrypted
+         volumes. Only FullyDecrypted at 0% with ProtectionStatus Off is NOT-ENCRYPTED.
+      3. LOCAL PROTECTOR IS NOT ESCROW PROOF (R-0063): Having a RecoveryPassword
+         protector on the volume does NOT prove the lawful owner has a copy - in
+         a hostile-tenant intrusion, the hostile Entra ID tenant may hold the only
+         escrowed copy. Always warn before any firmware, Secure Boot, or TPM change.
+    #>
+    [CmdletBinding()]
+    param(
+        [object[]]$Volumes = @(),
+        [Nullable[bool]]$QueryReadable = $true,
+        [string]$QuerySource = 'none'
+    )
+
+    $defaultEscrow = 'Escrow verification (§8 S4, §17.3 item 9): local code cannot verify lawful-owner recovery-key escrow. In an adversarial-tenant intrusion, the hostile Entra ID tenant may hold the only cloud backup. Export/verify the 48-digit recovery key to owner-controlled offline storage (USB/paper/owner AD) BEFORE any UEFI, DFCI, Secure Boot, or TPM change.'
+    $r = [pscustomobject]@{
+        QueryReadable         = $QueryReadable
+        QuerySource           = $QuerySource
+        VolumeCount           = 0
+        Volumes               = @()
+        TpmBoundVolumes       = @()
+        VolumesMissingRecov   = @()
+        HostVerdict           = 'UNKNOWN'
+        HostReason            = ''
+        FirmwareChangeWarning = 'BITLOCKER STATE UNKNOWN (§8 S4): BitLocker protector state could not be verified. Treat this endpoint as potentially TPM-encrypted and DO NOT modify UEFI variables, Secure Boot keys, BIOS settings, or TPM state until BitLocker status and recovery-key escrow are manually confirmed.'
+        EscrowGuidance        = $defaultEscrow
+        ReadErrors            = @()
+    }
+
+    if ($true -ne $QueryReadable) {
+        $r.HostVerdict = 'UNKNOWN'
+        $r.HostReason = 'BitLocker status could not be queried (module/CIM unavailable or access denied) - state is UNKNOWN, never unencrypted'
+        return $r
+    }
+
+    $volList = @($Volumes | Where-Object { $null -ne $_ })
+    if ($volList.Count -eq 0) {
+        $r.HostVerdict = 'UNKNOWN'
+        $r.HostReason = 'BitLocker query returned zero volumes - refusing to report unencrypted (UNKNOWN)'
+        return $r
+    }
+
+    $volReports = @()
+    $tpmBound = @()
+    $missingRecov = @()
+
+    foreach ($v in $volList) {
+        $mp = $null; $vType = $null; $vStatus = $null; $pStatus = $null; $encPct = $null; $lockSt = $null; $rawProts = @()
+        if ($v -is [hashtable]) {
+            if ($v.ContainsKey('MountPoint'))           { $mp = [string]$v['MountPoint'] }
+            if ($v.ContainsKey('VolumeType'))           { $vType = [string]$v['VolumeType'] }
+            if ($v.ContainsKey('VolumeStatus'))         { $vStatus = [string]$v['VolumeStatus'] }
+            if ($v.ContainsKey('ProtectionStatus'))     { $pStatus = [string]$v['ProtectionStatus'] }
+            if ($v.ContainsKey('EncryptionPercentage')) { $encPct = $v['EncryptionPercentage'] }
+            if ($v.ContainsKey('LockStatus'))           { $lockSt = [string]$v['LockStatus'] }
+            if ($v.ContainsKey('KeyProtector'))         { $rawProts = @($v['KeyProtector']) }
+        }
+        else {
+            if ($v.PSObject.Properties.Name -contains 'MountPoint' -and $null -ne $v.MountPoint)           { $mp = [string]$v.MountPoint }
+            if ($v.PSObject.Properties.Name -contains 'VolumeType' -and $null -ne $v.VolumeType)           { $vType = [string]$v.VolumeType }
+            if ($v.PSObject.Properties.Name -contains 'VolumeStatus' -and $null -ne $v.VolumeStatus)       { $vStatus = [string]$v.VolumeStatus }
+            if ($v.PSObject.Properties.Name -contains 'ProtectionStatus' -and $null -ne $v.ProtectionStatus) { $pStatus = [string]$v.ProtectionStatus }
+            if ($v.PSObject.Properties.Name -contains 'EncryptionPercentage')                              { $encPct = $v.EncryptionPercentage }
+            if ($v.PSObject.Properties.Name -contains 'LockStatus' -and $null -ne $v.LockStatus)           { $lockSt = [string]$v.LockStatus }
+            if ($v.PSObject.Properties.Name -contains 'KeyProtector' -and $null -ne $v.KeyProtector)       { $rawProts = @($v.KeyProtector) }
+        }
+        if (-not $mp) { $mp = '(unlabelled)' }
+
+        $safeProts = @()
+        $protTypes = @()
+        foreach ($kp in @($rawProts)) {
+            if ($null -eq $kp) { continue }
+            $kpId = $null; $kpType = $null; $recLen = 0
+            if ($kp -is [hashtable]) {
+                if ($kp.ContainsKey('KeyProtectorId'))       { $kpId = [string]$kp['KeyProtectorId'] }
+                if ($kp.ContainsKey('KeyProtectorType'))     { $kpType = [string]$kp['KeyProtectorType'] }
+                if ($kp.ContainsKey('RecoveryPassword') -and $null -ne $kp['RecoveryPassword']) {
+                    $recLen = ([string]$kp['RecoveryPassword']).Length
+                }
+                elseif ($kp.ContainsKey('RecoverySecretLength') -and $null -ne $kp['RecoverySecretLength']) {
+                    $recLen = [int]$kp['RecoverySecretLength']
+                }
+            }
+            else {
+                if ($kp.PSObject.Properties.Name -contains 'KeyProtectorId' -and $null -ne $kp.KeyProtectorId)     { $kpId = [string]$kp.KeyProtectorId }
+                if ($kp.PSObject.Properties.Name -contains 'KeyProtectorType' -and $null -ne $kp.KeyProtectorType) { $kpType = [string]$kp.KeyProtectorType }
+                if ($kp.PSObject.Properties.Name -contains 'RecoveryPassword' -and $null -ne $kp.RecoveryPassword) {
+                    $recLen = ([string]$kp.RecoveryPassword).Length
+                }
+                elseif ($kp.PSObject.Properties.Name -contains 'RecoverySecretLength' -and $null -ne $kp.RecoverySecretLength) {
+                    $recLen = [int]$kp.RecoverySecretLength
+                }
+            }
+            if (-not $kpType) { $kpType = 'Unknown' }
+            $protTypes += $kpType
+            $marker = $(if ($recLen -gt 0) { ('«REDACTED:{0}:{1}»' -f $script:BitLockerRedactionLabel, $recLen) } else { $null })
+            # §2.4 / §17.2: NEVER retain raw RecoveryPassword digits.
+            $safeProts += [pscustomobject]@{
+                KeyProtectorId       = $kpId
+                KeyProtectorType     = $kpType
+                HasRecoverySecret    = ($recLen -gt 0)
+                RecoverySecretMarker = $marker
+            }
+        }
+
+        $protTypes = @($protTypes | Sort-Object -Unique)
+        $hasTpm = (@($protTypes | Where-Object { $script:BitLockerTpmProtectorTypes -contains $_ }).Count -gt 0)
+        $hasRecov = (@($protTypes | Where-Object { $script:BitLockerRecoveryProtectorTypes -contains $_ }).Count -gt 0)
+
+        $pNorm = $(if ($null -ne $pStatus) { $pStatus.Trim() } else { '' })
+        $vNorm = $(if ($null -ne $vStatus) { $vStatus.Trim() } else { '' })
+        $lNorm = $(if ($null -ne $lockSt)  { $lockSt.Trim() }  else { '' })
+        $pctVal = $(if ($null -ne $encPct) { [double]$encPct } else { -1.0 })
+
+        $vVerdict = 'UNKNOWN'
+        if ($lNorm -eq 'Locked' -or $pNorm -in @('Unknown', '2', '') -or $vNorm -in @('Unknown', '')) {
+            $vVerdict = 'UNKNOWN'
+        }
+        elseif ($vNorm -eq 'FullyDecrypted' -and $pNorm -in @('Off', '0') -and $pctVal -eq 0.0) {
+            $vVerdict = 'NOT-ENCRYPTED'
+        }
+        elseif ($pNorm -in @('Off', '0', 'Suspended')) {
+            # R-0062: encrypted/partially encrypted volume with ProtectionStatus Off
+            # (Suspended or Waiting for Activation clear key) is NOT unencrypted.
+            $vVerdict = 'ENCRYPTED-PROTECTION-OFF-OR-SUSPENDED'
+        }
+        elseif ($pNorm -in @('On', '1') -and $hasTpm -and (-not $hasRecov)) {
+            $vVerdict = 'TPM-BOUND-NO-RECOVERY-PROTECTOR'
+        }
+        elseif ($pNorm -in @('On', '1') -and $hasTpm -and $hasRecov) {
+            $vVerdict = 'TPM-BOUND-ESCROW-UNVERIFIED'
+        }
+        elseif ($pNorm -in @('On', '1')) {
+            $vVerdict = 'ENCRYPTED-NON-TPM-PROTECTORS'
+        }
+
+        if ($hasTpm) { $tpmBound += $mp }
+        if ($vVerdict -eq 'TPM-BOUND-NO-RECOVERY-PROTECTOR') { $missingRecov += $mp }
+
+        $volReports += [pscustomobject]@{
+            MountPoint           = $mp
+            VolumeType           = $vType
+            VolumeStatus         = $vNorm
+            ProtectionStatus     = $pNorm
+            EncryptionPercentage = $encPct
+            LockStatus           = $lNorm
+            ProtectorTypes       = $protTypes
+            Protectors           = $safeProts
+            HasTpmProtector      = $hasTpm
+            HasRecoveryProtector = $hasRecov
+            VolumeVerdict        = $vVerdict
+        }
+    }
+
+    $r.VolumeCount = $volReports.Count
+    $r.Volumes = $volReports
+    $r.TpmBoundVolumes = @($tpmBound | Sort-Object -Unique)
+    $r.VolumesMissingRecov = @($missingRecov | Sort-Object -Unique)
+
+    $verdicts = @($volReports | ForEach-Object { $_.VolumeVerdict })
+    if ($verdicts -contains 'TPM-BOUND-NO-RECOVERY-PROTECTOR') {
+        $r.HostVerdict = 'TPM-BOUND-NO-RECOVERY-PROTECTOR'
+        $r.HostReason = ('CRITICAL: TPM-bound encrypted volume(s) {0} have NO RecoveryPassword/ExternalKey protector - firmware/UEFI/Secure Boot/TPM changes risk permanent data loss' -f ($r.VolumesMissingRecov -join ', '))
+        $r.FirmwareChangeWarning = 'CRITICAL BITLOCKER LOCKOUT HAZARD (§8 S4): TPM-bound volume(s) lack ANY local RecoveryPassword or ExternalKey protector. Any UEFI, DFCI, Secure Boot, BIOS, or TPM change can seal off the disk permanently. Do NOT proceed with firmware changes until a recovery protector is added and verified escrowed offline by the lawful owner.'
+    }
+    elseif ($verdicts -contains 'UNKNOWN') {
+        $r.HostVerdict = 'UNKNOWN'
+        $r.HostReason = 'One or more volumes reported UNKNOWN or Locked BitLocker status - failing closed rather than assuming safe for firmware changes'
+        $r.FirmwareChangeWarning = 'BITLOCKER STATE UNKNOWN (§8 S4): At least one volume is Locked or reported Unknown protection status. Verify BitLocker state and recovery-key escrow manually before any firmware, Secure Boot, or TPM change.'
+    }
+    elseif ($verdicts -contains 'TPM-BOUND-ESCROW-UNVERIFIED') {
+        $r.HostVerdict = 'TPM-BOUND-ESCROW-UNVERIFIED'
+        $r.HostReason = ('TPM-bound encrypted volume(s) {0} have a local recovery protector, but lawful-owner escrow cannot be proven locally (hostile tenant may hold the only cloud copy)' -f ($r.TpmBoundVolumes -join ', '))
+        $r.FirmwareChangeWarning = 'HIGH BITLOCKER RECOVERY RISK (§8 S4): TPM-bound volume(s) seal keys to boot/PCR7 measurements. Modifying UEFI variables, Secure Boot state, BIOS settings, or clearing the TPM WILL trigger BitLocker recovery. Confirm the 48-digit recovery key is in lawful-owner offline storage before any firmware change.'
+    }
+    elseif ($verdicts -contains 'ENCRYPTED-PROTECTION-OFF-OR-SUSPENDED') {
+        $r.HostVerdict = 'ENCRYPTED-PROTECTION-OFF-OR-SUSPENDED'
+        $r.HostReason = 'Encrypted volume(s) have ProtectionStatus Off/Suspended (or Waiting for Activation clear key) - data is encrypted, NOT FullyDecrypted'
+        $r.FirmwareChangeWarning = 'BITLOCKER CAUTION (§8 S4): Volume data is encrypted with protection suspended or awaiting activation. Verify recovery-key escrow before re-enabling protection or changing firmware/TPM settings.'
+    }
+    elseif ($verdicts -contains 'ENCRYPTED-NON-TPM-PROTECTORS') {
+        $r.HostVerdict = 'ENCRYPTED-NON-TPM-PROTECTORS'
+        $r.HostReason = 'Encrypted volume(s) use non-TPM protectors only (not bound to TPM PCRs); verify unlock/recovery credentials before boot changes'
+        $r.FirmwareChangeWarning = 'BITLOCKER NOTICE (§8 S4): Encrypted volume(s) have no TPM-bound protector, reducing PCR7 firmware-change risk, but recovery/passphrase access must still be verified before OS or boot modifications.'
+    }
+    else {
+        $r.HostVerdict = 'NOT-ENCRYPTED'
+        $r.HostReason = 'All reported volumes are FullyDecrypted (0%) with ProtectionStatus Off'
+        $r.FirmwareChangeWarning = 'BITLOCKER NOTICE (§8 S4): Reported volumes appear FullyDecrypted; confirm no offline/unmounted encrypted volumes exist before any firmware or TPM action.'
+    }
+
+    return $r
+}
+
+function Get-BitLockerSafetyState {
+    <#
+      S4-01: read-only collector for BitLocker volume & protector inventory.
+
+      Tries Get-BitLockerVolume first; falls back read-only to CIM class
+      Win32_EncryptableVolume (Root\CIMV2\Security\MicrosoftVolumeEncryption)
+      without ever calling GetKeyProtectorNumericalPassword or any mutating verb.
+      Fails closed to QueryReadable=$false -> HostVerdict='UNKNOWN' on error.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $queryReadable = $false
+    $querySource = 'none'
+    $rawVolumes = @()
+    $readErrors = @()
+
+    $blCmd = Get-Command -Name 'Get-BitLockerVolume' -ErrorAction SilentlyContinue
+    if ($null -ne $blCmd) {
+        try {
+            $vols = @(Get-BitLockerVolume -ErrorAction Stop)
+            foreach ($v in $vols) {
+                $prots = @()
+                foreach ($kp in @($v.KeyProtector)) {
+                    if ($null -eq $kp) { continue }
+                    $recLen = 0
+                    if ($kp.PSObject.Properties.Name -contains 'RecoveryPassword' -and $null -ne $kp.RecoveryPassword) {
+                        $recLen = ([string]$kp.RecoveryPassword).Length
+                    }
+                    # Drop raw RecoveryPassword immediately at collection time (§2.4 / §17.2).
+                    $prots += [pscustomobject]@{
+                        KeyProtectorId       = [string]$kp.KeyProtectorId
+                        KeyProtectorType     = [string]$kp.KeyProtectorType
+                        RecoverySecretLength = $recLen
+                    }
+                }
+                $rawVolumes += [pscustomobject]@{
+                    MountPoint           = [string]$v.MountPoint
+                    VolumeType           = [string]$v.VolumeType
+                    VolumeStatus         = [string]$v.VolumeStatus
+                    ProtectionStatus     = [string]$v.ProtectionStatus
+                    EncryptionPercentage = $v.EncryptionPercentage
+                    LockStatus           = [string]$v.LockStatus
+                    KeyProtector         = $prots
+                }
+            }
+            $queryReadable = $true
+            $querySource = 'Get-BitLockerVolume'
+        }
+        catch {
+            $readErrors += ('Get-BitLockerVolume failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    if (-not $queryReadable) {
+        try {
+            $cimVols = @(Get-CimInstance -Namespace $script:BitLockerCimNamespace -ClassName $script:BitLockerCimClass -ErrorAction Stop)
+            foreach ($cv in $cimVols) {
+                $psCode = $cv.ProtectionStatus
+                $psName = $(if ($psCode -eq 1) { 'On' } elseif ($psCode -eq 0) { 'Off' } else { 'Unknown' })
+                $conv = Invoke-CimMethod -InputObject $cv -MethodName 'GetConversionStatus' -ErrorAction Stop
+                $cCode = $conv.ConversionStatus
+                $vStatus = $(switch ($cCode) {
+                    0 { 'FullyDecrypted' }
+                    1 { 'FullyEncrypted' }
+                    2 { 'EncryptionInProgress' }
+                    3 { 'DecryptionInProgress' }
+                    4 { 'EncryptionPaused' }
+                    5 { 'DecryptionPaused' }
+                    default { 'Unknown' }
+                })
+                $prots = @()
+                $kpOut = Invoke-CimMethod -InputObject $cv -MethodName 'GetKeyProtectors' -Arguments @{ KeyProtectorType = [uint32]0 } -ErrorAction Stop
+                foreach ($kpId in @($kpOut.VolumeKeyProtectorID)) {
+                    if (-not $kpId) { continue }
+                    $ktOut = Invoke-CimMethod -InputObject $cv -MethodName 'GetKeyProtectorType' -Arguments @{ VolumeKeyProtectorID = [string]$kpId } -ErrorAction Stop
+                    $tCode = [int]$ktOut.KeyProtectorType
+                    $tName = $(if ($script:BitLockerCimProtectorTypeMap.ContainsKey($tCode)) { $script:BitLockerCimProtectorTypeMap[$tCode] } else { 'Unknown' })
+                    # Never call GetKeyProtectorNumericalPassword (§2.4 / §17.2).
+                    $prots += [pscustomobject]@{
+                        KeyProtectorId       = [string]$kpId
+                        KeyProtectorType     = $tName
+                        RecoverySecretLength = 0
+                    }
+                }
+                $rawVolumes += [pscustomobject]@{
+                    MountPoint           = [string]$cv.DriveLetter
+                    VolumeType           = $(if ($cv.VolumeType -eq 0) { 'OperatingSystem' } else { 'Data' })
+                    VolumeStatus         = $vStatus
+                    ProtectionStatus     = $psName
+                    EncryptionPercentage = $conv.EncryptionPercentage
+                    LockStatus           = 'Unlocked'
+                    KeyProtector         = $prots
+                }
+            }
+            $queryReadable = $true
+            $querySource = 'Win32_EncryptableVolume'
+        }
+        catch {
+            $queryReadable = $false
+            $readErrors += ('Win32_EncryptableVolume query failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    $res = Resolve-BitLockerSafetyState -Volumes $rawVolumes -QueryReadable $queryReadable -QuerySource $querySource
     $res.ReadErrors = @($readErrors)
     return $res
 }
@@ -7624,6 +7960,52 @@ function Invoke-Phase {
                 value_sha256 = $null; value_length = $null; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
                 note = 'chain seeded'
             } | Out-Null
+        }
+        'S4' {
+            # S4-01: BitLocker-first read-only protector inventory & escrow guidance.
+            # Placed after 'S7' in switch so existing S1/S2/S10/S5 slice tests stay
+            # cleanly bounded; execution order is governed by $script:PhaseRegistry.
+            $bl = Get-BitLockerSafetyState
+
+            Write-Output ''
+            Write-Output '=== S4 BITLOCKER SAFETY & PROTECTOR INVENTORY (read-only) ==='
+            Write-Output ("  query source : {0}   readable: {1}   volumes: {2}" -f $bl.QuerySource, $(if ($true -eq $bl.QueryReadable) { 'yes' } else { 'NO (UNKNOWN)' }), $bl.VolumeCount)
+            foreach ($v in @($bl.Volumes)) {
+                $pSummary = $(if (@($v.Protectors).Count -gt 0) {
+                    (@($v.Protectors | ForEach-Object {
+                        $tag = $(if ($_.RecoverySecretMarker) { (' [{0}]' -f $_.RecoverySecretMarker) } else { '' })
+                        ('{0}({1}){2}' -f $_.KeyProtectorType, $_.KeyProtectorId, $tag)
+                    })) -join ', '
+                } else { '(none)' })
+                Write-Output ("  volume {0} [{1}] status={2} protection={3} pct={4}% verdict={5}" -f $v.MountPoint, $v.VolumeType, $v.VolumeStatus, $v.ProtectionStatus, $v.EncryptionPercentage, $v.VolumeVerdict)
+                Write-Output ("    protectors : {0}" -f $pSummary)
+            }
+            Write-Output ("  host verdict : {0}" -f $bl.HostVerdict)
+            Write-Output ("  {0}" -f $bl.HostReason)
+            Write-Output ("  FIRMWARE RISK: {0}" -f $bl.FirmwareChangeWarning)
+            Write-Output ("  ESCROW CHECK : {0}" -f $bl.EscrowGuidance)
+            Write-Output '  ^ Never delete a BitLocker protector or clear TPM without verified offline recovery-key escrow.'
+            if (@($bl.ReadErrors).Count -gt 0) {
+                Write-Output ("  READ ERRORS  : {0}" -f (@($bl.ReadErrors) -join '; '))
+            }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S4'; action = 'bitlocker-protector-audit'; target = $bl.QuerySource
+                irreversible = $false
+                # §2.4 / §17.2: metadata and counts only - NEVER raw recovery keys.
+                value_sha256 = $null; value_length = $null
+                prior_value = ('verdict={0};volumes={1};tpm_bound={2}' -f $bl.HostVerdict, $bl.VolumeCount, ($bl.TpmBoundVolumes -join ',')); prior_value_kind = 'bitlocker-inventory'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = $bl.HostVerdict
+            } | Out-Null
+
+            if ($bl.HostVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S4' -Message 'BitLocker protector state UNKNOWN - do NOT assume unencrypted before firmware changes'
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S4' -Message ('BitLocker safety audit: {0} ({1} volume(s))' -f $bl.HostVerdict, $bl.VolumeCount)
+            }
+            Write-Status -Status 'NOT RUN' -PhaseId 'S4' -Message 'S4-01 is read-only (no protector/TPM/BIOS mutation); TPM ownership & DFCI BIOS lock audit queued (L4-03)'
         }
         default {
             Write-Status -Status 'NOT RUN' -PhaseId $PhaseDef.Id -Message 'no execution body'

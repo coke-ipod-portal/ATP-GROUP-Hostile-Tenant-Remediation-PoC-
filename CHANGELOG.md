@@ -10,6 +10,29 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 56 — S4-01 BitLocker-first read-only protector inventory & safety audit)
+- **S4-01 BitLocker-first read-only audit (`Invoke-AdversarialTenantIR.ps1`,
+  R-0062, R-0063).** Implemented pure reducer `Resolve-BitLockerSafetyState` and
+  read-only collector `Get-BitLockerSafetyState` (primary `Get-BitLockerVolume`,
+  read-only CIM fallback `Root\CIMV2\Security\MicrosoftVolumeEncryption` /
+  `Win32_EncryptableVolume` without ever invoking `GetKeyProtectorNumericalPassword`
+  or `wmic`), registered `S4` as `Implemented = $true`, `Mutating = $false`,
+  `Firmware = $true`, and wired `'S4'` into `Invoke-Phase` with a read-only
+  `bitlocker-protector-audit` journal entry (`irreversible = $false`).
+- **Redaction & three BitLocker safety traps closed (`§2.4`, `§17.2`, `G-005`).**
+  Immediately reduces any plaintext 48-digit `RecoveryPassword` on `KeyProtector`
+  objects to `«REDACTED:BitLockerRecoveryPassword:<len>»`; classifies encrypted
+  `ProtectionStatus = Off` volumes (Suspended / Waiting for Activation clear key)
+  as `ENCRYPTED-PROTECTION-OFF-OR-SUSPENDED` instead of `NOT-ENCRYPTED`; and
+  distinguishes `TPM-BOUND-NO-RECOVERY-PROTECTOR` from `TPM-BOUND-ESCROW-UNVERIFIED`
+  with an escalated firmware-change lockout warning and offline escrow checklist.
+- **Tests, playbook, and guards (`tests/test_bitlocker_safety.py`,
+  `agent/deltas/20261204Tae0000.json`, `agent/GUARDS.json`).** Added
+  `BitLockerSafetyAuditTest` (+18 tests → 651 total, 8/8 mutation kill rate,
+  including synthetic 48-digit negative redaction test), `PB-0126`/`PB-0127` (127
+  playbook entries), and `G-100`/`G-101` (102 guards PASSING). All PoC runtime
+  behavior remains `L0` / `NOT RUN` on Linux.
+
 ### Added (turn 55 — S10-02 Secure Boot event-log signal audit, BitLocker warning, §8 S10 EXIT)
 - **S10-02 read-only Secure Boot event-log signal audit (`Invoke-AdversarialTenantIR.ps1`,
   R-0060, R-0061).** Added pure chronological reducer `Resolve-SecureBootEventSignals`

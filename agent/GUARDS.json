@@ -768,6 +768,20 @@
       "status": "PASSING",
       "clause": "§8 S10, §2.4, S4",
       "where": "tests/test_device_link.py::SecureBootEventSignalTest::test_no_matching_events_is_distinguished_from_unreadable_log + test_collector_and_s10_are_read_only_with_zero_bitlocker_or_uefi_mutations - separates NoMatchingEventsFound from unreadable logs and forbids BitLocker/UEFI mutations in S10"
+    },
+    {
+      "id": "G-100",
+      "pid": "PB-0126",
+      "status": "PASSING",
+      "clause": "§8 S4, §2.4, §17.2, G-005",
+      "where": "tests/test_bitlocker_safety.py::BitLockerSafetyAuditTest (18 tests, 8/8 mutation) - pins 6 BitLocker host states, ProtectionStatus=Off clear-key/suspended trap, 48-digit RecoveryPassword redaction, CIM fallback without GetKeyProtectorNumericalPassword, and firmware-change risk warning"
+    },
+    {
+      "id": "G-101",
+      "pid": "PB-0127",
+      "status": "PASSING",
+      "clause": "§8 S4, S8",
+      "where": "tests/test_bitlocker_safety.py::BitLockerSafetyAuditTest::test_collector_and_s4_are_read_only_with_zero_bitlocker_or_tpm_mutations - uses character-level quote-aware comment/string stripping to verify strict read-only cmdlets in S4"
     }
   ],
   "version": 1
