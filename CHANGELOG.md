@@ -10,6 +10,29 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 55 — S10-02 Secure Boot event-log signal audit, BitLocker warning, §8 S10 EXIT)
+- **S10-02 read-only Secure Boot event-log signal audit (`Invoke-AdversarialTenantIR.ps1`,
+  R-0060, R-0061).** Added pure chronological reducer `Resolve-SecureBootEventSignals`
+  and read-only `Get-WinEvent` collector `Get-SecureBootEventLogState` covering all
+  seven Microsoft KB5016061 event IDs (`1808`, `1801`, `1795`, `1802`, `1803`, `1032`,
+  `1797`) under `System` / `TPM-WMI` (explicitly NOT `Microsoft-Windows-TPM-WMI`).
+  Earlier Level=Error `1801`/error events strictly older than the newest `1808` are
+  classified as `HistoricalErrors`, while any post-`1808` blocker stays active;
+  `NoMatchingEventsFound*` maps to `NO-EVENTS` while all other errors map to `UNKNOWN`
+  (never `-ErrorAction SilentlyContinue`).
+- **BitLocker interaction warning & S10 EXIT (`Invoke-AdversarialTenantIR.ps1`,
+  `docs/s2-coverage.json`, `docs/S2-COVERAGE.md`).** Phase `'S10'` now renders
+  event-log signals, prints the mandatory BitLocker recovery-key escrow warning
+  (escalated on Event `1032`) and Windows Security green-checkmark caveat, and writes
+  a read-only `secure-boot-event-log-audit` journal entry (`irreversible = $false`)
+  with zero BitLocker or Secure Boot write paths. Added `S10-02` to
+  `docs/s2-coverage.json` and regenerated `docs/S2-COVERAGE.md` (7 rows, V-112 PASS).
+- **Tests, playbook, and guards (`tests/test_device_link.py`, `agent/deltas/20261204Tad0000.json`,
+  `agent/GUARDS.json`).** Added `SecureBootEventSignalTest` (+16 tests → 633 total,
+  8/8 mutation kill rate), `PB-0124` and `PB-0125` (125 playbook entries), and
+  `G-098` and `G-099` (100 guards PASSING), meeting §8 S10 EXIT (all PoC runtime
+  behavior remains `L0` / `NOT RUN` on Linux).
+
 ### Added (turn 54 — S9 doc sync, V-109 parity hardening, Lap 3 → Lap 4 rollover)
 - **V-109 (`tools/validate.py::verify_records`) hardened against silent skips and
   stale metadata (PB-0122, G-096).** Previously, `V-109` matched `test_suite`

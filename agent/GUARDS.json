@@ -754,6 +754,20 @@
       "status": "PASSING",
       "clause": "§5.4, S9",
       "where": "tools/validate.py::check_handoff_is_current (V-108) - rejects non-ancestor or stale HANDOFF.md head SHA after PR merge"
+    },
+    {
+      "id": "G-098",
+      "pid": "PB-0124",
+      "status": "PASSING",
+      "clause": "§8 S10, §4.4",
+      "where": "tests/test_device_link.py::SecureBootEventSignalTest (16 tests, 8/8 mutation) - pins TPM-WMI provider, all 7 KB5016061 event IDs, chronological 1801->1808 precedence, and all 6 signal verdict fixtures"
+    },
+    {
+      "id": "G-099",
+      "pid": "PB-0125",
+      "status": "PASSING",
+      "clause": "§8 S10, §2.4, S4",
+      "where": "tests/test_device_link.py::SecureBootEventSignalTest::test_no_matching_events_is_distinguished_from_unreadable_log + test_collector_and_s10_are_read_only_with_zero_bitlocker_or_uefi_mutations - separates NoMatchingEventsFound from unreadable logs and forbids BitLocker/UEFI mutations in S10"
     }
   ],
   "version": 1

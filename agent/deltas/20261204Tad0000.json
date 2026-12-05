@@ -1,0 +1,55 @@
+{
+  "turn": "2026-12-04Tad0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0124",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0060"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S10"],
+        "severity": "HIGH",
+        "sig": "Secure Boot KB5016061 provider is TPM-WMI and historical 1801 precedes 1808 on normal updates",
+        "trigger": "Querying System event log for Secure Boot rotation events 1808/1801/1795/1802/1803/1032/1797 or classifying any Error-level 1801 as a failure.",
+        "wrong_assumption": "The Secure Boot event provider is Microsoft-Windows-TPM-WMI and any Error-level event 1801 in the System log means rotation failed.",
+        "root_cause": "Primary Microsoft KB5016061 specifies Event log System and Event source / ProviderName TPM-WMI; filtering on Microsoft-Windows-TPM-WMI silently returns zero events. Furthermore, 1801 is logged at Level Error during normal staging and remains in the System log after 1808 succeeds (1801 -> 1800 -> 1808), so non-chronological scanning falsely flags rotated devices while risking masking newer post-1808 blockers.",
+        "correction": "Pin $script:SecureBootEventProvider = 'TPM-WMI' with # SRC: R-0060 and reduce events chronologically in Resolve-SecureBootEventSignals so strictly-older 1801/error events before the newest 1808 become HistoricalErrors while any blocker at or after 1808 remains active.",
+        "oracle": "python3 -m unittest tests.test_device_link.SecureBootEventSignalTest",
+        "guard": "G-098 (tests/test_device_link.py::SecureBootEventSignalTest)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0125",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0061"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S10", "S4"],
+        "severity": "HIGH",
+        "sig": "Get-WinEvent NoMatchingEventsFound must split from unreadable logs and Event 1032 must warn without suspending BitLocker",
+        "trigger": "Collecting Secure Boot TPM-WMI events via Get-WinEvent or handling Event ID 1032 (BitLocker incompatibility) in a read-only IR audit.",
+        "wrong_assumption": "Using -ErrorAction SilentlyContinue handles empty logs safely, or Event 1032 can be resolved inline by suspending BitLocker protectors.",
+        "root_cause": "Get-WinEvent -ErrorAction SilentlyContinue hides Access Denied and stopped EventLog service as zero events, whereas catching all exceptions as unreadable hides legitimate empty logs; meanwhile automated BitLocker suspension violates read-only IR boundaries and risks recovery lockout if keys are not escrowed.",
+        "correction": "Call Get-WinEvent with -ErrorAction Stop, map ONLY FullyQualifiedErrorId -like 'NoMatchingEventsFound*' to LogReadable=$true (NO-EVENTS) and all other errors to LogReadable=$false (UNKNOWN), and on Event 1032 escalate the BitLocker recovery-key escrow warning while forbidding Manage-bde/Suspend-BitLocker/Disable-BitLocker in code.",
+        "oracle": "python3 -m unittest tests.test_device_link.SecureBootEventSignalTest",
+        "guard": "G-099 (tests/test_device_link.py::SecureBootEventSignalTest::test_no_matching_events_is_distinguished_from_unreadable_log)"
+      }
+    }
+  ]
+}

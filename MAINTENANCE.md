@@ -10,14 +10,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S10 / Lap 4** (S1 EXIT MET turn 31; S2 EXIT READY turn 42; S3 EXIT
-  MET turn 53; S9 doc sync & Lap 3 → Lap 4 rollover turn 54).
+- cursor: **S4 / Lap 4** (S1 EXIT MET turn 31; S2 EXIT READY turn 42; S3 EXIT
+  MET turn 53; S9 doc sync & Lap 4 rollover turn 54; **S10 EXIT MET turn 55**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
     deliberately PARTIAL; 0 executed on Windows, L0).
-  - **S2**: EXIT READY (6 rows incl. S10-01, 0 lacking a detector, all five EXIT
-    clauses evidenced; read-only, L0).
+  - **S2**: EXIT READY (7 rows in `docs/S2-COVERAGE.md` incl. S10-01 & S10-02,
+    0 lacking a detector, all five EXIT clauses evidenced; read-only, L0).
   - **S3**: **EXIT MET** (9 rows, 5/5 sub-clauses PASS via `tools/s3_exit.py` and
     pinned by V-115; all 7 contract-named CVEs accounted for: `CVE-2026-97631`
     PXE window S3-02, `CVE-2025-4275` Hydroph0bia S3-03, `CVE-2025-3052` dbx
@@ -25,31 +25,33 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     S3-06, `CVE-2022-21894` BlackLotus/Baton Drop revocation audit S3-07,
     `CVE-2025-47827` UNRESOLVED/uncited; plus WPBT S3-01, lifecycle table S3-04,
     WDAC coverage audit S3-08, WinRE S3-09; all read-only, L0).
-  - **S10**: PARTIAL (servicing registry keys audited in
-    `Get-SecureBootTrustChainState`, L0; Secure Boot event-log signals
-    1808/1801/1795/1802/1803/1032/1797 + BitLocker interaction warning + S10 EXIT
-    check open for Lap 4).
-  - **S4 / S6**: STUBBED (`Implemented = $false`), queued for Lap 4.
+  - **S10**: **EXIT MET** (turn 55; read-only servicing registry audit in
+    `Get-SecureBootTrustChainState` + read-only `System`/`TPM-WMI` event-log
+    audit for `1808`/`1801`/`1795`/`1802`/`1803`/`1032`/`1797` in
+    `Get-SecureBootEventLogState` / `Resolve-SecureBootEventSignals` + BitLocker
+    recovery-key escrow warning + green-checkmark UI caveat + per-state fixtures
+    and 8/8 mutation score; all read-only, L0).
+  - **S4 / S6**: STUBBED (`Implemented = $false`), queued for Lap 4 (`L4-02` next).
   - **S5**: NRPT layer 1 implemented (`BR-001`, `BR-004`; `BR-002`/`BR-003`
     withdrawn); `docs/RUNBOOK-LAB.md` written, `NOT RUN` (L0).
   - **S7**: Journal creation, hash chain, installation binding, reversible vs
     irreversible plan split implemented (L1); store-level rollback gated.
-  - **S8**: Strong (`tools/validate.py` 55 checks; 617 tests OK; 98 guards all
+  - **S8**: Strong (`tools/validate.py` 55 checks; 633 tests OK; 100 guards all
     PASSING; `pwsh` and `tree-sitter-powershell` absent in sandbox).
   - **S9**: Synchronized at turn 54 (Lap 3 → Lap 4 rollover; V-109 hardened).
-- last 3 completed: **S9 Doc Sync + V-109 Parity Hardening + Lap 4 Rollover**
-  (turn 54; G-096/G-097, PB-0122/PB-0123) · **S3 WRAP / §8 S3 EXIT MET** (turn
-  53; V-115, G-094/G-095, PB-0120/PB-0121) · **S3-09 WinRE** (turn 52;
-  G-092/G-093, PB-0118/PB-0119).
-- open P1/P2: 2/3 · drift 0 (normal work).
+- last 3 completed: **S10-02 Secure Boot Event-Log Signal Audit + BitLocker Warning (§8 S10 EXIT MET)**
+  (turn 55; R-0060/R-0061, G-098/G-099, PB-0124/PB-0125) · **S9 Doc Sync + V-109
+  Parity Hardening + Lap 4 Rollover** (turn 54; G-096/G-097, PB-0122/PB-0123) ·
+  **S3 WRAP / §8 S3 EXIT MET** (turn 53; V-115, G-094/G-095, PB-0120/PB-0121).
+- open P1/P2: 1/3 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
 ## PLAN-THIS-LAP (Lap 4 — S10 EXIT → S4 → R-Cycle)
-- **L4-01 [P1 · S10 EXIT]**: Add read-only Secure Boot event-log signal audit
-  (`1808`, `1801`, `1795`, `1802`, `1803`, `1032`, `1797`) + BitLocker
-  protector-change warning + per-state test fixtures in S10
-  (`Get-SecureBootTrustChainState` / helper) and verify §8 S10 EXIT mechanically.
+- **L4-01 [DONE · turn 55 · S10 EXIT MET]**: Read-only `System`/`TPM-WMI`
+  event-log audit (`1808`/`1801`/`1795`/`1802`/`1803`/`1032`/`1797`) + BitLocker
+  interaction warning + 6-state fixtures (`SecureBootEventSignalTest`, 16 tests,
+  8/8 mutation) + `S10-02` in `docs/S2-COVERAGE.md` (V-112 PASS).
 - **L4-02 [P1 · S4-01]**: Implement S4 BitLocker-first read-only protector
   inventory and escrow verification guidance (`Implemented = $true`, read-only
   first), plus firmware-change → BitLocker-risk warning covered by a fixture.
@@ -65,14 +67,15 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Implemented (`Implemented = $true`)**: `S1` (read-only enrollment/MDM/MMP-C/
   IME/identity detectors), `S2` (read-only Device Link, OOBE guard, DFCI,
   key-store audit), `S3` (read-only WPBT, firmware CVEs, WDAC coverage, WinRE),
-  `S10` (read-only Secure Boot servicing keys), `S5` (NRPT layer 1 emission for
+  `S10` (read-only Secure Boot servicing keys + `System`/`TPM-WMI` event-log
+  signals + BitLocker interaction warning), `S5` (NRPT layer 1 emission for
   `BR-001`/`BR-004`, zero network calls), `S7` (gates, tenant binding,
   hash-chained journal, chain verification, reversible/irreversible plan split).
 - **Stubbed (`Implemented = $false`)**: `S4` (BIOS auth, TPM, BitLocker safety)
   and `S6` (persistent watch, post-reboot evidence). Store-level rollback in S7
   and firmware mutation in S2 remain gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (123 entries
-  from 60 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (125 entries
+  from 61 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
   sandbox; every PoC behavior claim is `L0` / `UNVERIFIED` until human-attested
@@ -111,6 +114,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 55 (2026-12-04Tad0000, ADOPT / S10): **drift 0** — all components zero
+  (S10-02 Secure Boot System/TPM-WMI event-log signal audit + BitLocker warning,
+  §8 S10 EXIT MET; SecureBootEventSignalTest +16 tests -> 633, 8/8 mutation;
+  R-0060/R-0061; PB-0124/PB-0125; G-098/G-099; S10-02 in docs/S2-COVERAGE.md)
 - turn 54 (2026-12-04Tac0000, ADOPT / S9): **drift 0** — all components zero
   (S9 doc sync, V-109 silent-skip & phase-parity hardening, Lap 3 → Lap 4
   rollover; RecordsParityTest +5 tests -> 617; PB-0122/PB-0123; G-096/G-097)
@@ -123,8 +130,11 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 `archive/MAINTENANCE-lap-3-turn51-53-drift-roll.md`]
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **59 claims, 58 VALID, 1 EXPIRED** (`R-0004`, expired
+- `agent/RESEARCH.jsonl`: **61 claims, 60 VALID, 1 EXPIRED** (`R-0004`, expired
   2026-03-04, backs no `# SRC:` constant; queued for resolution in `L4-04`).
+  Turn 55 added `R-0060` (KB5016061 `System`/`TPM-WMI` 7-event catalog &
+  chronological `1801 -> 1808` ordering) and `R-0061` (Event `1032` BitLocker
+  recovery incompatibility & read-only escrow-first boundary).
 - Standing weaknesses: `R-0012` MDM issuer CN literals rest on community
   write-ups + CSP structure (no Microsoft literal retrieved); `R-0013` confirms
   PRT is opaque locally so only cloud session revocation proves invalidation.

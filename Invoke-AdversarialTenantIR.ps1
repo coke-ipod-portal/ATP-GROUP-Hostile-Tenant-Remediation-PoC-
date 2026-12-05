@@ -2583,6 +2583,24 @@ $script:SecureBootServicingKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureB
 $script:SecureBootParentKey    = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot'            # SRC: R-0037
 $script:UefiCa2023StatusExpected = @('NotStarted', 'InProgress', 'Updated')                        # SRC: R-0037
 
+# S10 event-log signals (KB5016061): Event log is System and Event source /
+# ProviderName is TPM-WMI (NOT Microsoft-Windows-TPM-WMI - filtering on the
+# wrong provider silently returns zero events).  # SRC: R-0060
+$script:SecureBootEventLogName    = 'System'                                            # SRC: R-0060
+$script:SecureBootEventProvider   = 'TPM-WMI'                                           # SRC: R-0060
+$script:SecureBootEventMaxRead    = 100                                                 # SRC: R-0060
+$script:SecureBootEventIds        = @(1032, 1795, 1797, 1801, 1802, 1803, 1808)         # SRC: R-0060
+$script:SecureBootEventBlockerIds = @(1032, 1795, 1797, 1802, 1803)                     # SRC: R-0060, R-0061
+$script:SecureBootEventCatalog    = @{
+    1808 = 'applied (2023 certificates and 2023-signed boot manager applied)'           # SRC: R-0060
+    1801 = 'not yet applied to firmware (Level=Error; routinely precedes 1808)'         # SRC: R-0060
+    1795 = 'firmware returned an error writing DB, DBX, or KEK'                         # SRC: R-0060
+    1802 = 'blocked due to known firmware issue on device'                              # SRC: R-0060
+    1803 = 'no PK-signed KEK found for device'                                          # SRC: R-0060
+    1032 = 'blocked because BitLocker configuration would enter recovery'               # SRC: R-0061
+    1797 = 'PCA 2011 DBX revocation refused (Windows UEFI CA 2023 absent from DB)'      # SRC: R-0060
+}                                                                                       # SRC: R-0060, R-0061
+
 $script:DfciNamespaceSettings         = '{D41C8C24-3F5E-4EF4-8FDD-073E1866CD01}'  # SRC: R-0036
 $script:DfciNamespacePermission       = '{3A9777EA-0D9F-4B65-9EF3-7CAA7C41994B}'  # SRC: R-0036
 $script:DfciNamespaceIdentity         = '{DE6A8726-05DF-43CE-B600-92BD5D286CFD}'  # SRC: R-0036
@@ -3100,6 +3118,210 @@ function Get-SecureBootTrustChainState {
             $(if ($null -ne $r.ConfidenceLevel) { $r.ConfidenceLevel } else { 'absent' }))
     }
     return $r
+}
+
+function Resolve-SecureBootEventSignals {
+    <#
+      S10-02: pure chronological reducer over System/TPM-WMI Secure Boot update
+      events (1808, 1801, 1795, 1802, 1803, 1032, 1797), contract §8 S10.
+
+      WHY CHRONOLOGICAL PRECEDENCE MATTERS (R-0060):
+      Event 1801 is logged at Level Error even during a normal update and stays
+      in the System log after 1808 succeeds (typical sequence 1801 -> 1800 ->
+      1808). Treating ANY 1801 as a failure falsely flags every rotated device.
+      Conversely, a newer blocker (1032/1795/1797/1802/1803) occurring at or
+      after the newest 1808 must NOT be masked by an earlier 1808.
+
+      READ-ONLY BY CONSTRUCTION (R-0061):
+      Event 1032 signals BitLocker recovery incompatibility. This reducer never
+      recommends automated BitLocker suspension and always attaches the escrow
+      warning so no operator touches firmware without verified recovery keys.
+    #>
+    [CmdletBinding()]
+    param(
+        [object[]]$Events = @(),
+        [Nullable[bool]]$LogReadable = $true
+    )
+
+    $defaultBlWarn = 'BitLocker interaction (§8 S10/S4): Secure Boot variable updates alter PCR7 and can trigger BitLocker recovery. Verify 48-digit recovery-key escrow before any firmware-side change; never reset Secure Boot keys to factory defaults.'
+    $r = [pscustomobject]@{
+        LogReadable       = $LogReadable
+        EventCount        = 0
+        MatchedIds        = @()
+        LatestEventId     = $null
+        LatestEventTime   = $null
+        LatestEventLabel  = ''
+        AppliedSeen       = $false
+        PendingSeen       = $false
+        BitLockerBlocked  = $false
+        ActiveBlockers    = @()
+        HistoricalErrors  = @()
+        SignalVerdict     = 'UNKNOWN'
+        SignalReason      = ''
+        BitLockerWarning  = $defaultBlWarn
+        ReadErrors        = @()
+    }
+
+    if ($true -ne $LogReadable) {
+        $r.SignalVerdict = 'UNKNOWN'
+        $r.SignalReason = 'System event log (TPM-WMI) could not be read - Secure Boot event state is UNKNOWN, never clean'
+        return $r
+    }
+
+    $normalized = @()
+    $seq = 0
+    foreach ($ev in @($Events)) {
+        if ($null -eq $ev) { continue }
+        $evId = $null
+        $evTime = $null
+        if ($ev -is [hashtable]) {
+            if ($ev.ContainsKey('Id')) { $evId = [int]$ev['Id'] }
+            if ($ev.ContainsKey('TimeCreated')) { $evTime = $ev['TimeCreated'] }
+        }
+        else {
+            if ($ev.PSObject.Properties.Name -contains 'Id' -and $null -ne $ev.Id) { $evId = [int]$ev.Id }
+            if ($ev.PSObject.Properties.Name -contains 'TimeCreated') { $evTime = $ev.TimeCreated }
+        }
+        if ($null -eq $evId -or $script:SecureBootEventIds -notcontains $evId) { continue }
+
+        [int64]$ticks = $seq
+        if ($evTime -is [datetime]) {
+            $ticks = $evTime.ToUniversalTime().Ticks
+        }
+        elseif ($evTime -is [string] -and -not [string]::IsNullOrWhiteSpace($evTime)) {
+            $parsed = [datetime]::MinValue
+            if ([datetime]::TryParse($evTime, [ref]$parsed)) {
+                $ticks = $parsed.ToUniversalTime().Ticks
+            }
+        }
+        $normalized += [pscustomobject]@{
+            Id          = $evId
+            TimeCreated = $evTime
+            SortKey     = $ticks
+            Seq         = $seq
+        }
+        $seq++
+    }
+
+    if (@($normalized).Count -eq 0) {
+        $r.SignalVerdict = 'NO-EVENTS'
+        $r.SignalReason = 'System event log readable, but zero TPM-WMI Secure Boot update events matched (1032/1795/1797/1801/1802/1803/1808)'
+        return $r
+    }
+
+    $ordered = @($normalized | Sort-Object -Property SortKey, Seq)
+    $r.EventCount = $ordered.Count
+    $r.MatchedIds = @($ordered | ForEach-Object { $_.Id } | Sort-Object -Unique)
+
+    $latest = $ordered[-1]
+    $r.LatestEventId = $latest.Id
+    $r.LatestEventTime = $latest.TimeCreated
+    $r.LatestEventLabel = $(if ($script:SecureBootEventCatalog.ContainsKey($latest.Id)) { $script:SecureBootEventCatalog[$latest.Id] } else { 'unclassified' })
+
+    $latestAppliedPos = -1
+    [int64]$latestAppliedKey = -1
+    $latestPendingPos = -1
+    [int64]$latestPendingKey = -1
+    for ($idx = 0; $idx -lt $ordered.Count; $idx++) {
+        $item = $ordered[$idx]
+        if ($item.Id -eq 1808) {
+            $latestAppliedPos = $idx
+            $latestAppliedKey = $item.SortKey
+        }
+        elseif ($item.Id -eq 1801) {
+            $latestPendingPos = $idx
+            $latestPendingKey = $item.SortKey
+        }
+    }
+
+    $r.AppliedSeen = ($latestAppliedPos -ge 0)
+    $r.PendingSeen = ($latestPendingPos -ge 0)
+
+    $activeSet = @()
+    $histSet = @()
+    for ($idx = 0; $idx -lt $ordered.Count; $idx++) {
+        $item = $ordered[$idx]
+        $strictlyBeforeApplied = ($latestAppliedPos -ge 0 -and ($item.SortKey -lt $latestAppliedKey -or ($item.SortKey -eq $latestAppliedKey -and $idx -lt $latestAppliedPos)))
+        if ($script:SecureBootEventBlockerIds -contains $item.Id) {
+            if ($strictlyBeforeApplied) {
+                $histSet += $item.Id
+            }
+            else {
+                $activeSet += $item.Id
+            }
+        }
+        elseif ($item.Id -eq 1801 -and $strictlyBeforeApplied) {
+            $histSet += $item.Id
+        }
+    }
+
+    $r.ActiveBlockers = @($activeSet | Sort-Object -Unique)
+    $r.HistoricalErrors = @($histSet | Sort-Object -Unique)
+
+    if ($r.ActiveBlockers -contains 1032) {
+        $r.BitLockerBlocked = $true
+        $r.SignalVerdict = 'BLOCKED-BITLOCKER'
+        $r.SignalReason = 'Event 1032 active: Windows blocked Secure Boot variable update because current BitLocker configuration would trigger recovery (R-0061)'
+        $r.BitLockerWarning = 'EVENT 1032 ACTIVE: Secure Boot variable changes would trigger BitLocker recovery on this volume. Verify 48-digit BitLocker recovery-key escrow BEFORE any firmware or Secure Boot change; this read-only audit never suspends BitLocker protectors.'
+    }
+    elseif (@($r.ActiveBlockers).Count -gt 0) {
+        $r.SignalVerdict = 'BLOCKED-FIRMWARE-OR-PREREQ'
+        $r.SignalReason = ('Active Secure Boot blocker event(s): {0} - requires OEM firmware update or prerequisite DB certificate' -f ($r.ActiveBlockers -join ', '))
+    }
+    elseif ($r.AppliedSeen -and ($latestPendingPos -lt 0 -or $latestPendingKey -lt $latestAppliedKey -or ($latestPendingKey -eq $latestAppliedKey -and $latestPendingPos -lt $latestAppliedPos))) {
+        $r.SignalVerdict = 'APPLIED'
+        $r.SignalReason = 'Event 1808 observed with no newer blocker or pending 1801 (earlier 1801/error events, if any, are historical)'
+    }
+    else {
+        $r.SignalVerdict = 'NOT-YET-APPLIED'
+        $r.SignalReason = 'Event 1801 observed without a newer 1808: updated certificates are staged but not yet applied to firmware (a restart or scheduled cycle may be pending; check UEFICA2023Status)'
+    }
+
+    return $r
+}
+
+function Get-SecureBootEventLogState {
+    <#
+      S10-02: read-only collector for System / TPM-WMI Secure Boot update events.
+
+      WHY NoMatchingEventsFound IS DISTINGUISHED FROM OTHER ERRORS (PB-0079):
+      Get-WinEvent -ErrorAction Stop throws NoMatchingEventsFound when the log IS
+      readable and zero events match. Treating every exception as unreadable would
+      misclassify a clean/unattempted device as UNKNOWN; conversely using
+      -ErrorAction SilentlyContinue would misclassify Access Denied or a stopped
+      EventLog service as NO-EVENTS. Only NoMatchingEventsFound maps to NO-EVENTS;
+      every other error maps to LogReadable=$false -> SignalVerdict='UNKNOWN'.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $logReadable = $false
+    $rawEvents = @()
+    $readErrors = @()
+
+    try {
+        $filter = @{
+            LogName      = $script:SecureBootEventLogName
+            ProviderName = $script:SecureBootEventProvider
+            Id           = $script:SecureBootEventIds
+        }
+        $rawEvents = @(Get-WinEvent -FilterHashtable $filter -MaxEvents $script:SecureBootEventMaxRead -ErrorAction Stop)
+        $logReadable = $true
+    }
+    catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+            $logReadable = $true
+            $rawEvents = @()
+        }
+        else {
+            $logReadable = $false
+            $readErrors += ('System/TPM-WMI event log read failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    $res = Resolve-SecureBootEventSignals -Events $rawEvents -LogReadable $logReadable
+    $res.ReadErrors = @($readErrors)
+    return $res
 }
 
 function Get-DfciState {
@@ -7228,8 +7450,9 @@ function Invoke-Phase {
             # receive new boot-level protections, and resetting firmware keys to
             # "factory defaults" can strip the 2023 certificates the installed boot
             # manager depends on - a boot failure that looks like tampering. So
-            # this phase reads four values and prints them, and has no write path.
+            # this phase reads servicing keys and TPM-WMI events, and has no write path.
             $sb = Get-SecureBootTrustChainState
+            $sbEvents = Get-SecureBootEventLogState
 
             Write-Output ''
             Write-Output '=== S10 SECURE BOOT TRUST-CHAIN (read-only) ==='
@@ -7262,6 +7485,18 @@ function Invoke-Phase {
                 Write-Output '  ^ Not fully rotated: this device cannot receive new boot-level protections.'
             }
 
+            Write-Output '  --- Secure Boot event-log signals (System / TPM-WMI) ---'
+            Write-Output ("  log readable : {0}   matched events: {1}" -f $(if ($true -eq $sbEvents.LogReadable) { 'yes' } else { 'NO (UNKNOWN)' }), $sbEvents.EventCount)
+            Write-Output ("  latest event : {0} ({1})" -f $(if ($null -ne $sbEvents.LatestEventId) { $sbEvents.LatestEventId } else { '(none)' }), $(if ($sbEvents.LatestEventLabel) { $sbEvents.LatestEventLabel } else { 'none' }))
+            Write-Output ("  active blocks: {0}   historical: {1}" -f $(if (@($sbEvents.ActiveBlockers).Count -gt 0) { $sbEvents.ActiveBlockers -join ', ' } else { 'none' }), $(if (@($sbEvents.HistoricalErrors).Count -gt 0) { $sbEvents.HistoricalErrors -join ', ' } else { 'none' }))
+            Write-Output ("  event verdict: {0}" -f $sbEvents.SignalVerdict)
+            Write-Output ("  {0}" -f $sbEvents.SignalReason)
+            Write-Output ("  BITLOCKER    : {0}" -f $sbEvents.BitLockerWarning)
+            Write-Output '  ^ Note: a green checkmark in Windows Security health UI is not proof of rotation; rely on UEFICA2023Status and TPM-WMI events.'
+            if (@($sbEvents.ReadErrors).Count -gt 0) {
+                Write-Output ("  EVENT ERRORS : {0}" -f (@($sbEvents.ReadErrors) -join '; '))
+            }
+
             Add-JournalEntry -Journal $Journal -Entry @{
                 phase = 'S10'; action = 'secure-boot-trust-chain-audit'; target = $script:SecureBootServicingKey
                 irreversible = $false
@@ -7272,11 +7507,23 @@ function Invoke-Phase {
                 note = $sb.RotationVerdict
             } | Out-Null
 
-            if ($sb.RotationVerdict -eq 'UNKNOWN') {
-                Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message 'rotation state UNKNOWN - not a finding of "not rotated"'
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S10'; action = 'secure-boot-event-log-audit'; target = ('{0}/{1}' -f $script:SecureBootEventLogName, $script:SecureBootEventProvider)
+                irreversible = $false
+                value_sha256 = $null; value_length = $null
+                prior_value = ('latest={0};active={1}' -f $sbEvents.LatestEventId, ($sbEvents.ActiveBlockers -join ',')); prior_value_kind = 'event-log-signals'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $sbEvents.LatestEventId
+                note = $sbEvents.SignalVerdict
+            } | Out-Null
+
+            if ($sb.RotationVerdict -eq 'UNKNOWN' -and $sbEvents.SignalVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message 'rotation state and event log UNKNOWN - not a finding of "not rotated"'
+            }
+            elseif ($sb.RotationVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message ('rotation state UNKNOWN (events: {0}) - not a finding of "not rotated"' -f $sbEvents.SignalVerdict)
             }
             else {
-                Write-Status -Status 'OK' -PhaseId 'S10' -Message ('rotation: {0}' -f $sb.RotationVerdict)
+                Write-Status -Status 'OK' -PhaseId 'S10' -Message ('rotation: {0}; events: {1}' -f $sb.RotationVerdict, $sbEvents.SignalVerdict)
             }
             # No write path exists, so the phase cannot claim a mutation.
             Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message 'Secure Boot key-store writes are prohibited (§2.4) - audit only, by construction'
