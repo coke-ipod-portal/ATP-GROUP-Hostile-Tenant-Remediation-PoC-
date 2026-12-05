@@ -10,11 +10,12 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S7 / Lap 6** (**S9 Lap 5 wrap & Lap 6 rollover DONE (turn 64)**;
-  Lap 5 `L5-01` S5 EXIT READY turn 60, `L5-02`/`L5-03` S6 EXIT READY turns
-  61–62 [0 stubs], `L5-04` Lap 5 R-Cycle turn 63; S1 EXIT MET turn 31; S2 EXIT
-  READY turn 42; S3 EXIT MET turn 53; S10 EXIT MET turn 55; S4 EXIT MET turn 57;
-  next: **`L6-01` S7 EXIT & store-rollback symmetry verification**).
+- cursor: **S8 / Lap 6** (**`L6-01` S7 EXIT READY (L1/L0) & Turn-65 §6.10
+  calibration DONE (turn 65)**; S9 Lap 5 wrap turn 64; Lap 5 `L5-01` S5 EXIT
+  READY turn 60, `L5-02`/`L5-03` S6 EXIT READY turns 61–62 [0 stubs], `L5-04`
+  Lap 5 R-Cycle turn 63; S1 EXIT MET turn 31; S2 EXIT READY turn 42; S3 EXIT
+  MET turn 53; S10 EXIT MET turn 55; S4 EXIT MET turn 57; next: **`L6-02` S8
+  playbook `STABLE` compaction & tests**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -49,37 +50,44 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     `Test-RogueDeviceFingerprint` `R-0071` + `-ExtraPatterns`; `Get-WatchTaskPlan`
     & `Test-WatchTaskSymmetry` `R-0072` verified byte-identical on disposable
     fixtures; 29 S6 unit/fixture cases, 8/8 mutation each).
-  - **S7**: Journal creation, hash chain, installation binding, reversible vs
-    irreversible plan split implemented (L1); store-level rollback gated (queued
-    for **§8 S7 EXIT** verification in `L6-01`).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 735 tests OK; 116 guards all
+  - **S7**: **EXIT READY (L1/L0 on Linux)** (turn 65; journal creation, hash
+    chain, fail-closed 4-axis installation binding
+    `Test-JournalInstallationBinding` / `verify_installation_binding` refusing
+    foreign machine/tool/version/tenant journals with `REFUSED` + `exit 4`,
+    reversible vs irreversible `-WhatIf` split, and byte-identical multi-store
+    newest-first disposable rollback symmetry verified in
+    `tests/test_s7_rollback.py`, 8/8 mutation; Windows store writes gated).
+  - **S8**: Strong (`tools/validate.py` 55 checks; 751 tests OK; 117 guards all
     PASSING; `pwsh` and `tree-sitter-powershell` absent in sandbox).
   - **S9**: Synchronized & **EXIT MET** at turn 64 (Lap 5 wrap & Lap 6 rollover;
     `README.md` parity guarded by `G-106`, S9 wrap parity guarded by `G-115`).
-- last 3 completed: **S9 Lap 5 Wrap & Lap 6 Rollover** (turn 64; archived Lap 5
-  in `archive/MAINTENANCE-lap-5.md` & rolled turns 59–63 DRIFT, synced `README.md`
-  with `KB5132953`, seeded Lap 6 `L6-01`..`L6-05`, added `Lap5WrapParityTest`
-  +6 -> 735, 6/6 mutation; `PB-0141`, `G-115`) · **`L5-04` Lap 5 R-Cycle &
-  Expiry Rotation** (turn 63; `R-0073`->`R-0007`, `R-0074`->`R-0037`, `R-0075`
-  `KB5132953` + `CVE-2026-97631`, +8 -> 729, 6/6 mutation; `PB-0139`/`PB-0140`,
-  `G-113`/`G-114`) · **`L5-03` S6-02 / S6 EXIT READY** (turn 62;
-  `Get-S6BaselineFromJournal`, `Test-WatchTaskSymmetry`, +14 -> 721, 8/8
-  mutation; `PB-0137`/`PB-0138`, `G-111`/`G-112`).
-- open P1/P2: 0/5 · drift 0 (normal work).
+- last 3 completed: **`L6-01` S7 EXIT READY & Turn-65 §6.10 Calibration** (turn
+  65; added `Test-JournalInstallationBinding` wired into `Rollback`/`Resume`,
+  `verify_installation_binding` & `reverse_journal_bound` in `tools/journal.py`,
+  `tests/test_s7_rollback.py` +16 -> 751, 8/8 mutation; calibrated `PB-0024`;
+  `PB-0142`, `G-116`) · **S9 Lap 5 Wrap & Lap 6 Rollover** (turn 64; archived
+  Lap 5 & rolled turns 59–63 DRIFT, synced `README.md` with `KB5132953`, seeded
+  Lap 6, `Lap5WrapParityTest` +6 -> 735, 6/6 mutation; `PB-0141`, `G-115`) ·
+  **`L5-04` Lap 5 R-Cycle & Expiry Rotation** (turn 63; `R-0073`/`R-0074`/
+  `R-0075`, +8 -> 729, 6/6 mutation; `PB-0139`/`PB-0140`, `G-113`/`G-114`).
+- open P1/P2: 0/4 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
 ## PLAN-THIS-LAP (Lap 6 — S7 EXIT & Rollback → S8 Compaction/Calibration/CI → Lap 6 R-Cycle)
-- **L6-01 [P2 · S7 / §8 S7 EXIT]**: Verify `Rollback`/`Resume` mode gates,
-  foreign-installation journal refusal (`-ConfirmTenantId` + `InstallationId`
-  mismatch), reversible-vs-irreversible `-WhatIf` separation across `S1`–`S6`,
-  and byte-identical disposable registry/file/NRPT/watch rollback symmetry
-  harness (`tests/test_s7_rollback.py`), advancing S7 to **§8 S7 EXIT READY**.
-- **L6-02 [P2 · S8 / Playbook Compaction & Turn-65 §6.10 Calibration]**: Run
-  Turn-65 §6.10 falsifiability calibration, add §6.5 `STABLE` lifecycle support
-  to `tools/playbook.py` (compacting guarded 3-lap-green entries to reduce the
-  224 KB `ACTIVE` footprint toward the §5 64 KB cap without deleting history),
-  and add compaction/retrieval tests in `tests/test_playbook.py`.
+- **L6-01 [DONE · turn 65 · S7 / §8 S7 EXIT READY]**: Added
+  `Test-JournalInstallationBinding` wired into `Rollback`/`Resume` (fail-closed
+  `REFUSED` + `exit 4` on foreign machine/tool/version/tenant),
+  `verify_installation_binding` & `reverse_journal_bound` in `tools/journal.py`,
+  and `tests/test_s7_rollback.py` (+16 -> 751, 8/8 mutation) proving 4-axis
+  foreign-journal refusal, multi-store newest-first byte-identical rollback
+  symmetry, mixed irreversible/secret refusal, and `-WhatIf` split; ran Turn-65
+  §6.10 falsifiability calibration on `PB-0024`; `PB-0142`, `G-116`.
+- **L6-02 [P2 · S8 / Playbook `STABLE` Compaction]**: Add §6.5 `STABLE`
+  lifecycle support to `tools/playbook.py` (compacting guarded 3-lap-green
+  entries to reduce the 226 KB `ACTIVE` footprint toward the §5 64 KB cap
+  without deleting history), and add compaction/retrieval tests in
+  `tests/test_playbook.py`.
 - **L6-03 [P2 · S8 / CI & Machine-Derived SITREP]**: Audit/add Linux CI workflow
   running `tools/state.py` + `tools/validate.py` with zero-step detection (§8 S8)
   and add `tools/sitrep.py` (§13.0) to machine-derive all 6 SITREP lines from
@@ -101,8 +109,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (141 entries
-  from 70 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (142 entries
+  from 71 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
   sandbox; every PoC behavior claim is `L0` / `UNVERIFIED` until human-attested
@@ -141,6 +149,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 65 (2026-12-04Tan0000, ADOPT / S7): **drift 0** — all components zero
+  (`L6-01` S7 EXIT READY & Turn-65 §6.10 calibration: added
+  `Test-JournalInstallationBinding` wired into `Rollback`/`Resume`,
+  `verify_installation_binding` & `reverse_journal_bound` in `tools/journal.py`,
+  `tests/test_s7_rollback.py` +16 -> 751, 8/8 mutation; calibrated `PB-0024`;
+  `PB-0142`, `G-116`)
 - turn 64 (2026-12-04Tam0000, ADOPT / S9): **drift 0** — all components zero
   (S9 Lap 5 wrap & Lap 6 rollover: archived Lap 5 in `archive/MAINTENANCE-lap-5.md`
   & rolled turns 59–63 DRIFT, synced `README.md` with `KB5132953` (`R-0075`),

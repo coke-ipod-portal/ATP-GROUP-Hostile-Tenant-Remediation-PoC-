@@ -880,6 +880,13 @@
       "status": "PASSING",
       "clause": "§8 S9, §5, §16.2",
       "where": "tests/test_state.py::Lap5WrapParityTest (6 tests, 6/6 mutation) - pins MAINTENANCE.md archive file existence, 0 unguarded ACTIVE playbook entries, 0-stub & null lab_attestation records parity, README.md KB5132953 & S5/S6 EXIT READY parity, and Lap 6 seeding"
+    },
+    {
+      "id": "G-116",
+      "pid": "PB-0142",
+      "status": "PASSING",
+      "clause": "§8 S7 EXIT, G-006, G-007, G-008",
+      "where": "tests/test_s7_rollback.py (16 tests, 8/8 mutation) - pins Test-JournalInstallationBinding / verify_installation_binding fail-closed foreign-journal refusal (machine/tool/version/tenant), multi-store newest-first byte-identical rollback symmetry, mixed irreversible/secret refusal, and contiguous PoC Rollback/Resume REFUSED + exit 4 guards"
     }
   ],
   "version": 1

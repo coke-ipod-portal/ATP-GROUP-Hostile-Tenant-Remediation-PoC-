@@ -8,6 +8,34 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 65 — Lap 6 `L6-01` S7 / §8 S7 EXIT READY & Turn-65 §6.10 Calibration: installation binding & multi-store rollback symmetry)
+- **Fail-closed 4-axis installation binding (`Invoke-AdversarialTenantIR.ps1`,
+  `tools/journal.py`).** Added `Test-JournalInstallationBinding` (single return
+  shape, fail-closed on missing header or mismatched `machine`, `tool`,
+  `tool_version`, or `tenant_id`) and wired it into `Rollback`/`Resume` mode
+  immediately after `Test-JournalChain` and before `Invoke-JournalReverse`,
+  failing closed with `REFUSED` + `exit 4` against foreign journals. Added
+  mirror functions `verify_installation_binding` and `reverse_journal_bound` in
+  `tools/journal.py` verifying chain integrity and installation binding before
+  reversing any fixture mutation.
+- **§8 S7 EXIT test harness (`tests/test_s7_rollback.py`).** Added 16 tests
+  (-> 751 tests OK, 8/8 mutation kill rate) covering foreign-machine,
+  foreign-tenant, missing-`-ConfirmTenantId`, foreign-tool/build, broken-chain,
+  and missing-header fail-closed refusal (zero fixture mutation), multi-store
+  (`registry` + `file` + `NRPT` + `watch-task`) newest-first byte-identical
+  rollback symmetry including repeated writes to the same target, mixed
+  reversible/irreversible/secret-hash-only refusal by name, `-WhatIf`
+  reversible vs irreversible separation, and contiguous PoC fail-closed branch
+  pinning.
+- **Turn-65 §6.10 calibration & substrate.** Verified `PB-0024` falsifiability
+  by mutating `prior_value` out of the PoC and confirming `tests.test_rollback`
+  catches the violation (`BUMP helpful` on `PB-0024`). Merged delta
+  `agent/deltas/20261204Tan0000.json` (`PB-0142` + `PB-0024` helpful bump ->
+  142 entries, idempotent); registered `G-116` (117 guards all PASSING); logged
+  turn 65 in `agent/TURNLOG.jsonl` (67 entries, `drift: 0`); updated
+  `MAINTENANCE.md`, `HANDOFF.md`, and mechanically regenerated
+  `validation/records.json`.
+
 ### Added (turn 64 — S9 Lap 5 wrap & Lap 6 rollover: archive, `README.md` `KB5132953` sync, Lap 6 backlog & `G-115` parity guard)
 - **Lap 5 archive & DRIFT rollover (`archive/MAINTENANCE-lap-5.md`,
   `archive/MAINTENANCE-lap-5-turn59-63-drift-roll.md`, `MAINTENANCE.md`,

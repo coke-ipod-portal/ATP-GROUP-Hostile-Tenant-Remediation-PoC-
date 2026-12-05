@@ -6947,6 +6947,69 @@ function Test-JournalChain {
     return [pscustomobject]@{ Valid = $true; Reason = 'chain intact'; Entries = $lines.Count }
 }
 
+function Test-JournalInstallationBinding {
+    <#
+      Contract §8 S7 (installation binding): verifies that a journal header
+      matches this host, tool, build version, and tenant binding before any
+      Rollback or Resume operation proceeds. Fail-closed on any missing or
+      mismatched field so a foreign journal is refused before reversal.
+    #>
+    param(
+        [AllowNull()][pscustomobject]$Header,
+        [AllowNull()][string]$ExpectedMachine,
+        [AllowNull()][string]$ExpectedTenantId,
+        [AllowNull()][string]$ExpectedTool = $script:ToolName,
+        [AllowNull()][string]$ExpectedToolVersion = $script:ToolVersion
+    )
+
+    $mismatches = @()
+    $jMachine = $null
+    $jTenant  = $null
+    $jTool    = $null
+    $jVer     = $null
+
+    if ($null -eq $Header) {
+        $mismatches += 'header-missing'
+    }
+    else {
+        $jMachine = [string]$Header.machine
+        $jTenant  = [string]$Header.tenant_id
+        $jTool    = [string]$Header.tool
+        $jVer     = [string]$Header.tool_version
+
+        if ([string]::IsNullOrWhiteSpace($jMachine) -or [string]::IsNullOrWhiteSpace($ExpectedMachine) -or ($jMachine -ne $ExpectedMachine)) {
+            $mismatches += 'machine-mismatch'
+        }
+        if ([string]::IsNullOrWhiteSpace($jTool) -or [string]::IsNullOrWhiteSpace($ExpectedTool) -or ($jTool -ne $ExpectedTool)) {
+            $mismatches += 'tool-mismatch'
+        }
+        if ([string]::IsNullOrWhiteSpace($jVer) -or [string]::IsNullOrWhiteSpace($ExpectedToolVersion) -or ($jVer -ne $ExpectedToolVersion)) {
+            $mismatches += 'tool-version-mismatch'
+        }
+        $hasJournalTenant  = -not [string]::IsNullOrWhiteSpace($jTenant)
+        $hasExpectedTenant = -not [string]::IsNullOrWhiteSpace($ExpectedTenantId)
+        if ($hasJournalTenant -or $hasExpectedTenant) {
+            if (-not $hasJournalTenant -or -not $hasExpectedTenant -or ($jTenant -ne $ExpectedTenantId)) {
+                $mismatches += 'tenant-mismatch'
+            }
+        }
+    }
+
+    $bound = ($mismatches.Count -eq 0)
+    $reason = if ($bound) { 'installation binding verified' } else { ($mismatches -join ', ') }
+    return [pscustomobject]@{
+        Bound              = $bound
+        Reason             = $reason
+        Mismatches         = $mismatches
+        JournalMachine     = $jMachine
+        ExpectedMachine    = $ExpectedMachine
+        JournalTenantId    = $jTenant
+        ExpectedTenantId   = $ExpectedTenantId
+        JournalTool        = $jTool
+        JournalToolVersion = $jVer
+    }
+}
+
 function Invoke-JournalReverse {
     <#
       Reverses a verified journal, newest entry first. S7 / G-007.
@@ -9315,6 +9378,13 @@ if ($Mode -eq 'Rollback' -or $Mode -eq 'Resume') {
     $rawLines = @(Get-Content -LiteralPath $candidates[0].FullName -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
     $records = @()
     foreach ($ln in $rawLines) { $records += ($ln | ConvertFrom-Json) }
+
+    $binding = Test-JournalInstallationBinding -Header $records[0] -ExpectedMachine $env:COMPUTERNAME -ExpectedTenantId $ConfirmTenantId -ExpectedTool $script:ToolName -ExpectedToolVersion $script:ToolVersion
+    Write-Output ("binding: {0}" -f $binding.Reason)
+    if (-not $binding.Bound) {
+        Write-Status -Status 'REFUSED' -PhaseId 'S7' -Message ("installation binding mismatch ({0}) - refusing rollback against foreign journal" -f $binding.Reason)
+        exit 4
+    }
 
     $plan = Invoke-JournalReverse -Records $records -ChainValid ([bool]$chain.Valid)
     Write-ReversalPlan -Plan $plan
