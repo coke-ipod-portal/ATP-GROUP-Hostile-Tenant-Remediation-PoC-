@@ -392,5 +392,59 @@ class MutationTest(unittest.TestCase):
             t.test_required_text_fields_are_specific()
 
 
+class Br009TrouterPushRuleTest(unittest.TestCase):
+    """L6-05 / S5 (R-0082): BR-009 blocks Intune Trouter push notifications with explicit collateral."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load()
+        cls.by_id = {r["id"]: r for r in cls.doc["rules"]}
+        cls.live = live_claims()
+
+    def test_br009_is_emittable_nrpt_wildcard_citing_valid_l2_r0082(self):
+        r = self.by_id["BR-009"]
+        self.assertTrue(r["emittable"])
+        self.assertEqual(r["layer"], "nrpt")
+        self.assertEqual(r["match_kind"], "namespace")
+        self.assertEqual(r["namespace"], "*.trouter.communications.svc.cloud.microsoft")
+        self.assertEqual(r["evidence"], "L2")
+        self.assertIn("R-0082", r["source"])
+        self.assertEqual(self.live["R-0082"]["confidence"], "L2")
+
+    def test_br009_states_teams_and_remote_help_collateral_plus_allowed_baselines(self):
+        r = self.by_id["BR-009"]
+        self.assertIn("teams", r["breaks_if_wrong"].lower())
+        self.assertIn("remote help", r["breaks_if_wrong"].lower())
+        self.assertIn("AntiTenant-BR-009", r["rollback"])
+        allowed = [c for c in r["collateral"] if c["expect"] == "allowed"]
+        blocked = [c for c in r["collateral"] if c["expect"] == "blocked"]
+        self.assertGreaterEqual(len(allowed), 2)
+        self.assertGreaterEqual(len(blocked), 1)
+        self.assertTrue(any("windows update" in c["what"].lower() for c in allowed))
+
+    def test_br009_is_documented_in_runbook_lab(self):
+        rb = (ROOT / "docs" / "RUNBOOK-LAB.md").read_text(encoding="utf-8")
+        self.assertIn("BR-009", rb)
+        self.assertIn("*.trouter.communications.svc.cloud.microsoft", rb)
+
+    def test_br009_mutation_without_r0082_or_wrong_layer_fails(self):
+        broken = json.loads(json.dumps(self.doc))
+        for r in broken["rules"]:
+            if r["id"] == "BR-009":
+                r["source"] = ["R-0001"]
+        problems = citation_problems(broken, self.live)
+        self.assertTrue(any(p[0] == "BR-009" and "never mentions" in p[1] for p in problems))
+
+    def test_br009_mutation_dropping_allowed_collateral_fails(self):
+        broken = json.loads(json.dumps(self.doc))
+        for r in broken["rules"]:
+            if r["id"] == "BR-009":
+                r["collateral"] = [c for c in r["collateral"] if c["expect"] == "blocked"]
+        t = RuleSetTest()
+        t.rules = broken["rules"]
+        with self.assertRaises(AssertionError):
+            t.test_every_rule_has_a_collateral_test_proving_something_still_works()
+
+
 if __name__ == "__main__":
     unittest.main()

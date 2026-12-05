@@ -8,6 +8,30 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 69 — Lap 6 `L6-06` S5 / `BR-009` Intune Trouter Push Containment per §8 S5 & G-012)
+- **Intune push-notification NRPT block (`data/block-rules.json`, `BR-009`).**
+  Verified Microsoft Learn Intune Endpoints (Endpoint Set ID 181, TCP 443)
+  and Nov 17, 2026 What's New (`R-0082`) and added emittable L2 NRPT wildcard
+  rule `BR-009` (`*.trouter.communications.svc.cloud.microsoft`) to block
+  immediate push triggers for Intune Device actions, Win32 apps, PowerShell
+  scripts, Remediations, and Remote Help, bringing S5 to **7 emittable rules**
+  (`BR-001`, `BR-004`–`BR-009`) plus 2 withdrawn negative-memory rules
+  (`BR-002`, `BR-003`).
+- **Explicit collateral disclosure & lab runbook sync (`docs/RUNBOOK-LAB.md`).**
+  Documented `BR-009` wildcard blast radius (`breaks_if_wrong`: Microsoft Teams
+  real-time notification/calling signaling and Remote Help Trouter signaling
+  across all tenants), verified `allowed` collateral assertions for Windows
+  Update, Defender definitions, WNS OS notifications (`*.notify.windows.com`),
+  and CRL/AIA, plus idempotent rollback (`Remove-DnsClientNrptRule -Name
+  'AntiTenant-BR-009'`).
+- **Tests & substrate (`tests/test_block_rules.py::Br009TrouterPushRuleTest`,
+  `agent/deltas/20261205T020000.json`, `agent/GUARDS.json`).** Added 5 tests
+  (-> **779 tests OK**, **5/5 mutation kill rate** on `Br009TrouterPushRuleTest`)
+  registered as `G-120` / `PB-0146` (121 guards all PASSING; 146 playbook
+  entries, idempotent); logged turn 69 in `agent/TURNLOG.jsonl` (`drift: 0`);
+  updated `MAINTENANCE.md`, `HANDOFF.md` (`head: b643ade`), and mechanically
+  regenerated `validation/records.json`.
+
 ### Added (turn 68 — Lap 6 `L6-04` R-Cycle Cohort Rotation, `MC1509780` & S5 Currency per §7.3–§7.4)
 - **Lap 6 R-Cycle research rotation & corroboration (`agent/RESEARCH.jsonl`,
   `R-0076`–`R-0082`).** Rotated 5 of 8 entries in the `2027-01-03` cohort:

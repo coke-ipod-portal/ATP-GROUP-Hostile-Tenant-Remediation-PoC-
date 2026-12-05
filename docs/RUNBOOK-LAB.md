@@ -74,9 +74,11 @@ Current rule set (`data/block-rules.json`, version 1):
 | BR-006 | `enterpriseregistration.windows.net` | yes | Entra Device Registration Service / DRS Endpoint Set ID 59 (`R-0068`) |
 | BR-007 | `certauth.enterpriseregistration.windows.net` | yes | Entra DRS certificate-auth Endpoint Set ID 59 (`R-0068`) |
 | BR-008 | `device.login.microsoftonline.com` | yes | Entra device authentication endpoint (`R-0068`) |
+| BR-009 | `*.trouter.communications.svc.cloud.microsoft` | yes | Intune push notifications (Device actions, Win32 apps, PS scripts, Remediations, Remote Help; Endpoint Set ID 181, `R-0082`) |
 
-`BR-004` and `BR-005` are **wildcards** and will block every host under
-`dm.microsoft.com` and `manage.microsoft.com`, including ones nobody enumerated.
+`BR-004`, `BR-005`, and `BR-009` are **wildcards** and will block every host under
+`dm.microsoft.com`, `manage.microsoft.com`, and `trouter.communications.svc.cloud.microsoft`
+(including Teams/Remote Help Trouter signaling for `BR-009`), including hosts nobody enumerated.
 Read each rule's `collateral` array before running T5.
 
 S5 also audits encrypted-DNS (DoH/DoT/DoQ) bypass posture read-only (`DoHPolicy`

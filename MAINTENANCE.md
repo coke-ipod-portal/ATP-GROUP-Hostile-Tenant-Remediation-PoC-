@@ -10,11 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S8 / Lap 6** (**`L6-04` Lap 6 R-Cycle DONE (turn 68)**; `L6-03` S8
-  Linux CI & `tools/sitrep.py` turn 67; `L6-02` S8 Playbook `STABLE` Compaction
-  turn 66; `L6-01` S7 EXIT READY turn 65; S9 Lap 5 wrap turn 64;
+- cursor: **S5 / Lap 6** (**`L6-06` S5 `BR-009` Trouter push containment DONE (turn 69)**;
+  `L6-04` Lap 6 R-Cycle turn 68; `L6-03` S8 Linux CI & `tools/sitrep.py` turn 67;
+  `L6-02` S8 Playbook `STABLE` Compaction turn 66; `L6-01` S7 EXIT READY turn 65;
   S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY; next: **S9 Lap 6 wrap &
-  candidate `BR-009` trouter check, or `L6-05` human lab**).
+  pre-expiry rotation of `R-0061`/`R-0067`/`R-0075`, or `L6-05` human lab**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -37,8 +37,9 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     guidance; S4-02 TPM ownership with `OwnerAuth` redaction & `Win32_Tpm`
     honesty, DFCI BIOS lock, HP/Lenovo/Dell BIOS WMI probes & SMBIOS `X-4`
     degradation; 8/8 mutation each).
-  - **S5**: **EXIT READY (L0 on Linux)** (turn 60; 6 emittable L2-backed NRPT
-    rules `BR-001`, `BR-004`–`BR-008` + 2 withdrawn `BR-002`/`BR-003`; read-only
+  - **S5**: **EXIT READY (L0 on Linux)** (turns 60, 69; 7 emittable L2-backed NRPT
+    rules `BR-001`, `BR-004`–`BR-009` incl. `*.trouter.communications.svc.cloud.microsoft`
+    Intune push channel `R-0082` + 2 withdrawn `BR-002`/`BR-003`; read-only
     OS/Edge/Chrome DoH & TCP/UDP 853 audit + reversible `DoHPolicy=1` / `off` /
     `853` containment plan banning `DoHPolicy=3` Require encryption,
     `R-0068`/`R-0069`/`R-0070`; `docs/RUNBOOK-LAB.md` updated, `NOT RUN` L0).
@@ -56,22 +57,23 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     reversible vs irreversible `-WhatIf` split, and byte-identical multi-store
     newest-first disposable rollback symmetry verified in
     `tests/test_s7_rollback.py`, 8/8 mutation; Windows store writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 774 tests OK; 120 guards all
-    PASSING; playbook `ACTIVE` compacted to 32 entries <= 64 KB cap with 112
+  - **S8**: Strong (`tools/validate.py` 55 checks; 779 tests OK; 121 guards all
+    PASSING; playbook `ACTIVE` compacted to 33 entries <= 64 KB cap with 112
     `STABLE` guarded entries; `.github/workflows/ci.yml` + `tools/sitrep.py`
     active; `pwsh` and `tree-sitter-powershell` absent).
   - **S9**: Synchronized & **EXIT MET** at turn 64 (Lap 5 wrap & Lap 6 rollover;
     `README.md` parity guarded by `G-106`, S9 wrap parity guarded by `G-115`).
-- last 3 completed: **`L6-04` Lap 6 R-Cycle** (turn 68; rotated 5/8 `2027-01-03`
-  claims `R-0076`–`R-0080`, corroborated L2 `468`-device ROADtools/GraphSpy
-  campaign, recorded `MC1509780` `2027-01-15` CNAME retirement `R-0081` &
-  `*.trouter.communications.svc.cloud.microsoft` S5 candidate `R-0082`, updated
-  `docs/COMPANION-ACTIONS.md` §13 & `Lap6RCycleCurrencyTest` +6 -> 774 tests,
-  5/5 mutation; `PB-0145`, `G-119`) · **`L6-03` S8 Linux CI & `tools/sitrep.py`**
-  (turn 67; `tools/sitrep.py`, `.github/workflows/ci.yml`, `SitrepAndLinuxCiTest`
-  +7 -> 768 tests, 6/6 mutation; `PB-0144`, `G-118`) · **`L6-02` S8 Playbook
-  `STABLE` Compaction** (turn 66; 112 `STABLE`, `ACTIVE` <= 64 KB, 761 tests,
-  8/8 mutation; `PB-0143`, `G-117`).
+- last 3 completed: **`L6-06` S5 `BR-009` Intune Trouter Push Containment**
+  (turn 69; added emittable L2 NRPT wildcard `BR-009`
+  `*.trouter.communications.svc.cloud.microsoft` `R-0082` with Teams/Remote
+  Help collateral disclosure in `data/block-rules.json` & `docs/RUNBOOK-LAB.md`;
+  `Br009TrouterPushRuleTest` +5 -> 779 tests, 5/5 mutation; `PB-0146`, `G-120`)
+  · **`L6-04` Lap 6 R-Cycle** (turn 68; rotated 5/8 `2027-01-03` claims
+  `R-0076`–`R-0080`, corroborated L2 `468`-device ROADtools/GraphSpy
+  campaign, recorded `MC1509780` `R-0081` & `R-0082`, `Lap6RCycleCurrencyTest`
+  +6 -> 774 tests, 5/5 mutation; `PB-0145`, `G-119`) · **`L6-03` S8 Linux CI
+  & `tools/sitrep.py`** (turn 67; `tools/sitrep.py`, `.github/workflows/ci.yml`,
+  `SitrepAndLinuxCiTest` +7 -> 768 tests, 6/6 mutation; `PB-0144`, `G-118`).
 - open P1/P2: 0/2 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
@@ -110,18 +112,25 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **L6-05 [P2 · Human]**: Resolve `Q-4` (NGC container path) and execute
   `docs/RUNBOOK-LAB.md` on isolated physical hardware (`L4-HW`, human-only;
   never agent-run).
+- **L6-06 [DONE · turn 69 · S5 / `BR-009` Trouter Push Containment]**: Verified
+  Endpoint Set ID 181 & Nov 17 2026 Intune push channel
+  `*.trouter.communications.svc.cloud.microsoft` (`R-0082`); added emittable L2
+  NRPT rule `BR-009` with Teams/Remote Help collateral disclosure to
+  `data/block-rules.json` and `docs/RUNBOOK-LAB.md` plus
+  `Br009TrouterPushRuleTest` (+5 -> 779 tests, 5/5 mutation); `PB-0146`,
+  `G-120`.
 
 ## IMPLEMENTED-VS-CLAIMED (verified against live PoC `$script:Phases`)
 - **Implemented (`Implemented = $true`)**: **ALL 8 PHASES** — `S1`, `S2`,
-  `S3`, `S10`, `S4`, `S5` (6 L2 NRPT rules + DoH/853 audit/plan), `S6`
+  `S3`, `S10`, `S4`, `S5` (7 L2 NRPT rules + DoH/853 audit/plan), `S6`
   (read-only post-reboot baseline-diff, all S6 recurrence channels, L2
   rogue-device matcher & verified watch-task symmetry), `S7` (gates, tenant
   binding, hash-chained journal, reversible/irreversible plan split).
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (145 entries
-  from 74 deltas: 32 `ACTIVE` <= 64 KB, 112 `STABLE`, 1 `SUPERSEDED`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (146 entries
+  from 75 deltas: 33 `ACTIVE` <= 64 KB, 112 `STABLE`, 1 `SUPERSEDED`,
   idempotent), `tools/state.py`, `tools/sitrep.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`, `.github/workflows/ci.yml`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
@@ -161,6 +170,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 69 (2026-12-05T020000, ADOPT / S5): **drift 0** — all components zero
+  (`L6-06` S5 `BR-009`: added emittable L2 NRPT wildcard `BR-009`
+  `*.trouter.communications.svc.cloud.microsoft` `R-0082` to
+  `data/block-rules.json` & `docs/RUNBOOK-LAB.md` with Teams/Remote Help
+  collateral disclosure, `Br009TrouterPushRuleTest` +5 -> 779 tests, 5/5
+  mutation; `PB-0146`, `G-120`)
 - turn 68 (2026-12-05T010000, ADOPT / S8): **drift 0** — all components zero
   (`L6-04` Lap 6 R-Cycle: rotated 5/8 `2027-01-03` cohort claims `R-0076`–`R-0080`,
   corroborated L2 `468`-device ROADtools/GraphSpy campaign, recorded `MC1509780`
