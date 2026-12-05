@@ -1,0 +1,30 @@
+{
+  "turn": "2026-12-04Tam0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0141",
+        "kind": "CONSTRAINT",
+        "status": "ACTIVE",
+        "src": ["R-0075"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S9", "S8"],
+        "severity": "HIGH",
+        "sig": "S9 lap wrap must verify every MAINTENANCE.md archive pointer exists on disk, zero ACTIVE playbook entries are unguarded, and README.md reflects the latest R-Cycle caveats alongside 0-stub records parity",
+        "trigger": "Performing an S9 lap rollover (Lap 5 -> Lap 6) and archiving completed lap plan + DRIFT entries.",
+        "wrong_assumption": "Archiving prose and updating HANDOFF.md without an executable S9 parity test guarantees that archive links resolve, ACTIVE entries stay guarded, and README.md reflects recent R-Cycle findings.",
+        "root_cause": "Prose-only rollovers can leave broken archive pointers, silently unguarded ACTIVE playbook entries, or README.md lagging behind newly verified R-Cycle hazards like KB5132953.",
+        "correction": "Guard every S9 lap wrap with executable parity tests (Lap5WrapParityTest / G-115) checking archive file existence, zero unguarded ACTIVE playbook entries, records/MAINTENANCE 0-stub & null lab_attestation parity, README.md KB5132953 & S5/S6 EXIT READY parity, and Lap 6 seeding.",
+        "oracle": "python3 -m unittest tests.test_state.Lap5WrapParityTest",
+        "guard": "G-115 (tests/test_state.py::Lap5WrapParityTest)"
+      }
+    }
+  ]
+}

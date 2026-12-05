@@ -211,7 +211,11 @@ provisioning VLAN. All are companion actions; this tool changes no boot setting.
   `1797`) read-only with a BitLocker recovery-key escrow warning and UI
   green-checkmark caveat; resetting Secure Boot keys to factory defaults after
   2023 rotation can strip certificates the installed boot manager depends on and
-  is prohibited.
+  is prohibited. Per Microsoft `KB5132953` (`R-0075`), following the October 19,
+  2026 expiration of Windows Production PCA 2011, unrotated devices continue
+  booting on frozen 2011 bootloaders with no future security patches, and custom
+  App Control for Business (WDAC) policies pinning PCA 2011 can block updated
+  binaries (`docs/COMPANION-ACTIONS.md` §12).
 - **BitLocker-first safety, TPM ownership, and vendor firmware interfaces (S4):**
   S4 runs strictly read-only (`Mutating = $false`) in mandatory BitLocker-first
   order: it inventories BitLocker volumes and protectors (`Get-BitLockerVolume`

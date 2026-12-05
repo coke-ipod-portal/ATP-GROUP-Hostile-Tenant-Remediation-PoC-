@@ -8,6 +8,30 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 64 — S9 Lap 5 wrap & Lap 6 rollover: archive, `README.md` `KB5132953` sync, Lap 6 backlog & `G-115` parity guard)
+- **Lap 5 archive & DRIFT rollover (`archive/MAINTENANCE-lap-5.md`,
+  `archive/MAINTENANCE-lap-5-turn59-63-drift-roll.md`, `MAINTENANCE.md`,
+  `HANDOFF.md`).** Archived Lap 5 (`L5-01`–`L5-04`, turns 59–63) and rolled
+  turns 59–63 DRIFT to keep `MAINTENANCE.md` compact (183/250 lines); seeded
+  Lap 6 backlog (`L6-01` S7 EXIT & store-rollback symmetry, `L6-02` S8 playbook
+  `STABLE` compaction & Turn-65 §6.10 calibration, `L6-03` Linux CI &
+  machine-derived SITREP, `L6-04` Lap 6 R-Cycle 30-day cohort rotation, `L6-05`
+  human-only lab attestation & `Q-4`); advanced cursor to `S7 / Lap 6`.
+- **Documentation parity (`README.md`).** Synced S10 Secure Boot prose with
+  Microsoft `KB5132953` (`R-0075`): post-2026-10-19 PCA 2011 expiration freezes
+  2011 Windows Boot Manager binaries with no future security patches and creates
+  a custom-WDAC PCA 2011 pinning hazard (`docs/COMPANION-ACTIONS.md` §12).
+- **Executable S9 wrap guard (`tests/test_state.py::Lap5WrapParityTest`).**
+  Added 6 tests (-> 735 tests OK, 6/6 mutation kill rate) pinning archive file
+  existence, zero unguarded `ACTIVE` playbook entries, 0-stub / `lab_attestation
+  = null` parity between `MAINTENANCE.md` and `validation/records.json`,
+  `README.md` `KB5132953` + S5/S6 `EXIT READY` parity, and Lap 6 seeding in
+  `MAINTENANCE.md` / `HANDOFF.md`.
+- **Substrate & ledgers.** Merged delta `agent/deltas/20261204Tam0000.json`
+  (`PB-0141` -> 141 playbook entries, idempotent); registered `G-115` (116
+  guards all PASSING); appended turn 64 to `agent/TURNLOG.jsonl` (66 entries,
+  `drift: 0`); mechanically regenerated `validation/records.json`.
+
 ### Added (turn 63 — Lap 5 `L5-04` R-Cycle & Expiry Rotation: proactive `R-0007`/`R-0037` rotation & §7.4 `KB5132953` / `CVE-2026-97631` watchlist)
 - **Lap 5 R-Cycle L2 research claims (`agent/RESEARCH.jsonl`).** Within the §7.2
   5-call web budget, proactively superseded imminent-expiry claims (`2026-12-18`)

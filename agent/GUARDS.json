@@ -873,6 +873,13 @@
       "status": "PASSING",
       "clause": "§7.4, §8 S10, §8 S3",
       "where": "tests/test_research_currency.py::Lap5RCycleCurrencyTest (test_r0075_*, test_companion_actions_documents_kb5132953_*, 6/6 mutation) - pins KB5132953 post-Oct-2026 PCA 2011 frozen bootloader & WDAC pinning documentation plus CVE-2026-97631 edk2-stable202611 / non-KEV PatchState UNKNOWN currency"
+    },
+    {
+      "id": "G-115",
+      "pid": "PB-0141",
+      "status": "PASSING",
+      "clause": "§8 S9, §5, §16.2",
+      "where": "tests/test_state.py::Lap5WrapParityTest (6 tests, 6/6 mutation) - pins MAINTENANCE.md archive file existence, 0 unguarded ACTIVE playbook entries, 0-stub & null lab_attestation records parity, README.md KB5132953 & S5/S6 EXIT READY parity, and Lap 6 seeding"
     }
   ],
   "version": 1

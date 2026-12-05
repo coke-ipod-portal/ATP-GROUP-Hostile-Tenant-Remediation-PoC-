@@ -441,3 +441,71 @@ class ReadmeSurfaceParityTest(unittest.TestCase):
         self.assertIn("zero outbound network calls", norm)
         self.assertIn("Deleting an Intune DFCI profile or removing a device from its group does **not** unlock firmware.", norm)
 
+
+class Lap5WrapParityTest(unittest.TestCase):
+    """S9 Lap 5 wrap & Lap 6 rollover invariants (PB-0141 / G-115)."""
+
+    def test_every_archive_pointer_in_maintenance_exists_and_is_nonempty(self):
+        import re
+        text = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
+        self.assertIn("## ARCHIVE", text)
+        archive_sec = text.split("## ARCHIVE", 1)[1]
+        paths = re.findall(r"`(archive/[A-Za-z0-9._-]+)`", archive_sec)
+        self.assertIn("archive/MAINTENANCE-lap-5.md", paths)
+        self.assertIn("archive/MAINTENANCE-lap-5-turn59-63-drift-roll.md", paths)
+        for rel in paths:
+            if "*" in rel:
+                continue
+            target = ROOT / rel
+            self.assertTrue(target.is_file(), f"missing archived file referenced in MAINTENANCE.md: {rel}")
+            self.assertGreater(target.stat().st_size, 100, f"archive file unexpectedly tiny: {rel}")
+
+    def test_zero_unguarded_active_playbook_entries(self):
+        pb = [
+            json.loads(l)
+            for l in (ROOT / "agent" / "PLAYBOOK.jsonl").read_text(encoding="utf-8").splitlines()
+            if l.strip()
+        ]
+        guards = json.loads((ROOT / "agent" / "GUARDS.json").read_text(encoding="utf-8"))["guards"]
+        guarded_pids = {g.get("pid") for g in guards if g.get("pid")}
+        unguarded = [
+            e["pid"]
+            for e in pb
+            if e.get("status") == "ACTIVE"
+            and not str(e.get("guard", "")).strip()
+            and e["pid"] not in guarded_pids
+        ]
+        self.assertEqual(unguarded, [], f"ACTIVE playbook entries without a guard: {unguarded}")
+
+    def test_zero_stub_phases_and_null_lab_attestation_in_records_and_maintenance(self):
+        rec = json.loads((ROOT / "validation" / "records.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["implementation"]["stub_phases"], [])
+        self.assertEqual(len(rec["implementation"]["implemented_phases"]), 8)
+        self.assertIsNone(rec["lab_attestation"])
+        maint = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
+        self.assertIn("ALL 8 PHASES", maint)
+        self.assertIn("0 stub phases", maint)
+
+    def test_readme_documents_kb5132953_and_s5_s6_exit_ready_parity(self):
+        norm = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("KB5132953", norm)
+        self.assertIn("R-0075", norm)
+        self.assertIn("frozen 2011 bootloaders", norm)
+        self.assertIn("WDAC", norm)
+        self.assertIn("§8 S5 EXIT READY", norm)
+        self.assertIn("§8 S6 EXIT READY", norm)
+
+    def test_handoff_names_lap6_next_action_and_stays_under_20_lines(self):
+        lines = (ROOT / "HANDOFF.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 20)
+        joined = "\n".join(lines)
+        self.assertIn("Lap 6", joined)
+        self.assertIn("L6-01", joined)
+
+    def test_maintenance_seeds_all_five_lap6_items(self):
+        maint = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
+        self.assertIn("## PLAN-THIS-LAP (Lap 6", maint)
+        for item in ("L6-01", "L6-02", "L6-03", "L6-04", "L6-05"):
+            self.assertIn(item, maint, f"MAINTENANCE.md missing Lap 6 item {item}")
+
+

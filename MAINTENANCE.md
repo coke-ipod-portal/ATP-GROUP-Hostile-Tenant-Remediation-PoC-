@@ -10,11 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S9 / Lap 5 Wrap** (`L5-01` S5 EXIT READY turn 60; `L5-02`/`L5-03`
-  S6 EXIT READY turns 61–62; **`L5-04` Lap 5 R-Cycle & expiry rotation DONE
-  (turn 63)**; S1 EXIT MET turn 31; S2 EXIT READY turn 42; S3 EXIT MET turn 53;
-  S10 EXIT MET turn 55; S4 EXIT MET turn 57; S9 Lap 4 wrap turn 59; next:
-  **S9 Lap 5 wrap & Lap 6 rollover**).
+- cursor: **S7 / Lap 6** (**S9 Lap 5 wrap & Lap 6 rollover DONE (turn 64)**;
+  Lap 5 `L5-01` S5 EXIT READY turn 60, `L5-02`/`L5-03` S6 EXIT READY turns
+  61–62 [0 stubs], `L5-04` Lap 5 R-Cycle turn 63; S1 EXIT MET turn 31; S2 EXIT
+  READY turn 42; S3 EXIT MET turn 53; S10 EXIT MET turn 55; S4 EXIT MET turn 57;
+  next: **`L6-01` S7 EXIT & store-rollback symmetry verification**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -30,77 +30,67 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     WDAC coverage audit S3-08, WinRE S3-09; all read-only, L0).
   - **S10**: **EXIT MET** (turn 55; read-only servicing keys + `System`/`TPM-WMI`
     event-log audit `1808`/`1801`/`1795`/`1802`/`1803`/`1032`/`1797` + BitLocker
-    escrow warning + UI caveat; 8/8 mutation; L0).
+    escrow warning + UI caveat; `KB5132953` PCA 2011 expiration documented turn
+    63; 8/8 mutation; L0).
   - **S4**: **EXIT MET** (turn 57; `Implemented = $true`, strictly read-only, L0;
     S4-01 BitLocker-first protector inventory, 48-digit redaction & escrow/risk
     guidance; S4-02 TPM ownership with `OwnerAuth` redaction & `Win32_Tpm`
     honesty, DFCI BIOS lock, HP/Lenovo/Dell BIOS WMI probes & SMBIOS `X-4`
     degradation; 8/8 mutation each).
   - **S5**: **EXIT READY (L0 on Linux)** (turn 60; 6 emittable L2-backed NRPT
-    rules `BR-001`, `BR-004`, `BR-005` `*.manage.microsoft.com`, `BR-006`
-    `enterpriseregistration.windows.net`, `BR-007`
-    `certauth.enterpriseregistration.windows.net`, `BR-008`
-    `device.login.microsoftonline.com` + 2 withdrawn `BR-002`/`BR-003`;
-    read-only OS/Edge/Chrome DoH & TCP/UDP 853 audit + reversible `DoHPolicy=1`
-    / `off` / `853` containment plan banning `DoHPolicy=3` Require encryption,
+    rules `BR-001`, `BR-004`–`BR-008` + 2 withdrawn `BR-002`/`BR-003`; read-only
+    OS/Edge/Chrome DoH & TCP/UDP 853 audit + reversible `DoHPolicy=1` / `off` /
+    `853` containment plan banning `DoHPolicy=3` Require encryption,
     `R-0068`/`R-0069`/`R-0070`; `docs/RUNBOOK-LAB.md` updated, `NOT RUN` L0).
   - **S6**: **EXIT READY (L0 on Linux)** (turns 61–62; `Implemented = $true`,
     `Mutating = $false`; `Get-S6BaselineFromJournal` hash-chain-verified S7
     baseline loader failing closed as `BASELINE-CHAIN-INVALID`;
-    `Compare-PostRebootEvidence` covering enrollments, Event 75/76, certs,
-    policies, NGC/WHfB, PRT, device-code auth, `dcsvc`, IME & `EnterpriseMgmt`;
+    `Compare-PostRebootEvidence` covering all S6 recurrence channels;
     `Test-RogueDeviceFingerprint` `R-0071` + `-ExtraPatterns`; `Get-WatchTaskPlan`
     & `Test-WatchTaskSymmetry` `R-0072` verified byte-identical on disposable
     fixtures; 29 S6 unit/fixture cases, 8/8 mutation each).
   - **S7**: Journal creation, hash chain, installation binding, reversible vs
-    irreversible plan split implemented (L1); store-level rollback gated.
-  - **S8**: Strong (`tools/validate.py` 55 checks; 729 tests OK; 115 guards all
+    irreversible plan split implemented (L1); store-level rollback gated (queued
+    for **§8 S7 EXIT** verification in `L6-01`).
+  - **S8**: Strong (`tools/validate.py` 55 checks; 735 tests OK; 116 guards all
     PASSING; `pwsh` and `tree-sitter-powershell` absent in sandbox).
-  - **S9**: Synchronized & **EXIT MET** at turn 59 (`README.md` parity guarded
-    by `G-106`, updated turn 62 for S6 EXIT READY; Lap 5 wrap queued next).
-- last 3 completed: **`L5-04` Lap 5 R-Cycle & Expiry Rotation** (turn 63;
-  proactively rotated `R-0007`->`R-0073` & `R-0037`->`R-0074` to `L2`, logged
-  `KB5132953` post-Oct-2026 PCA 2011 bootloader freeze & WDAC pinning hazard +
-  `CVE-2026-97631` `edk2-stable202611` non-KEV status in `R-0075` &
-  `docs/COMPANION-ACTIONS.md` §12, `Lap5RCycleCurrencyTest` +8 -> 729, 6/6
-  mutation; `PB-0139`/`PB-0140`, `G-113`/`G-114`) · **`L5-03` S6-02 / S6 EXIT
-  READY** (turn 62; `Get-S6BaselineFromJournal`, `Test-WatchTaskSymmetry`,
-  `S6ExitFixtureHarnessTest` +14 -> 721, 8/8 mutation; `PB-0137`/`PB-0138`,
-  `G-111`/`G-112`) · **`L5-02` S6-01 Post-Reboot Evidence & Watch Plan** (turn
-  61; `R-0071`/`R-0072`, 0 stubs, +15 -> 707, 8/8 mutation; `PB-0135`/`PB-0136`).
-- open P1/P2: 0/2 · drift 0 (normal work).
+  - **S9**: Synchronized & **EXIT MET** at turn 64 (Lap 5 wrap & Lap 6 rollover;
+    `README.md` parity guarded by `G-106`, S9 wrap parity guarded by `G-115`).
+- last 3 completed: **S9 Lap 5 Wrap & Lap 6 Rollover** (turn 64; archived Lap 5
+  in `archive/MAINTENANCE-lap-5.md` & rolled turns 59–63 DRIFT, synced `README.md`
+  with `KB5132953`, seeded Lap 6 `L6-01`..`L6-05`, added `Lap5WrapParityTest`
+  +6 -> 735, 6/6 mutation; `PB-0141`, `G-115`) · **`L5-04` Lap 5 R-Cycle &
+  Expiry Rotation** (turn 63; `R-0073`->`R-0007`, `R-0074`->`R-0037`, `R-0075`
+  `KB5132953` + `CVE-2026-97631`, +8 -> 729, 6/6 mutation; `PB-0139`/`PB-0140`,
+  `G-113`/`G-114`) · **`L5-03` S6-02 / S6 EXIT READY** (turn 62;
+  `Get-S6BaselineFromJournal`, `Test-WatchTaskSymmetry`, +14 -> 721, 8/8
+  mutation; `PB-0137`/`PB-0138`, `G-111`/`G-112`).
+- open P1/P2: 0/5 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
-## PLAN-THIS-LAP (Lap 5 — S5 DoH/DoT/DoQ + DRS → S6 Watch & Evidence → R-Cycle & Calibration)
-- **L5-01 [DONE · turn 60 · S5-01 / S5 EXIT READY]**: Added L2 NRPT rules
-  `BR-005`..`BR-008`, DoH/DoT/DoQ audit & reversible plan (`DoHPolicy=1` Prohibit,
-  never `3` Require), synced `docs/RUNBOOK-LAB.md`, turn-60 §6.10 calibration
-  (`PB-0030`/`PB-0033`); `R-0069`/`R-0070`; `PB-0133`/`PB-0134`; `G-107`/`G-108`.
-- **L5-02 [DONE · turn 61 · S6-01]**: Appended `R-0071`/`R-0072`; implemented
-  `Compare-PostRebootEvidence`, `Test-RogueDeviceFingerprint` (`-ExtraPatterns`),
-  `Get-WatchTaskPlan`, `Get-PostRebootWatchState`; flipped `S6` `Implemented = $true`
-  (`Mutating = $false`, 0 stubs); synced `README.md` (`G-106`); +15 -> 707,
-  8/8 mutation; `PB-0135`/`PB-0136`; `G-109`/`G-110`.
-- **L5-03 [DONE · turn 62 · S6-02 / S6 EXIT READY]**: Added
-  `Get-S6BaselineFromJournal` (fail-closed `BASELINE-CHAIN-INVALID` on broken
-  S7 hash chain), `Test-WatchTaskSymmetry`, and all S6 recurrence channels
-  (certs, policies, NGC/WHfB, PRT, device-code success vs blocked); verified
-  byte-identical disposable watch install/remove symmetry, `-WhatIf` non-mutation,
-  tampered-journal refusal, and JWT/PRT redaction in `S6ExitFixtureHarnessTest`
-  (+14 -> 721, 8/8 mutation); synced `README.md`; `PB-0137`/`PB-0138`;
-  `G-111`/`G-112`.
-- **L5-04 [DONE · turn 63 · Lap 5 R-Cycle & Expiry Rotation]**: Proactively
-  rotated `R-0007`->`R-0073` & `R-0037`->`R-0074` (`L2`, expiring `2027-03-04`)
-  before `2026-12-18`; recorded §7.4 watchlist check `R-0075` (`KB5132953`
-  Oct 19 2026 PCA 2011 bootloader freeze & WDAC pinning hazard + `CVE-2026-97631`
-  `edk2-stable202611`/non-KEV `PatchState UNKNOWN`); updated
-  `docs/COMPANION-ACTIONS.md` §12; added `unrotated_expiring_claims` &
-  `Lap5RCycleCurrencyTest` (+8 -> 729, 6/6 mutation); `PB-0139`/`PB-0140`,
-  `G-113`/`G-114`.
-- **L5-05 [P2 · Human]**: Resolve `Q-4` (NGC container path) and execute
+## PLAN-THIS-LAP (Lap 6 — S7 EXIT & Rollback → S8 Compaction/Calibration/CI → Lap 6 R-Cycle)
+- **L6-01 [P2 · S7 / §8 S7 EXIT]**: Verify `Rollback`/`Resume` mode gates,
+  foreign-installation journal refusal (`-ConfirmTenantId` + `InstallationId`
+  mismatch), reversible-vs-irreversible `-WhatIf` separation across `S1`–`S6`,
+  and byte-identical disposable registry/file/NRPT/watch rollback symmetry
+  harness (`tests/test_s7_rollback.py`), advancing S7 to **§8 S7 EXIT READY**.
+- **L6-02 [P2 · S8 / Playbook Compaction & Turn-65 §6.10 Calibration]**: Run
+  Turn-65 §6.10 falsifiability calibration, add §6.5 `STABLE` lifecycle support
+  to `tools/playbook.py` (compacting guarded 3-lap-green entries to reduce the
+  224 KB `ACTIVE` footprint toward the §5 64 KB cap without deleting history),
+  and add compaction/retrieval tests in `tests/test_playbook.py`.
+- **L6-03 [P2 · S8 / CI & Machine-Derived SITREP]**: Audit/add Linux CI workflow
+  running `tools/state.py` + `tools/validate.py` with zero-step detection (§8 S8)
+  and add `tools/sitrep.py` (§13.0) to machine-derive all 6 SITREP lines from
+  live files/commands with unit tests.
+- **L6-04 [P2 · R-Cycle / Lap 6]**: Rotate the `2027-01-03` 30-day cohort
+  (`R-0043`, `R-0047`, `R-0048`, `R-0060`, `R-0061`, `R-0067`, `R-0071`, `R-0075`)
+  and check §7.4 Entra/Intune management-plane abuse + `MC1509780` (`2027-01-15`
+  CNAME deprecation) + S5 denylist currency.
+- **L6-05 [P2 · Human]**: Resolve `Q-4` (NGC container path) and execute
   `docs/RUNBOOK-LAB.md` on isolated physical hardware (`L4-HW`, human-only;
-  never agent-run). Next agent turn: **S9 Lap 5 wrap & Lap 6 rollover**.
+  never agent-run).
 
 ## IMPLEMENTED-VS-CLAIMED (verified against live PoC `$script:Phases`)
 - **Implemented (`Implemented = $true`)**: **ALL 8 PHASES** — `S1`, `S2`,
@@ -111,8 +101,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (140 entries
-  from 69 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (141 entries
+  from 70 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
   sandbox; every PoC behavior claim is `L0` / `UNVERIFIED` until human-attested
@@ -139,9 +129,9 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 1. **PB-0002** HIGH · Derive every state field from a command this turn, or `UNKNOWN`.
 2. **PB-0122** HIGH · Parse typed ledger fields structurally (never `if m:` over `str(dict)`); verify all recorded digests/phases in V-109.
 3. **PB-0132** HIGH · Guard `README.md` phase-status table parity directly against `$script:PhaseRegistry` (`G-106`).
-4. **PB-0120** HIGH · Mutation-test source-scanning auditors before trusting their verdicts.
-5. **PB-0011** HIGH · Never inspect an artifact by mutating it; verify on a copy.
-6. **PB-0007** HIGH · Never satisfy a check by editing text to match it; fix the logic or split the check.
+4. **PB-0141** HIGH · Guard every S9 lap rollover with executable archive, 0-unguarded-ACTIVE, and README/records parity checks (`G-115`).
+5. **PB-0120** HIGH · Mutation-test source-scanning auditors before trusting their verdicts.
+6. **PB-0011** HIGH · Never inspect an artifact by mutating it; verify on a copy.
 7. **PB-0003** HIGH · Absent input ⇒ `NOT RUN`, never `PASS`.
 
 ## PLAYBOOK-REJECTED
@@ -151,51 +141,26 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
-- turn 63 (2026-12-04Tal0000, ADOPT / R): **drift 0** — all components zero
-  (`L5-04` Lap 5 R-Cycle & Expiry Rotation: proactively rotated `R-0007`->`R-0073`
-  & `R-0037`->`R-0074` to `L2`, logged `KB5132953` post-Oct-2026 PCA 2011
-  bootloader freeze & WDAC pinning hazard + `CVE-2026-97631` `edk2-stable202611`
-  non-KEV status in `R-0075` & `docs/COMPANION-ACTIONS.md` §12;
-  `Lap5RCycleCurrencyTest` +8 -> 729, 6/6 mutation; `PB-0139`/`PB-0140`;
-  `G-113`/`G-114`)
-- turn 62 (2026-12-04Tak0000, ADOPT / S6): **drift 0** — all components zero
-  (`L5-03` S6-02 / S6 EXIT READY: `Get-S6BaselineFromJournal` hash-chain-verified
-  baseline loader failing closed as `BASELINE-CHAIN-INVALID`, expanded S6
-  recurrence channels, `Test-WatchTaskSymmetry`, disposable byte-identical
-  install/remove & redaction fixtures in `S6ExitFixtureHarnessTest` +14 -> 721,
-  8/8 mutation; `README.md` synced; `PB-0137`/`PB-0138`; `G-111`/`G-112`)
-- turn 61 (2026-12-04Taj0000, ADOPT / S6): **drift 0** — all components zero
-  (`L5-02` S6-01 read-only post-reboot evidence diff, L2 rogue-device matcher
-  with `-ExtraPatterns`, opt-in bounded watch-task plan with single-command
-  `Unregister-ScheduledTask` symmetry; `S6` flipped `Implemented = $true` /
-  `Mutating = $false` -> 0 stubs; `README.md` synced for `G-106`; `R-0071`/
-  `R-0072`; `S6PostRebootWatchTest` +15 -> 707, 8/8 mutation; `PB-0135`/
-  `PB-0136`; `G-109`/`G-110`)
-- turn 60 (2026-12-04Tai0000, ADOPT / S5): **drift 0** — all components zero
-  (`L5-01` S5 encrypted-DNS DoH/DoT/DoQ audit & reversible plan + `BR-005`..`BR-008`
-  Intune wildcard & Entra DRS rules + turn-60 §6.10 calibration of `PB-0030`/`PB-0033`;
-  `R-0069`/`R-0070`; `EncryptedDnsAndDrsContainmentTest` +12 -> 692, 8/8 mutation;
-  `PB-0133`/`PB-0134`; `G-107`/`G-108`)
-- turn 59 (2026-12-04Tah0000, ADOPT / S9): **drift 0** — all components zero
-  (S9 Lap 4 wrap & Lap 5 rollover: synced `README.md` with S10/S4/R-Cycle,
-  archived Lap 4 in `archive/MAINTENANCE-lap-4.md` & rolled turns 54–58 DRIFT,
-  seeded Lap 5 `L5-01`..`L5-05`, added `ReadmeSurfaceParityTest` +5 tests ->
-  680, 5/5 mutation; `PB-0132`; `G-106`)
-[DRIFT turns 1–58 archived in `archive/MAINTENANCE-lap-3-drift-history.md`,
+- turn 64 (2026-12-04Tam0000, ADOPT / S9): **drift 0** — all components zero
+  (S9 Lap 5 wrap & Lap 6 rollover: archived Lap 5 in `archive/MAINTENANCE-lap-5.md`
+  & rolled turns 59–63 DRIFT, synced `README.md` with `KB5132953` (`R-0075`),
+  seeded Lap 6 `L6-01`..`L6-05`, added `Lap5WrapParityTest` +6 -> 735, 6/6
+  mutation; `PB-0141`, `G-115`)
+[DRIFT turns 1–63 archived in `archive/MAINTENANCE-lap-3-drift-history.md`,
 `archive/MAINTENANCE-lap-3-turn50-drift-roll.md`,
 `archive/MAINTENANCE-lap-3-turn49-50-drift-roll.md`,
-`archive/MAINTENANCE-lap-3-turn51-53-drift-roll.md`, and
-`archive/MAINTENANCE-lap-4-turn54-58-drift-roll.md`]
+`archive/MAINTENANCE-lap-3-turn51-53-drift-roll.md`,
+`archive/MAINTENANCE-lap-4-turn54-58-drift-roll.md`, and
+`archive/MAINTENANCE-lap-5-turn59-63-drift-roll.md`]
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **75 claims, 74 VALID, 1 EXPIRED** (`R-0004`, expired
   2026-03-04, retained append-only and **superseded turn 58 by `L2` `R-0066`**;
   0 unresolved expired claims, **0 unrotated imminent <=14d claims**). Turn 63
-  added `R-0073` (supersedes `R-0007`, expires `2027-03-04`), `R-0074`
-  (supersedes `R-0037`, expires `2027-03-04`), and `R-0075` (§7.4 watchlist:
-  `KB5132953` post-Oct-2026 PCA 2011 bootloader freeze & WDAC pinning hazard +
-  `CVE-2026-97631` `edk2-stable202611` / non-KEV status, expires `2027-01-03`).
-  Next 30d cohort (`2027-01-03`): `R-0043`, `R-0047`, `R-0048`, `R-0060`,
+  added `R-0073` (supersedes `R-0007`), `R-0074` (supersedes `R-0037`), and
+  `R-0075` (`KB5132953` PCA 2011 expiration & WDAC pinning hazard +
+  `CVE-2026-97631` `edk2-stable202611` / non-KEV status). Next 30d cohort
+  (`2027-01-03`, queued in `L6-04`): `R-0043`, `R-0047`, `R-0048`, `R-0060`,
   `R-0061`, `R-0067`, `R-0071`, `R-0075`.
 - Standing weaknesses: `R-0012` MDM issuer CN literals rest on community
   write-ups + CSP structure (no Microsoft literal retrieved); `R-0013` confirms
@@ -214,3 +179,5 @@ Device Association requires physical hardware + TPM 2.0 (VMs unsupported, §11.6
   turn details (48–52), and rolled DRIFT logs (turns 1–53).
 - `archive/MAINTENANCE-lap-4.md` & `archive/MAINTENANCE-lap-4-turn54-58-drift-roll.md`
   — Lap 4 wrap (`L4-01`..`L4-04`) and rolled DRIFT logs (turns 54–58).
+- `archive/MAINTENANCE-lap-5.md` & `archive/MAINTENANCE-lap-5-turn59-63-drift-roll.md`
+  — Lap 5 wrap (`L5-01`..`L5-04`) and rolled DRIFT logs (turns 59–63).
