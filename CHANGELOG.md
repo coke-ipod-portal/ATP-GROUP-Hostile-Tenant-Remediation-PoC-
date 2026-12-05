@@ -8,6 +8,32 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 61 — Lap 5 `L5-02` S6-01 read-only post-reboot evidence, rogue-device matcher & bounded watch plan)
+- **Research claims (`agent/RESEARCH.jsonl`, `R-0071`–`R-0072`).** Added two
+  `L2` claims: `R-0071` (corroborated Huntress Dec 3 2026 + Palo Alto Unit 42
+  May 22 2026 rogue Entra ID device registration fingerprints: ROADtools
+  default build `10.0.19041.928` with no hardware IDs, `GraphSpy-Device`,
+  `^Device-`, `python-requests`, plus volatile campaign names kept out of
+  hardcoded constants) and `R-0072` (Microsoft Learn MDM Diagnostics Event IDs
+  `75`/`76` under `Microsoft-Windows-DeviceManagement-Enterprise-Diagnostics-Provider/Admin`
+  and `ScheduledTasks` single-command `Unregister-ScheduledTask` removal
+  symmetry).
+- **Read-only S6 post-reboot evidence & bounded watch plan
+  (`Invoke-AdversarialTenantIR.ps1`, `README.md`, `tests/test_s6_watch.py`).**
+  Flipped `S6` in `$script:PhaseRegistry` to `Implemented = $true` and
+  `Mutating = $false` (**0 stub phases remaining** across `S1..S10`), synced
+  `README.md` S5/S6 rows (`G-106`), added `Compare-PostRebootEvidence` (5
+  states requiring `Win32_OperatingSystem.LastBootUpTime > BaselineUtc` for
+  `STABLE-POST-REBOOT`), `Test-RogueDeviceFingerprint` (L2 structural/tool
+  patterns + `-ExtraPatterns` for volatile campaign regexes),
+  `Get-WatchTaskPlan` (opt-in bounded 72h plan with `-WhatIf` & single-command
+  `Unregister-ScheduledTask` symmetry), and `Get-PostRebootWatchState` wired
+  after `'S4' {` in `Invoke-Phase` with `post-reboot-watch-audit` journaling.
+- **Guards & playbook (`tests/test_s6_watch.py`, `agent/deltas/20261204Taj0000.json`,
+  `agent/GUARDS.json`).** Added `S6PostRebootWatchTest` (+15 tests -> **707**
+  total, **8/8 mutation kill rate**), `PB-0135`–`PB-0136` (136 entries), and
+  `G-109`–`G-110` (111 guards PASSING).
+
 ### Added (turn 60 — Lap 5 `L5-01` S5 encrypted-DNS DoH/DoT/DoQ bypass prevention, Entra DRS + `*.manage.microsoft.com` containment & turn-60 §6.10 calibration)
 - **Research claims (`agent/RESEARCH.jsonl`, `R-0069`–`R-0070`).** Added two
   `L2` claims: `R-0069` (Windows DNS Client `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient!DoHPolicy`

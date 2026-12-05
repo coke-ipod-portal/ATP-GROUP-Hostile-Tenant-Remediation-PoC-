@@ -1,0 +1,55 @@
+{
+  "turn": "2026-12-04Taj0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0135",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0071"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S6", "S1"],
+        "severity": "HIGH",
+        "sig": "hardcoding volatile campaign hostnames (MH-[0-9A-F]{16}) or generic Windows DESKTOP- prefixes in Invoke-AdversarialTenantIR.ps1 breaks RogueDeviceArtifactTest and creates false positives",
+        "trigger": "Implementing S6 rogue-device fingerprint matching backed by Huntress/Unit 42 campaign telemetry (R-0071).",
+        "wrong_assumption": "Corroborating a campaign hostname regex at L2 means it should be hardcoded directly inside Invoke-AdversarialTenantIR.ps1.",
+        "root_cause": "DESKTOP-* is the default Windows hostname on millions of benign endpoints and campaign prefixes like MH-[0-9A-F]{16} rotate rapidly; RogueDeviceArtifactTest.test_unsourced_device_names_are_not_shipped explicitly forbids shipping them as hardcoded constants.",
+        "correction": "Keep only L2 structural/tool-default patterns in $script:S6RogueDevicePatterns (10.0.19041.928 with no hardware IDs, GraphSpy-Device, ^Device-, python-requests) and accept volatile campaign regexes via Test-RogueDeviceFingerprint -ExtraPatterns so the PoC stays campaign-agnostic and existing guards stay untouched.",
+        "oracle": "python3 -m unittest tests.test_s6_watch.S6PostRebootWatchTest tests.test_enrollment_fixture.RogueDeviceArtifactTest",
+        "guard": "G-109 (tests/test_s6_watch.py::S6PostRebootWatchTest::test_poc_rogue_device_matcher_does_not_ship_volatile_or_uncorroborated_names)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0136",
+        "kind": "CONSTRAINT",
+        "status": "ACTIVE",
+        "src": ["R-0071", "R-0072"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S6", "S7"],
+        "severity": "HIGH",
+        "sig": "S6 post-reboot audit must prove reboot via Win32_OperatingSystem.LastBootUpTime, flag MDM Event 75/76 and channel recurrence, and emit opt-in watch plans with single-command Unregister-ScheduledTask symmetry without auto-installing tasks in Audit mode",
+        "trigger": "Implementing S6 post-reboot evidence and re-enrollment watch audit in Invoke-AdversarialTenantIR.ps1.",
+        "wrong_assumption": "Zero enrollment keys before a reboot proves containment held, or a persistent watch task can be auto-registered during Audit.",
+        "root_cause": "Re-association can recur on the next check-in or boot if any management channel (EnterpriseMgmt tasks, dcsvc, IME, Event 75/76) survived, and auto-creating a scheduled task in Audit violates read-only safety and single-command removal symmetry.",
+        "correction": "Classify post-reboot evidence across 5 states (UNKNOWN, RE-ENROLLED, RE-ENROLLMENT-ATTEMPTED, PRE-REBOOT-ONLY, STABLE-POST-REBOOT) requiring LastBootUpTime > BaselineUtc for STABLE-POST-REBOOT, emit an opt-in bounded watch-task plan with exact Unregister-ScheduledTask removal symmetry, keep S6 Mutating=$false in Audit, and place the 'S6' arm after 'S4' in Invoke-Phase.",
+        "oracle": "python3 -m unittest tests.test_s6_watch.S6PostRebootWatchTest",
+        "guard": "G-110 (tests/test_s6_watch.py::S6PostRebootWatchTest)"
+      }
+    }
+  ]
+}

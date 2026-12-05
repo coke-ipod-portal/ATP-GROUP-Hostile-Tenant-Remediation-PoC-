@@ -831,6 +831,20 @@
       "status": "PASSING",
       "clause": "§8 S5, §6.10",
       "where": "tests/test_emit.py::EncryptedDnsAndDrsContainmentTest::test_intune_wildcard_pair_and_drs_endpoints_are_emittable - pins L2-backed NRPT containment for both Intune wildcards (BR-004/BR-005) and Entra DRS endpoints (BR-006/BR-007/BR-008) plus PB-0030/PB-0033 §6.10 calibration"
+    },
+    {
+      "id": "G-109",
+      "pid": "PB-0135",
+      "status": "PASSING",
+      "clause": "§8 S6, §7.4",
+      "where": "tests/test_s6_watch.py::S6PostRebootWatchTest::test_poc_rogue_device_matcher_does_not_ship_volatile_or_uncorroborated_names - pins L2 structural/tool-default S6 rogue-device patterns (R-0071) and -ExtraPatterns boundary without breaking RogueDeviceArtifactTest"
+    },
+    {
+      "id": "G-110",
+      "pid": "PB-0136",
+      "status": "PASSING",
+      "clause": "§8 S6, §17.4",
+      "where": "tests/test_s6_watch.py::S6PostRebootWatchTest (15 tests, 8/8 mutation) - pins Compare-PostRebootEvidence 5 states & reboot proof, MDM Event 75/76 + CIM boot-time probe, opt-in bounded watch-task plan with single-command Unregister-ScheduledTask symmetry (R-0072), and read-only Audit safety"
     }
   ],
   "version": 1

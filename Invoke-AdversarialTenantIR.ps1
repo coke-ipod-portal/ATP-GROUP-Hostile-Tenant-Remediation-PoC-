@@ -2279,7 +2279,10 @@ $script:PhaseRegistry = @(
     # escrow guidance, and firmware-change risk warning. Never modifies protectors or TPM.
     [pscustomobject]@{ Id = 'S4';  Name = 'BitLocker safety & protector audit (read-only; TPM/BIOS queued L4-03)'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
     [pscustomobject]@{ Id = 'S5';  Name = 'Network containment (NRPT, firewall, DoH)'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $true }
-    [pscustomobject]@{ Id = 'S6';  Name = 'Persistent watch, post-reboot evidence'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $false }
+    # S6-01 is Implemented=$true and READ-ONLY: post-reboot evidence diff,
+    # re-enrollment diagnostic audit, L2-backed rogue-device pattern matcher,
+    # and opt-in bounded watch-task plan (never creates tasks without -WhatIf & confirmation).
+    [pscustomobject]@{ Id = 'S6';  Name = 'Post-reboot evidence & bounded watch plan (read-only)'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $true }
     [pscustomobject]@{ Id = 'S7';  Name = 'Journal, binding, rollback coordination'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $true }
 )
 
@@ -7453,6 +7456,279 @@ function Get-EncryptedDnsContainmentPlan {
     return @($steps)
 }
 
+# --- S6 post-reboot evidence, rogue-device fingerprints & bounded watch plan -
+$script:S6WatchTaskName      = 'AntiTenant-PostReboot-Watch' # SRC: R-0072
+$script:S6WatchTaskPath      = '\AntiTenantIR\' # SRC: R-0072
+$script:S6MdmDiagnosticsLog  = 'Microsoft-Windows-DeviceManagement-Enterprise-Diagnostics-Provider/Admin' # SRC: R-0072
+$script:S6MdmEventSuccessId  = 75 # SRC: R-0072
+$script:S6MdmEventFailureId  = 76 # SRC: R-0072
+$script:S6WatchMaxHours      = 72 # SRC: R-0072
+$script:S6RogueDevicePatterns = @(
+    [pscustomobject]@{ Id = 'RFP-01'; Kind = 'build-no-hwid'; Pattern = '10.0.19041.928'; Source = 'R-0071'; Note = 'ROADtools default OS build with no hardware IDs (Win10 2004 EOL 2021)' } # SRC: R-0071
+    [pscustomobject]@{ Id = 'RFP-02'; Kind = 'name-exact';    Pattern = 'GraphSpy-Device'; Source = 'R-0071'; Note = 'GraphSpy default registered device name (also R-0028)' } # SRC: R-0071
+    [pscustomobject]@{ Id = 'RFP-03'; Kind = 'name-regex';    Pattern = '^Device-'; Source = 'R-0071'; Note = 'Observed rogue registration prefix (hunting signal only)' } # SRC: R-0071
+    [pscustomobject]@{ Id = 'RFP-04'; Kind = 'ua-substring';  Pattern = 'python-requests'; Source = 'R-0071'; Note = 'Programmatic Python HTTP client in Entra device registration/sign-in logs' } # SRC: R-0071
+)
+
+function Compare-PostRebootEvidence {
+    <#
+      Pure baseline-vs-post-reboot comparator. Proves whether a reboot occurred
+      after baseline capture and classifies re-enrollment vs attempted vs stable
+      state. Re-association can recur on next check-in if any channel survived.
+    #>
+    param(
+        [bool]$BootInfoReadable = $false,
+        [AllowNull()][string]$BaselineUtc = $null,
+        [AllowNull()][string]$LastBootUtc = $null,
+        [int]$BaselineEnrollmentCount = 0,
+        [int]$CurrentEnrollmentCount = 0,
+        [int]$EnterpriseMgmtTaskCount = 0,
+        [bool]$DcsvcRunning = $false,
+        [bool]$ImePresent = $false,
+        [int]$MdmEnrollSuccessEvents = 0,
+        [int]$MdmEnrollFailureEvents = 0,
+        [bool]$WatchTaskInstalled = $false,
+        [string[]]$ReadErrors = @()
+    )
+
+    $rebootVerified = $false
+    if ($BootInfoReadable -and -not [string]::IsNullOrWhiteSpace($BaselineUtc) -and -not [string]::IsNullOrWhiteSpace($LastBootUtc)) {
+        try {
+            $bDt = [datetime]::Parse($BaselineUtc).ToUniversalTime()
+            $lDt = [datetime]::Parse($LastBootUtc).ToUniversalTime()
+            if ($lDt -gt $bDt) { $rebootVerified = $true }
+        } catch {
+            $rebootVerified = $false
+        }
+    }
+
+    $indicators = @()
+    if ($CurrentEnrollmentCount -gt $BaselineEnrollmentCount) { $indicators += 'new-enrollment-guid' }
+    if ($MdmEnrollSuccessEvents -gt 0) { $indicators += 'event-75-auto-mdm-enroll-succeeded' }
+    if ($EnterpriseMgmtTaskCount -gt 0) { $indicators += 'enterprisemgmt-tasks-present' }
+    if ($DcsvcRunning) { $indicators += 'dcsvc-running' }
+    if ($ImePresent) { $indicators += 'ime-present' }
+    if ($MdmEnrollFailureEvents -gt 0) { $indicators += 'event-76-auto-mdm-enroll-failed' }
+
+    $verdict = 'STABLE-POST-REBOOT'
+    $reason  = 'Reboot verified after baseline and no new enrollment, Event 75/76, EnterpriseMgmt task, dcsvc, or IME recurrence observed.'
+    if (-not $BootInfoReadable -and $MdmEnrollSuccessEvents -eq 0 -and $MdmEnrollFailureEvents -eq 0 -and $CurrentEnrollmentCount -eq 0) {
+        $verdict = 'UNKNOWN'
+        $reason  = 'Boot timestamp and post-reboot telemetry were unreadable; state is UNKNOWN, never clean.'
+    }
+    elseif ($MdmEnrollSuccessEvents -gt 0 -or $CurrentEnrollmentCount -gt $BaselineEnrollmentCount) {
+        $verdict = 'RE-ENROLLED'
+        $reason  = ('Hostile or automatic re-enrollment recurrence detected ({0}).' -f ($indicators -join ', '))
+    }
+    elseif ($MdmEnrollFailureEvents -gt 0 -or $EnterpriseMgmtTaskCount -gt 0 -or $DcsvcRunning -or $ImePresent) {
+        $verdict = 'RE-ENROLLMENT-ATTEMPTED'
+        $reason  = ('Residual management channel or re-enrollment attempt observed ({0}); containment must hold across reboots.' -f ($indicators -join ', '))
+    }
+    elseif (-not $rebootVerified) {
+        $verdict = 'PRE-REBOOT-ONLY'
+        $reason  = 'No reboot observed after baseline (or no baseline timestamp supplied); re-association can still occur on next check-in - post-reboot verification is the only proof.'
+    }
+
+    return [pscustomobject]@{
+        BootInfoReadable        = $BootInfoReadable
+        BaselineUtc             = $BaselineUtc
+        LastBootUtc             = $LastBootUtc
+        RebootVerified          = $rebootVerified
+        BaselineEnrollmentCount = $BaselineEnrollmentCount
+        CurrentEnrollmentCount  = $CurrentEnrollmentCount
+        EnterpriseMgmtTaskCount = $EnterpriseMgmtTaskCount
+        DcsvcRunning            = $DcsvcRunning
+        ImePresent              = $ImePresent
+        MdmEnrollSuccessEvents  = $MdmEnrollSuccessEvents
+        MdmEnrollFailureEvents  = $MdmEnrollFailureEvents
+        WatchTaskInstalled      = $WatchTaskInstalled
+        Indicators              = @($indicators)
+        Verdict                 = $verdict
+        Reason                  = $reason
+        PostRebootCaveat        = 'Re-association can occur on the next check-in if any management channel survived; post-reboot verification is the only proof.'
+        ReadErrors              = @($ReadErrors)
+    }
+}
+
+function Test-RogueDeviceFingerprint {
+    <#
+      Pure, data-driven matcher against L2-backed structural rogue-device
+      hunting patterns ($script:S6RogueDevicePatterns) plus optional caller-
+      supplied campaign patterns (-ExtraPatterns). Volatile campaign names are
+      never hardcoded in the script; patterns are hunting heuristics, not proof.
+    #>
+    param(
+        [AllowNull()][string]$DisplayName = $null,
+        [AllowNull()][string]$OsVersion = $null,
+        [bool]$HardwareIdsPresent = $true,
+        [AllowNull()][string]$UserAgent = $null,
+        [object[]]$ExtraPatterns = @()
+    )
+
+    $hits = @()
+    $allPatterns = @($script:S6RogueDevicePatterns) + @($ExtraPatterns)
+    foreach ($pat in $allPatterns) {
+        $matched = $false
+        switch ($pat.Kind) {
+            'build-no-hwid' {
+                if ((-not $HardwareIdsPresent) -and (-not [string]::IsNullOrWhiteSpace($OsVersion)) -and ($OsVersion.Trim() -eq $pat.Pattern)) {
+                    $matched = $true
+                }
+            }
+            'name-regex' {
+                if ((-not [string]::IsNullOrWhiteSpace($DisplayName)) -and ($DisplayName -cmatch $pat.Pattern)) {
+                    $matched = $true
+                }
+            }
+            'name-exact' {
+                if ((-not [string]::IsNullOrWhiteSpace($DisplayName)) -and ($DisplayName.Trim() -eq $pat.Pattern)) {
+                    $matched = $true
+                }
+            }
+            'ua-substring' {
+                if ((-not [string]::IsNullOrWhiteSpace($UserAgent)) -and ($UserAgent.ToLowerInvariant().Contains($pat.Pattern.ToLowerInvariant()))) {
+                    $matched = $true
+                }
+            }
+        }
+        if ($matched) {
+            $hits += [pscustomobject]@{
+                Id     = $pat.Id
+                Kind   = $pat.Kind
+                Source = $pat.Source
+                Note   = $pat.Note
+            }
+        }
+    }
+
+    return [pscustomobject]@{
+        DisplayName     = $DisplayName
+        OsVersion       = $OsVersion
+        HardwareIdsPresent = $HardwareIdsPresent
+        MatchCount      = @($hits).Count
+        MatchedPatterns = @($hits)
+        Verdict         = if (@($hits).Count -gt 0) { 'PATTERN-MATCH' } else { 'NO-PATTERN-MATCH' }
+        Caveat          = 'Rogue-device patterns are hunting heuristics (attackers can rename devices); absence of a match never proves a clean tenant.'
+    }
+}
+
+function Get-WatchTaskPlan {
+    <#
+      Generates an opt-in, local-only, bounded scheduled-task watch plan with
+      exact single-command removal symmetry. Does NOT create or register any task.
+    #>
+    param([AllowNull()][string]$ScriptPath = $null)
+
+    $resolved = if ([string]::IsNullOrWhiteSpace($ScriptPath)) { 'Invoke-AdversarialTenantIR.ps1' } else { $ScriptPath }
+    $installCmd = ("New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File `"{0}`" -Mode Audit -Phase S6' ; New-ScheduledTaskTrigger -AtStartup ; Register-ScheduledTask -TaskName '{1}' -TaskPath '{2}'" -f $resolved, $script:S6WatchTaskName, $script:S6WatchTaskPath)
+    $removeCmd  = ("Unregister-ScheduledTask -TaskName '{0}' -TaskPath '{1}' -Confirm:`$false" -f $script:S6WatchTaskName, $script:S6WatchTaskPath)
+
+    return [pscustomobject]@{
+        TaskName             = $script:S6WatchTaskName
+        TaskPath             = $script:S6WatchTaskPath
+        Trigger              = 'AtStartup (opt-in, local-only, Audit mode)'
+        BoundedDurationHours = $script:S6WatchMaxHours
+        RequiresWhatIf       = $true
+        RequiresConfirmation = $true
+        Irreversible         = $false
+        InstallCommand       = $installCmd
+        RemoveCommand        = $removeCmd
+        SymmetryNote         = 'Opt-in bounded watch task is never auto-installed; review with -WhatIf and remove in one command via Unregister-ScheduledTask.'
+    }
+}
+
+function Get-PostRebootWatchState {
+    <#
+      Read-only collector for S6 post-reboot evidence: OS LastBootUpTime via
+      Get-CimInstance Win32_OperatingSystem, MDM Diagnostics Event IDs 75/76,
+      EnterpriseMgmt tasks, dcsvc service, IME folder, and S6 watch-task presence.
+    #>
+    param(
+        [AllowNull()][string]$BaselineUtc = $null,
+        [int]$BaselineEnrollmentCount = 0
+    )
+
+    $readErrors  = @()
+    $bootReadable = $false
+    $lastBootUtc  = $null
+    $enrollCount  = 0
+    $emTaskCount  = 0
+    $dcsvcRun     = $false
+    $imePresent   = $false
+    $ev75         = 0
+    $ev76         = 0
+    $watchPresent = $false
+
+    try {
+        if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+            $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+            if ($null -ne $os -and $null -ne $os.LastBootUpTime) {
+                $bootReadable = $true
+                $lastBootUtc = ([datetime]$os.LastBootUpTime).ToUniversalTime().ToString('o')
+            }
+        } else {
+            $readErrors += 'boot-time: Get-CimInstance unavailable'
+        }
+    } catch {
+        $readErrors += ('boot-time: ' + $_.Exception.Message)
+    }
+
+    try {
+        if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Enrollments') {
+            $enrollCount = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Enrollments' -ErrorAction Stop | Where-Object { $_.PSChildName -match '^\{?[0-9A-Fa-f-]{36}\}?$' }).Count
+        }
+    } catch {
+        $readErrors += ('enrollments: ' + $_.Exception.Message)
+    }
+
+    try {
+        if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+            $emTaskCount = @(Get-ScheduledTask -TaskPath '\Microsoft\Windows\EnterpriseMgmt\*' -ErrorAction SilentlyContinue).Count
+            $watchPresent = (@(Get-ScheduledTask -TaskPath $script:S6WatchTaskPath -TaskName $script:S6WatchTaskName -ErrorAction SilentlyContinue).Count -gt 0)
+        } else {
+            $readErrors += 'tasks: Get-ScheduledTask unavailable'
+        }
+    } catch {
+        $readErrors += ('tasks: ' + $_.Exception.Message)
+    }
+
+    try {
+        if (Get-Command Get-Service -ErrorAction SilentlyContinue) {
+            $svc = Get-Service -Name 'dcsvc' -ErrorAction SilentlyContinue
+            if ($null -ne $svc -and [string]$svc.Status -eq 'Running') { $dcsvcRun = $true }
+        }
+    } catch {
+        $readErrors += ('dcsvc: ' + $_.Exception.Message)
+    }
+
+    try {
+        $imePresent = (Test-Path -LiteralPath 'C:\ProgramData\Microsoft\IntuneManagementExtension')
+    } catch {
+        $readErrors += ('ime: ' + $_.Exception.Message)
+    }
+
+    try {
+        if (Get-Command Get-WinEvent -ErrorAction SilentlyContinue) {
+            $evts = @(Get-WinEvent -FilterHashtable @{ LogName = $script:S6MdmDiagnosticsLog; Id = @($script:S6MdmEventSuccessId, $script:S6MdmEventFailureId) } -MaxEvents 50 -ErrorAction Stop)
+            foreach ($e in $evts) {
+                if ([int]$e.Id -eq $script:S6MdmEventSuccessId) { $ev75++ }
+                if ([int]$e.Id -eq $script:S6MdmEventFailureId) { $ev76++ }
+            }
+        } else {
+            $readErrors += 'mdm-events: Get-WinEvent unavailable'
+        }
+    } catch {
+        $readErrors += ('mdm-events: ' + $_.Exception.Message)
+    }
+
+    return Compare-PostRebootEvidence `
+        -BootInfoReadable $bootReadable -BaselineUtc $BaselineUtc -LastBootUtc $lastBootUtc `
+        -BaselineEnrollmentCount $BaselineEnrollmentCount -CurrentEnrollmentCount $enrollCount `
+        -EnterpriseMgmtTaskCount $emTaskCount -DcsvcRunning $dcsvcRun -ImePresent $imePresent `
+        -MdmEnrollSuccessEvents $ev75 -MdmEnrollFailureEvents $ev76 `
+        -WatchTaskInstalled $watchPresent -ReadErrors $readErrors
+}
+
 # -------------------------------------------------------------------- gates ---
 
 function Test-TenantBinding {
@@ -8804,6 +9080,44 @@ function Invoke-Phase {
                 Write-Status -Status 'OK' -PhaseId 'S4' -Message ('BIOS/DFCI/vendor interface audit: lock={0}, vendor_wmi={1}' -f $fwIf.BiosLockVerdict, $fwIf.VendorInterfaceVerdict)
             }
             Write-Status -Status 'OK' -PhaseId 'S4' -Message 'S4 read-only safety audit complete (zero BitLocker/TPM/BIOS mutations; destructive companion actions require verified recovery-key escrow and human confirmation per docs/COMPANION-ACTIONS.md)'
+        }
+        'S6' {
+            # S6-01: read-only post-reboot evidence & opt-in bounded watch plan.
+            # Placed after 'S4' in switch so legacy S1/S2/S10/S5 slice tests remain bounded.
+            $s6 = Get-PostRebootWatchState
+            $watchPlan = Get-WatchTaskPlan -ScriptPath $PSCommandPath
+
+            Write-Output ''
+            Write-Output '=== S6 POST-REBOOT EVIDENCE & BOUNDED WATCH PLAN (read-only) ==='
+            Write-Output ("  boot readable : {0}   last boot UTC: {1}" -f $(if ($s6.BootInfoReadable) { 'yes' } else { 'NO (UNKNOWN)' }), $(if ($s6.LastBootUtc) { $s6.LastBootUtc } else { '(unavailable)' }))
+            Write-Output ("  reboot proved : {0}   enrollments: {1}   EnterpriseMgmt tasks: {2}" -f $s6.RebootVerified, $s6.CurrentEnrollmentCount, $s6.EnterpriseMgmtTaskCount)
+            Write-Output ("  channels      : dcsvcRunning={0}   imePresent={1}   MDM Event75={2}   Event76={3}" -f $s6.DcsvcRunning, $s6.ImePresent, $s6.MdmEnrollSuccessEvents, $s6.MdmEnrollFailureEvents)
+            Write-Output ("  watch task    : installed={0}   name={1}{2}" -f $s6.WatchTaskInstalled, $watchPlan.TaskPath, $watchPlan.TaskName)
+            Write-Output ("  verdict       : {0}" -f $s6.Verdict)
+            Write-Output ("  {0}" -f $s6.Reason)
+            Write-Output ("  POST-REBOOT   : {0}" -f $s6.PostRebootCaveat)
+            Write-Output ("  WATCH PLAN    : bounded {0}h, opt-in only, requires -WhatIf + confirmation (zero task created in Audit)" -f $watchPlan.BoundedDurationHours)
+            Write-Output ("  WATCH REMOVE  : {0}" -f $watchPlan.RemoveCommand)
+            if (@($s6.ReadErrors).Count -gt 0) {
+                Write-Output ("  READ ERRORS   : {0}" -f (@($s6.ReadErrors) -join '; '))
+            }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S6'; action = 'post-reboot-watch-audit'; target = ($watchPlan.TaskPath + $watchPlan.TaskName)
+                irreversible = $false
+                value_sha256 = $null; value_length = $null
+                prior_value = ('verdict={0};reboot={1};enrollments={2};ev75={3};ev76={4};watch={5}' -f $s6.Verdict, $s6.RebootVerified, $s6.CurrentEnrollmentCount, $s6.MdmEnrollSuccessEvents, $s6.MdmEnrollFailureEvents, $s6.WatchTaskInstalled)
+                prior_value_kind = 'post-reboot-evidence'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = ('patterns-loaded={0};watch-created=false' -f @($script:S6RogueDevicePatterns).Count)
+            } | Out-Null
+
+            if ($s6.Verdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S6' -Message 'post-reboot evidence UNKNOWN - not clean'
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S6' -Message ('post-reboot watch audit: {0} (opt-in watch task not installed in Audit)' -f $s6.Verdict)
+            }
         }
         default {
             Write-Status -Status 'NOT RUN' -PhaseId $PhaseDef.Id -Message 'no execution body'
