@@ -10,9 +10,10 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S4 EXIT MET / Lap 4** (S1 EXIT MET turn 31; S2 EXIT READY turn 42;
+- cursor: **R-Cycle DONE / Lap 4** (S1 EXIT MET turn 31; S2 EXIT READY turn 42;
   S3 EXIT MET turn 53; S9 doc sync & Lap 4 rollover turn 54; S10 EXIT MET turn
-  55; **S4 EXIT MET turn 57**; next: `L4-04` R-Cycle).
+  55; S4 EXIT MET turn 57; **Lap 4 R-Cycle DONE turn 58**; next: S9 Lap 4 wrap
+  & Lap 5 rollover to S5 expansion / S6).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -39,25 +40,28 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     fallback honesty, DFCI BIOS lock audit reusing `Get-DfciState` with `G-009`
     unlock guidance, HP/Lenovo/Dell BIOS WMI interface probes, and SMBIOS
     hardware IDs with `X-4` degradation landed turn 57 with 8/8 mutation).
-  - **S6**: STUBBED (`Implemented = $false`), queued after Lap 4 R-Cycle (`L4-04`).
+  - **S6**: STUBBED (`Implemented = $false`), queued in Lap 5 after S9 rollover.
   - **S5**: NRPT layer 1 implemented (`BR-001`, `BR-004`; `BR-002`/`BR-003`
-    withdrawn); `docs/RUNBOOK-LAB.md` written, `NOT RUN` (L0).
+    withdrawn); R-Cycle currency & `AADSTS530036` cloud-signal boundary verified
+    turn 58 (`R-0067`/`R-0068`, `G-104`/`G-105`); DoH/DoT/DoQ + DRS rules queued
+    for Lap 5; `docs/RUNBOOK-LAB.md` written, `NOT RUN` (L0).
   - **S7**: Journal creation, hash chain, installation binding, reversible vs
     irreversible plan split implemented (L1); store-level rollback gated.
-  - **S8**: Strong (`tools/validate.py` 55 checks; 666 tests OK; 104 guards all
+  - **S8**: Strong (`tools/validate.py` 55 checks; 675 tests OK; 106 guards all
     PASSING; `pwsh` and `tree-sitter-powershell` absent in sandbox).
-  - **S9**: Synchronized at turn 54 (Lap 3 → Lap 4 rollover; V-109 hardened).
-- last 3 completed: **S4-02 TPM Ownership + DFCI BIOS Lock & Vendor Firmware
-  Interface Audit (§8 S4 EXIT MET)** (turn 57; R-0064/R-0065, G-102/G-103,
-  PB-0128/PB-0129) · **S4-01 BitLocker-First Read-Only Protector Inventory &
-  Safety Audit** (turn 56; R-0062/R-0063, G-100/G-101, PB-0126/PB-0127) ·
-  **S10-02 Secure Boot Event-Log Signal Audit + BitLocker Warning (§8 S10 EXIT
-  MET)** (turn 55; R-0060/R-0061, G-098/G-099, PB-0124/PB-0125).
-- open P1/P2: 0/2 · drift 0 (normal work).
+  - **S9**: Synchronized at turn 54; Lap 4 wrap & Lap 5 rollover due next turn.
+- last 3 completed: **Lap 4 R-Cycle (`L4-04`): `R-0004` Superseded (`R-0066`),
+  `AADSTS530036` L2 (`R-0067`), S5 Denylist Currency (`R-0068`) & Currency
+  Guards** (turn 58; G-104/G-105, PB-0130/PB-0131) · **S4-02 TPM Ownership +
+  DFCI BIOS Lock & Vendor Firmware Interface Audit (§8 S4 EXIT MET)** (turn 57;
+  R-0064/R-0065, G-102/G-103, PB-0128/PB-0129) · **S4-01 BitLocker-First
+  Read-Only Protector Inventory & Safety Audit** (turn 56; R-0062/R-0063,
+  G-100/G-101, PB-0126/PB-0127).
+- open P1/P2: 0/1 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
-## PLAN-THIS-LAP (Lap 4 — S10 EXIT → S4 EXIT → R-Cycle)
+## PLAN-THIS-LAP (Lap 4 — S10 EXIT → S4 EXIT → R-Cycle [AGENT WORK COMPLETE])
 - **L4-01 [DONE · turn 55 · S10 EXIT MET]**: Read-only `System`/`TPM-WMI`
   event-log audit (`1808`/`1801`/`1795`/`1802`/`1803`/`1032`/`1797`) + BitLocker
   interaction warning + 6-state fixtures (`SecureBootEventSignalTest`, 16 tests,
@@ -74,9 +78,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   (`Resolve-FirmwareInterfaceState` / `Get-FirmwareInterfaceState`, HP/Lenovo/Dell
   read-only probes, SMBIOS `X-4` degradation, `Get-DfciState` reuse);
   `tests/test_s4_hardware_safety.py` (+15 tests -> 666, 8/8 mutation).
-- **L4-04 [P2 · R-Cycle]**: Rotate §7.4 watchlist (firmware/UEFI, servicing,
-  Entra/Intune abuse, DRS/device-code, denylist), resolve/retire expired `R-0004`
-  (`2026-03-04`), and verify `AADSTS530036` before S5 expansion.
+- **L4-04 [DONE · turn 58 · R-Cycle]**: Rotated §7.4 watchlist (checked:
+  Entra/Intune abuse, DRS/device-code, S5 denylist; skipped: firmware/UEFI &
+  Secure Boot servicing, checked turns 55–57); superseded expired `R-0004` with
+  `L2` `R-0066` (`isMdmEnrollmentDuringRegistrationDisabled` Graph beta);
+  promoted `AADSTS530036` to `L2` (`R-0067`, cloud-only Conditional Access
+  protocol-tracking signal, documented in `docs/COMPANION-ACTIONS.md`);
+  re-verified S5 Intune/Entra/DRS endpoints (`R-0068`); added
+  `tests/test_research_currency.py` (+9 tests -> 675, 5/5 mutation).
 - **L4-05 [P2 · Human]**: Resolve `Q-4` (NGC container path) and execute
   `docs/RUNBOOK-LAB.md` on isolated lab hardware (human-only; never agent-run).
 
@@ -94,8 +103,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: `S6` (persistent watch, post-reboot
   evidence). Store-level rollback in S7 and firmware mutation in S2 remain
   unimplemented/gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (129 entries
-  from 63 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (131 entries
+  from 64 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
   sandbox; every PoC behavior claim is `L0` / `UNVERIFIED` until human-attested
@@ -134,6 +143,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 58 (2026-12-04Tag0000, ADOPT / R): **drift 0** — all components zero
+  (Lap 4 R-Cycle `L4-04`: `R-0004` superseded by `L2` `R-0066`, `AADSTS530036`
+  promoted to `L2` `R-0067` as cloud-only CA protocol-tracking signal in
+  `docs/COMPANION-ACTIONS.md`, S5 Intune/Entra/DRS denylist currency verified
+  `R-0068`; `ResearchCurrencyAndSupersessionTest` +9 tests -> 675, 5/5 mutation;
+  PB-0130/PB-0131; G-104/G-105)
 - turn 57 (2026-12-04Taf0000, ADOPT / S4): **drift 0** — all components zero
   (S4-02 read-only TPM ownership/state + DFCI BIOS lock & HP/Lenovo/Dell vendor
   BIOS WMI interface + SMBIOS hardware IDs audit, §8 S4 EXIT MET;
@@ -160,11 +175,13 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 `archive/MAINTENANCE-lap-3-turn51-53-drift-roll.md`]
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **65 claims, 64 VALID, 1 EXPIRED** (`R-0004`, expired
-  2026-03-04, backs no `# SRC:` constant; queued for resolution in `L4-04`).
-  Turn 57 added `R-0064` (`Get-Tpm` `OwnerAuth` plaintext redaction trap &
-  `Win32_Tpm` omitting `TpmReady`/`LockedOut`) and `R-0065` (HP, Lenovo, Dell
-  read-only BIOS WMI namespaces & SMBIOS hardware identifier classes).
+- `agent/RESEARCH.jsonl`: **68 claims, 67 VALID, 1 EXPIRED** (`R-0004`, expired
+  2026-03-04, retained append-only and **superseded turn 58 by `L2` `R-0066`**;
+  0 unresolved expired claims). Turn 58 added `R-0066` (Graph beta
+  `isMdmEnrollmentDuringRegistrationDisabled`), `R-0067` (`AADSTS530036`
+  cloud-side CA protocol-tracking refresh-token error & DRS enforcement), and
+  `R-0068` (Intune/Entra/DRS endpoint currency). Next expiring within 30d:
+  `R-0007`, `R-0037` (`2026-12-18`).
 - Standing weaknesses: `R-0012` MDM issuer CN literals rest on community
   write-ups + CSP structure (no Microsoft literal retrieved); `R-0013` confirms
   PRT is opaque locally so only cloud session revocation proves invalidation.

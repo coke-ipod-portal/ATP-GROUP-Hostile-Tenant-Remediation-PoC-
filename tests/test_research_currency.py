@@ -1,0 +1,207 @@
+"""Executable guards for R-Cycle research currency, supersession, and S5 denylist provenance.
+
+Contract references:
+  - §4.3 (two independent sources for L2, quotes <= 25 words)
+  - §4.4 (no expired claim backing a # SRC: constant)
+  - §7.3 / §7.4 (research expiry rotation, watchlist currency, R-0004 supersession)
+  - §8 S5 (emittable block rules must cite VALID, unexpired, L2+ research claims;
+           AADSTS530036 documented accurately as cloud-side CA protocol-tracking signal)
+"""
+
+import datetime as dt
+import json
+from pathlib import Path
+import re
+import unittest
+
+REPO = Path(__file__).resolve().parent.parent
+RESEARCH_PATH = REPO / "agent" / "RESEARCH.jsonl"
+BLOCK_RULES_PATH = REPO / "data" / "block-rules.json"
+COMPANION_DOC = REPO / "docs" / "COMPANION-ACTIONS.md"
+POC_PATH = REPO / "Invoke-AdversarialTenantIR.ps1"
+
+CONFIDENCE_RANK = {"L0": 0, "L1": 1, "L2": 2, "L3": 3, "L4": 4}
+
+
+def load_research(path: Path = RESEARCH_PATH) -> list[dict]:
+    return [
+        json.loads(line)
+        for line in path.read_text(encoding="utf-8").splitlines()
+        if line.strip()
+    ]
+
+
+def emittable_rule_currency_problems(
+    rules_doc: dict,
+    claims: list[dict],
+    today: dt.date | None = None,
+) -> list[str]:
+    """Return problems for any emittable S5 block rule citing missing/expired/non-VALID/<L2 research."""
+    today = today or dt.date.today()
+    by_id = {c["id"]: c for c in claims}
+    problems: list[str] = []
+    for rule in rules_doc.get("rules", []):
+        if not rule.get("emittable"):
+            continue
+        rid = rule.get("id", "?")
+        sources = rule.get("source") or []
+        if not sources:
+            problems.append(f"{rid}: emittable rule cites no research IDs")
+            continue
+        for src_id in sources:
+            claim = by_id.get(src_id)
+            if claim is None:
+                problems.append(f"{rid}: cites unknown claim {src_id}")
+                continue
+            if claim.get("status") != "VALID":
+                problems.append(f"{rid}: cites non-VALID claim {src_id} (status={claim.get('status')})")
+                continue
+            conf = claim.get("confidence", "L0")
+            if CONFIDENCE_RANK.get(conf, 0) < 2:
+                problems.append(f"{rid}: cites sub-L2 claim {src_id} (confidence={conf})")
+            try:
+                exp = dt.date.fromisoformat(str(claim.get("expires_on")))
+            except (TypeError, ValueError):
+                problems.append(f"{rid}: claim {src_id} has unparseable expires_on={claim.get('expires_on')!r}")
+                continue
+            if exp <= today:
+                problems.append(f"{rid}: cites expired claim {src_id} (expires_on={exp})")
+    return problems
+
+
+def unresolved_expired_claims(claims: list[dict], today: dt.date | None = None) -> list[str]:
+    """Return IDs of EXPIRED claims lacking a VALID, unexpired superseding claim."""
+    today = today or dt.date.today()
+    superseded_by_valid: set[str] = set()
+    for c in claims:
+        if c.get("status") != "VALID":
+            continue
+        sup = c.get("supersedes")
+        if not sup:
+            continue
+        try:
+            exp = dt.date.fromisoformat(str(c.get("expires_on")))
+        except (TypeError, ValueError):
+            continue
+        if exp > today:
+            superseded_by_valid.add(sup)
+    return [
+        c["id"]
+        for c in claims
+        if c.get("status") == "EXPIRED" and c["id"] not in superseded_by_valid
+    ]
+
+
+def expiring_within(claims: list[dict], today: dt.date, days: int = 30) -> list[str]:
+    """Return VALID claim IDs expiring within (0, days] from today, sorted by expiry date."""
+    horizon = today + dt.timedelta(days=days)
+    hits: list[tuple[dt.date, str]] = []
+    for c in claims:
+        if c.get("status") != "VALID":
+            continue
+        exp = dt.date.fromisoformat(str(c["expires_on"]))
+        if today < exp <= horizon:
+            hits.append((exp, c["id"]))
+    hits.sort()
+    return [cid for _, cid in hits]
+
+
+class ResearchCurrencyAndSupersessionTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.claims = load_research()
+        cls.by_id = {c["id"]: c for c in cls.claims}
+        cls.rules_doc = json.loads(BLOCK_RULES_PATH.read_text(encoding="utf-8"))
+        cls.poc_src = POC_PATH.read_text(encoding="utf-8")
+        cls.companion = COMPANION_DOC.read_text(encoding="utf-8")
+        cls.today = dt.date.today()
+
+    def test_every_emittable_s5_block_rule_cites_valid_unexpired_l2_research(self):
+        problems = emittable_rule_currency_problems(self.rules_doc, self.claims, self.today)
+        self.assertEqual(problems, [], f"stale or sub-L2 S5 rule provenance: {problems}")
+
+    def test_synthetic_expired_or_l1_s5_rule_source_is_rejected(self):
+        fake_rules = {"rules": [{"id": "BR-999", "emittable": True, "source": ["R-9001", "R-9002"]}]}
+        fake_claims = [
+            {"id": "R-9001", "status": "VALID", "confidence": "L2", "expires_on": "2020-01-01"},
+            {"id": "R-9002", "status": "VALID", "confidence": "L1", "expires_on": "2099-01-01"},
+        ]
+        probs = emittable_rule_currency_problems(fake_rules, fake_claims, dt.date(2026, 12, 4))
+        self.assertEqual(len(probs), 2)
+        self.assertTrue(any("expired claim R-9001" in p for p in probs))
+        self.assertTrue(any("sub-L2 claim R-9002" in p for p in probs))
+
+    def test_every_expired_claim_is_superseded_and_backs_no_poc_constant(self):
+        unresolved = unresolved_expired_claims(self.claims, self.today)
+        self.assertEqual(unresolved, [], f"EXPIRED claims without VALID superseding claim: {unresolved}")
+
+        poc_refs = set(re.findall(r"# SRC:\s*(R-\d{4})", self.poc_src))
+        expired_ids = {c["id"] for c in self.claims if c.get("status") == "EXPIRED"}
+        self.assertEqual(
+            sorted(poc_refs & expired_ids),
+            [],
+            "an EXPIRED claim still backs a # SRC: constant in the PoC",
+        )
+
+    def test_r0004_retained_as_expired_and_superseded_by_l2_r0066(self):
+        self.assertEqual(self.by_id["R-0004"]["status"], "EXPIRED")
+        r66 = self.by_id["R-0066"]
+        self.assertEqual(r66["status"], "VALID")
+        self.assertEqual(r66["confidence"], "L2")
+        self.assertEqual(r66.get("supersedes"), "R-0004")
+        self.assertIn("isMdmEnrollmentDuringRegistrationDisabled", r66["claim"])
+        self.assertIn("mobileDeviceManagementPolicy", r66["claim"])
+
+    def test_r0067_promotes_aadsts530036_to_l2_as_cloud_protocol_tracking_signal(self):
+        r67 = self.by_id["R-0067"]
+        self.assertEqual(r67["status"], "VALID")
+        self.assertEqual(r67["confidence"], "L2")
+        self.assertIn("AADSTS530036", r67["claim"])
+        self.assertIn("protocol tracking", r67["claim"].lower())
+        self.assertIn("01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9", r67["claim"])
+        self.assertIn("cloud-side", r67["claim"].lower())
+
+    def test_r0068_re_verifies_s5_denylist_and_drs_endpoints(self):
+        r68 = self.by_id["R-0068"]
+        self.assertEqual(r68["status"], "VALID")
+        self.assertEqual(r68["confidence"], "L2")
+        for token in (
+            "login.microsoftonline.com",
+            "*.dm.microsoft.com",
+            "*.manage.microsoft.com",
+            "enterpriseregistration.windows.net",
+            "device.login.microsoftonline.com",
+        ):
+            self.assertIn(token, r68["claim"], f"R-0068 missing expected endpoint {token}")
+
+    def test_l4_rcycle_claims_satisfy_l2_two_sources_and_25_word_quote_cap(self):
+        for cid in ("R-0066", "R-0067", "R-0068"):
+            c = self.by_id[cid]
+            urls = {s["url"] for s in c["sources"] if s.get("url", "").startswith("https://")}
+            self.assertGreaterEqual(len(urls), 2, f"{cid} L2 claim needs >=2 distinct https URLs")
+            for s in c["sources"]:
+                wc = len(s["quote"].split())
+                self.assertLessEqual(wc, 25, f"{cid} quote exceeds 25 words ({wc})")
+            self.assertGreater(dt.date.fromisoformat(c["expires_on"]), self.today)
+
+    def test_companion_actions_documents_aadsts530036_as_cloud_only_not_local_dns(self):
+        flat = " ".join(self.companion.split())
+        self.assertIn("AADSTS530036", flat)
+        self.assertIn("protocol tracking", flat.lower())
+        self.assertIn("Original transfer method", flat)
+        self.assertIn("local DNS/NRPT containment never", flat)
+        self.assertIn("R-0068", flat)
+        self.assertIn("enterpriseregistration.windows.net", flat)
+
+    def test_expiring_within_helper_identifies_upcoming_30_day_rotations(self):
+        # Evaluated deterministically at 2026-12-04: R-0007 and R-0037 expire 2026-12-18 (14d).
+        upcoming = expiring_within(self.claims, dt.date(2026, 12, 4), days=30)
+        self.assertIn("R-0007", upcoming)
+        self.assertIn("R-0037", upcoming)
+        self.assertIn("R-0067", upcoming)
+        self.assertNotIn("R-0004", upcoming)
+        self.assertNotIn("R-0066", upcoming)
+
+
+if __name__ == "__main__":
+    unittest.main()

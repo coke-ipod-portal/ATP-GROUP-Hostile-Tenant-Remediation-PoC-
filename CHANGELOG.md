@@ -10,6 +10,39 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ### Added
 
+### Added (turn 58 — Lap 4 R-Cycle `L4-04`: `R-0004` supersession, `AADSTS530036` L2, S5 denylist currency & guards)
+- **Research rotation & primary-source verification (`agent/RESEARCH.jsonl`,
+  `R-0066`–`R-0068`).** Rotated §7.4 watchlist across Entra/Intune management-plane
+  abuse, DRS/device-code, and S5 denylist currency (skipping firmware/UEFI and
+  Secure Boot servicing, checked turns 55–57):
+  - **`R-0066` (`L2`, supersedes expired `R-0004`):** Verified
+    `isMdmEnrollmentDuringRegistrationDisabled` on Microsoft Graph `/beta`
+    `microsoft.graph.mobileDeviceManagementPolicy` (`PATCH /policies/mobileDeviceManagementPolicies/{id}`,
+    `Policy.ReadWrite.MobilityManagement`, `Cloud Device Administrator`);
+    confirmed benign-tenant-only control.
+  - **`R-0067` (`L2`, promotes `AADSTS530036` from L1):** Verified Microsoft
+    Entra ID Conditional Access authentication-flows protocol tracking:
+    `AADSTS530036` is a cloud-side refresh-token invalidation error when an
+    all-applications CA authentication-flows policy matches a protocol-tracked
+    session (`Original transfer method` in sign-in logs), and applies to Device
+    Registration Service (`01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9`) from Sept 2024.
+  - **`R-0068` (`L2`, S5 denylist currency):** Re-verified Intune/Entra endpoints
+    from Microsoft Learn (2026-08-21): confirmed legacy Office 365 Endpoint
+    PowerShell scripts are inaccurate for Intune, confirmed `BR-001`
+    (`login.microsoftonline.com`) and `BR-004` (`*.dm.microsoft.com`, plus
+    `*.manage.microsoft.com`), and recorded Endpoint Set ID 59
+    (`enterpriseregistration.windows.net`, `certauth.enterpriseregistration.windows.net`)
+    and `device.login.microsoftonline.com` for future S5 DRS containment.
+- **Companion-action boundary & executable currency guards (`docs/COMPANION-ACTIONS.md`,
+  `tests/test_research_currency.py`, `agent/deltas/20261204Tag0000.json`,
+  `agent/GUARDS.json`).** Documented `AADSTS530036` strictly as a cloud-side
+  Conditional Access signal (never produced by local DNS/NRPT) and recorded the
+  2026-12-04 endpoint re-verification; added `ResearchCurrencyAndSupersessionTest`
+  (+9 tests -> 675 total, 5/5 mutation kill rate) pinning `VALID`/unexpired/`L2+`
+  provenance on every emittable S5 block rule and supersession of all `EXPIRED`
+  claims; merged `PB-0130`/`PB-0131` (131 playbook entries) and registered
+  `G-104`/`G-105` (106/106 guards PASSING).
+
 ### Added (turn 57 — S4-02 TPM ownership/state + DFCI BIOS lock & vendor firmware interface audit, §8 S4 EXIT MET)
 - **S4-02 TPM ownership & state read-only audit (`Invoke-AdversarialTenantIR.ps1`,
   R-0064).** Added sourced constants (`$script:TpmCimNamespace`, `$script:TpmCimClass`,

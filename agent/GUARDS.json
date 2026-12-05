@@ -796,6 +796,20 @@
       "status": "PASSING",
       "clause": "§8 S4, §8 S2, §2.4, §17.2, G-005, G-009",
       "where": "tests/test_s4_hardware_safety.py::S4HardwareSafetyAuditTest (15 tests, 8/8 mutation) - pins 5 TPM verdicts, OwnerAuth length-only redaction, Win32_Tpm TpmReady fail-closed honesty, TPM-clear BitLocker hazard, DFCI BIOS lock guidance, HP/Lenovo/Dell BIOS WMI probes, BitLocker-first S4 ordering, and strict read-only cmdlets"
+    },
+    {
+      "id": "G-104",
+      "pid": "PB-0130",
+      "status": "PASSING",
+      "clause": "§8 S5, §7.4, §16.6",
+      "where": "tests/test_research_currency.py::ResearchCurrencyAndSupersessionTest::test_companion_actions_documents_aadsts530036_as_cloud_only_not_local_dns - pins AADSTS530036 L2 protocol-tracking semantics and cloud-only companion boundary in docs/COMPANION-ACTIONS.md"
+    },
+    {
+      "id": "G-105",
+      "pid": "PB-0131",
+      "status": "PASSING",
+      "clause": "§7.4, §8 S5, §4.3",
+      "where": "tests/test_research_currency.py::ResearchCurrencyAndSupersessionTest (9 tests, 5/5 mutation) - pins VALID/unexpired/L2+ provenance on every emittable S5 block rule, supersession of EXPIRED claims (R-0004 -> R-0066), L2 source/quote caps, and 30-day expiry window detection"
     }
   ],
   "version": 1
