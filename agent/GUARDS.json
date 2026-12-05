@@ -922,8 +922,15 @@
       "status": "PASSING",
       "clause": "\u00a75, \u00a76.10, \u00a78 S9",
       "where": "tests/test_state.py::Lap6WrapParityTest (6 tests, 6/6 mutation) + README.md + archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md"
+    },
+    {
+      "id": "G-122",
+      "pid": "PB-0148",
+      "status": "PASSING",
+      "clause": "\u00a77.3, \u00a77.4",
+      "where": "tests/test_research_currency.py::Lap7RCycleCurrencyTest (5 tests, 5/5 mutation) + docs/COMPANION-ACTIONS.md"
     }
   ],
   "version": 1,
-  "total": 122
+  "total": 123
 }

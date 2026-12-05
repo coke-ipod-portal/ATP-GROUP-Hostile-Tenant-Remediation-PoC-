@@ -10,11 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S9 / Lap 7** (**S9 Lap 6 wrap & Turn-70 §6.10 `PB-0132` calibration DONE (turn 70)**;
-  Lap 6 `L6-01`..`L6-04` + `L6-06` archived in
-  `archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md`; S1/S3/S10/S4/S9 EXIT MET;
-  S2/S5/S6/S7 EXIT READY; next: **`L7-01` pre-expiry rotation of
-  `R-0061`/`R-0067`/`R-0075` & Lap 7 §7.4 watchlist, or `L7-04` human lab**).
+- cursor: **R / Lap 7** (**`L7-01` Complete Jan-03 R-Cycle & GhostCode Watchlist DONE (turn 71)**;
+  S9 Lap 6 wrap & Turn-70 §6.10 `PB-0132` calibration turn 70; S1/S3/S10/S4/S9
+  EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L7-02` Lap 4/5 `STABLE` compaction
+  & Turn-75 calibration prep, `L7-03` `MC1509780`/`BR-009` readiness audit, or
+  `L7-04` human lab**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -42,26 +42,30 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   - **S7**: **EXIT READY (L1/L0 on Linux)** (journal, hash chain, fail-closed
     4-axis `Test-JournalInstallationBinding`, reversible/irreversible `-WhatIf`
     split, byte-identical multi-store disposable rollback symmetry; writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 785 tests OK; 122 guards all
+  - **S8**: Strong (`tools/validate.py` 55 checks; 790 tests OK; 123 guards all
     PASSING; playbook `ACTIVE` compacted <= 64 KB cap with 112 `STABLE` guarded
     entries; `.github/workflows/ci.yml` + `tools/sitrep.py` active; `pwsh` absent).
   - **S9**: Synchronized & **EXIT MET** at turn 70 (Lap 6 wrap & Lap 7 rollover;
     `README.md` parity guarded by `G-106`/`G-121`, Lap 6 wrap guarded by `G-121`).
-- last 3 completed: **S9 Lap 6 wrap & Turn-70 §6.10 `PB-0132` calibration**
-  (turn 70; synced `README.md` with S5 `BR-009` 7 emittable rules, `MC1509780`
-  `R-0081`, `R-0080`, S7 4-axis binding, S8 `tools/sitrep.py`/CI/compaction;
-  archived Lap 6 & turns 64–69 DRIFT; calibrated `PB-0132`; `Lap6WrapParityTest`
-  +6 -> 785 tests; `PB-0147`, `G-121`) · **`L6-06` S5 `BR-009` Trouter Push**
-  (turn 69) · **`L6-04` Lap 6 R-Cycle** (turn 68).
-- open P1/P2: 0/4 · drift 0 (normal work).
+- last 3 completed: **`L7-01` Complete Jan-03 R-Cycle & GhostCode Watchlist**
+  (turn 71; rotated `R-0061`/`R-0067`/`R-0075` via `R-0083`–`R-0085`, recorded
+  `GhostCode` Intune-persistence & Dec 2026 ROADtools watchlist `R-0086`, added
+  `docs/COMPANION-ACTIONS.md` §14 & `Lap7RCycleCurrencyTest` +5 -> 790 tests,
+  5/5 mutation; `PB-0148`, `G-122`) · **S9 Lap 6 wrap & Turn-70 §6.10
+  `PB-0132` calibration** (turn 70) · **`L6-06` S5 `BR-009` Trouter Push**
+  (turn 69).
+- open P1/P2: 0/3 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
 ## PLAN-THIS-LAP (Lap 7 — Jan-03 R-Cycle Rotation → Advisory/Tooling Polish → Physical Lab)
-- **L7-01 [P2 · R-Cycle]**: Rotate remaining 3 `2027-01-03` claims (`R-0061`
-  KB5016061 Event `1032`, `R-0067` `AADSTS530036`, `R-0075` `KB5132953` +
-  `CVE-2026-97631`) before the `<= 14d` expiry window (`2026-12-20`) and run the
-  Lap 7 §7.4 watchlist check within the 5-search cap.
+- **L7-01 [DONE · turn 71 · R-Cycle]**: Rotated remaining 3 `2027-01-03` claims
+  (`R-0083` -> `R-0061` `KB5016061` `1032`, `R-0084` -> `R-0067` `AADSTS530036`,
+  `R-0085` -> `R-0075` `KB5132953` + `CVE-2026-97631` Dec 2026 KEV status) and
+  recorded Lap 7 §7.4 watchlist `R-0086` (`GhostCode` Intune persistence + Dec
+  2026 ROADtools campaign, `5/5` budget); updated `docs/COMPANION-ACTIONS.md`
+  §14 & `tests/test_research_currency.py::Lap7RCycleCurrencyTest` (+5 -> 790
+  tests, 5/5 mutation); `PB-0148`, `G-122`.
 - **L7-02 [P2 · S8 / Calibration & Compaction]**: Execute Turn-75 §6.10
   falsifiability calibration on an uncalibrated `ACTIVE` entry (`PB-0144`,
   `PB-0145`, or `PB-0146`) and evaluate eligible Lap 4/5 guarded entries for
@@ -83,8 +87,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (147 entries
-  from 76 deltas: 34 `ACTIVE` <= 64 KB, 112 `STABLE`, 1 `SUPERSEDED`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (148 entries
+  from 77 deltas: 35 `ACTIVE` <= 64 KB, 112 `STABLE`, 1 `SUPERSEDED`,
   idempotent), `tools/state.py`, `tools/sitrep.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`, `.github/workflows/ci.yml`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
@@ -124,6 +128,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 71 (2026-12-05T040000, ADOPT / R): **drift 0** — all components zero
+  (`L7-01` Complete Jan-03 R-Cycle & GhostCode Watchlist: rotated `R-0061`/
+  `R-0067`/`R-0075` via `L2` `R-0083`–`R-0085` and logged `GhostCode` Intune
+  persistence & Dec 2026 ROADtools watchlist `R-0086` within `5/5` budget;
+  added `docs/COMPANION-ACTIONS.md` §14 & `Lap7RCycleCurrencyTest` +5 -> 790
+  tests, 5/5 mutation; `PB-0148`, `G-122`)
 - turn 70 (2026-12-05T030000, ADOPT / S9): **drift 0** — all components zero
   (S9 Lap 6 wrap & Lap 7 rollover + Turn-70 §6.10 `PB-0132` calibration: synced
   `README.md` with S5 `BR-009` 7 emittable rules, `MC1509780` `R-0081`,
@@ -140,11 +150,13 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 `archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md`]
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **82 claims, 81 VALID, 1 EXPIRED** (`R-0004`, expired
+- `agent/RESEARCH.jsonl`: **86 claims, 85 VALID, 1 EXPIRED** (`R-0004`, expired
   2026-03-04, retained append-only and **superseded turn 58 by `L2` `R-0066`**;
-  0 unresolved expired claims, **0 unrotated imminent <=14d claims**).
-  Remaining `2027-01-03` cohort (`<=29d`, queued in `L7-01`): `R-0061`,
-  `R-0067`, `R-0075`.
+  0 unresolved expired claims, **0 unrotated <=29d (`2027-01-03`) claims**).
+  Turn 71 (`L7-01`) added `R-0083`–`R-0085` (rotating `R-0061`, `R-0067`,
+  `R-0075`) and `R-0086` (`GhostCode` Intune enrollment survival + Dec 2026
+  ROADtools watchlist); next 30-day cohort expires `2027-01-04` (`R-0076`,
+  `R-0077`, `R-0079`, `R-0080`, `R-0082`, `R-0085`, `R-0086`).
 - Standing weaknesses: `R-0012` MDM issuer CN literals rest on community
   write-ups + CSP structure (no Microsoft literal retrieved); `R-0013` confirms
   PRT is opaque locally so only cloud session revocation proves invalidation.

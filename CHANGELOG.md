@@ -8,6 +8,30 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 71 — Lap 7 `L7-01` Complete Jan-03 Cohort Rotation & GhostCode Intune-Persistence Watchlist per §7.4)
+- **Zero unrotated `2027-01-03` research claims (`agent/RESEARCH.jsonl`, `R-0083`–`R-0085`).**
+  Re-verified and rotated the remaining three `2027-01-03` claims to `L2` within
+  the 5-call research budget: `R-0083` (supersedes `R-0061`, `KB5016061` Event
+  `1032` BitLocker recovery block), `R-0084` (supersedes `R-0067`, Entra
+  Authentication Flows `AADSTS530036` / `Original transfer method` / Sep 2024
+  DRS enforcement), and `R-0085` (supersedes `R-0075`, `KB5132953` `2026-10-19`
+  PCA 2011 expiration & WDAC pinning + `CVE-2026-97631` `edk2-stable202611` NOT
+  in CISA KEV `2026.11.30`, no exploitation on record as of `2026-12-02`).
+- **Lap 7 §7.4 watchlist & Intune-persistence documentation (`R-0086`,
+  `docs/COMPANION-ACTIONS.md` §14).** Recorded `L2` claim `R-0086` capturing
+  eSentire `GhostCode` analysis (9 API calls in 78s registering 3 devices and
+  enrolling into Intune, where **Intune enrollment survived token revocation**
+  until explicit device deletion) plus corroborated December 2026 ROADtools
+  campaign infrastructure (`5` rotating datacenter IPs, `1,186` failed / `197`
+  successful sign-ins across `361` accounts / `337` orgs, Defender XDR alert
+  `"Suspicious Entra device join or registration"`).
+- **Executable currency & watchlist guard (`tests/test_research_currency.py::Lap7RCycleCurrencyTest`,
+  `agent/deltas/20261205T040000.json`, `agent/GUARDS.json`).** Tightened
+  `test_remaining_unrotated_jan_03_cohort_reduced_to_three` to assert `0`
+  remaining unrotated claims and added `Lap7RCycleCurrencyTest` (+5 tests ->
+  790 tests OK, 5/5 mutation kill rate); merged `PB-0148` idempotently and
+  registered `G-122` `PASSING` (`123` total guards).
+
 ### Added (turn 70 — S9 Lap 6 wrap, `README.md` sync, Turn-70 §6.10 `PB-0132` calibration & Lap 7 rollover)
 - **Lap 6 archive & DRIFT rollover (`archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md`,
   `MAINTENANCE.md`, `HANDOFF.md`).** Archived Lap 6 (`L6-01`–`L6-06`, turns

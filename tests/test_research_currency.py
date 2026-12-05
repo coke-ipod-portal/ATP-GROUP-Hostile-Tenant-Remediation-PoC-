@@ -400,7 +400,65 @@ class Lap6RCycleCurrencyTest(unittest.TestCase):
 
     def test_remaining_unrotated_jan_03_cohort_reduced_to_three(self):
         unrotated = unrotated_expiring_claims(self.claims, dt.date(2026, 12, 5), 29)
-        self.assertEqual(set(unrotated), {"R-0061", "R-0067", "R-0075"})
+        self.assertEqual(set(unrotated), set())
+
+
+class Lap7RCycleCurrencyTest(unittest.TestCase):
+    """L7-01 (§7.4, §4.3): Complete Jan-03 cohort rotation (R-0083..R-0085) & Dec 2026 watchlist (R-0086)."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.claims = load_research()
+        cls.by_id = {c["id"]: c for c in cls.claims}
+        cls.companion = COMPANION_DOC.read_text(encoding="utf-8")
+
+    def test_zero_unrotated_jan_03_claims_remain(self):
+        unrotated = unrotated_expiring_claims(self.claims, dt.date(2026, 12, 5), 29)
+        self.assertEqual(unrotated, [], f"unrotated 29-day expiring claims remain: {unrotated}")
+
+    def test_lap7_claims_rotate_remaining_jan_03_cohort_with_valid_l2_supersession(self):
+        expected = {
+            "R-0083": "R-0061",
+            "R-0084": "R-0067",
+            "R-0085": "R-0075",
+        }
+        for new_id, old_id in expected.items():
+            c = self.by_id[new_id]
+            self.assertEqual(c["status"], "VALID")
+            self.assertEqual(c["confidence"], "L2")
+            self.assertEqual(c.get("supersedes"), old_id)
+            self.assertGreater(dt.date.fromisoformat(c["expires_on"]), dt.date(2027, 1, 3))
+
+    def test_r0085_preserves_kb5132953_and_dec_2026_cve_2026_97631_kev_status(self):
+        r85 = self.by_id["R-0085"]
+        for tok in ("KB5132953", "2026-10-19", "WDAC", "CVE-2026-97631", "NOT in CISA KEV", "2026-12-02", "UNKNOWN"):
+            self.assertIn(tok, r85["claim"])
+
+    def test_r0086_records_ghostcode_intune_persistence_and_l2_sources(self):
+        r86 = self.by_id["R-0086"]
+        self.assertEqual(r86["status"], "VALID")
+        self.assertEqual(r86["confidence"], "L2")
+        for tok in ("GhostCode", "Intune enrollment survived token revocation", "1,186 failed", "Suspicious Entra device join or registration"):
+            self.assertIn(tok, r86["claim"])
+        for cid in ("R-0083", "R-0084", "R-0085", "R-0086"):
+            c = self.by_id[cid]
+            urls = {s["url"] for s in c["sources"] if s.get("url", "").startswith("https://")}
+            self.assertGreaterEqual(len(urls), 2, f"{cid} needs >=2 distinct https URLs")
+            for s in c["sources"]:
+                self.assertLessEqual(len(s["quote"].split()), 25)
+
+    def test_companion_actions_documents_lap7_rotation_and_ghostcode_intune_persistence(self):
+        flat = " ".join(self.companion.split())
+        for tok in (
+            "R-0083",
+            "R-0084",
+            "R-0085",
+            "R-0086",
+            "GhostCode",
+            "Intune enrollment survived token revocation",
+            "Suspicious Entra device join or registration",
+        ):
+            self.assertIn(tok, flat, f"COMPANION-ACTIONS.md missing {tok}")
 
 
 if __name__ == "__main__":

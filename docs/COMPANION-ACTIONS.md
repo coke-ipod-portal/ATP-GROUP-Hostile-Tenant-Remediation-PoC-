@@ -112,4 +112,26 @@ signing certificates have expired:
   `R-0048`, and `R-0060` past `2027-01-03`; `R-0061`, `R-0067`, and `R-0075`
   remain `VALID` until `2027-01-03` and are queued for pre-expiry rotation.
 
+## 14. Lap 7 R-Cycle: Jan-03 cohort rotation (`R-0083`–`R-0085`) & GhostCode Intune-persistence watchlist (`R-0086`, 2026-12-05)
+
+- **Zero unrotated `2027-01-03` claims (`R-0083`, `R-0084`, `R-0085`).**
+  Re-verified `KB5016061` (`R-0083`, `Event ID 1032` under `System`/`TPM-WMI`
+  BitLocker recovery block — read-only audit only, never auto-suspend),
+  Microsoft Entra Authentication Flows (`R-0084`, `AADSTS530036` protocol
+  tracking, `Original transfer method`, DRS `01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9`
+  all-resources enforcement), and `KB5132953` + `CVE-2026-97631` (`R-0085`,
+  `2026-10-19` PCA 2011 expiration, WDAC pinning hazard, NOT in CISA KEV
+  `2026.11.30`, no exploitation on record as of `2026-12-02`, local `PatchState`
+  `UNKNOWN`).
+- **Automated Intune enrollment survives token revocation (`GhostCode`, `R-0086`).**
+  eSentire analysis of `GhostCode` device-code phishing (`9` API calls in `78s`,
+  `3` rogue device registrations plus Intune MDM enrollment) confirms **Intune
+  enrollment survived token revocation** until the rogue device object was
+  explicitly removed — reinforcing cloud order **(1) delete rogue devices -> (2)
+  revoke sessions -> (3) reset credentials** alongside local enrollment & S5
+  containment. Dec 2026 reporting on the `468`-device ROADtools campaign further
+  documents `5` rotating datacenter IPs (`1,186` failed / `197` successful
+  sign-ins across `361` accounts / `337` organizations) and Defender XDR alert
+  `"Suspicious Entra device join or registration"` (`25/47` monitored victims).
+
 
