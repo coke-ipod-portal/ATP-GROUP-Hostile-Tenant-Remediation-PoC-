@@ -446,5 +446,55 @@ class Br009TrouterPushRuleTest(unittest.TestCase):
             t.test_every_rule_has_a_collateral_test_proving_something_still_works()
 
 
+class Mc1509780AndBr009RunbookParityTest(unittest.TestCase):
+    """L7-03 (§4.3, §8 S5, §11.4): RUNBOOK-LAB.md & COMPANION-ACTIONS.md cover all 7 emittable rules, MC1509780, and BR-009."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load()
+        cls.emittable = [r for r in cls.doc["rules"] if r.get("emittable")]
+        cls.runbook = (ROOT / "docs" / "RUNBOOK-LAB.md").read_text(encoding="utf-8")
+        cls.companion = (ROOT / "docs" / "COMPANION-ACTIONS.md").read_text(encoding="utf-8")
+
+    def test_runbook_t10_rollback_removes_every_emittable_rule(self):
+        t10 = self.runbook.split("### T10", 1)[1].split("### T11", 1)[0]
+        self.assertIn("Remove-DnsClientNrptRule", t10)
+        for r in self.emittable:
+            self.assertIn(f"AntiTenant-{r['id']}", t10, f"T10 omits rollback for {r['id']}")
+
+    def test_runbook_t3_and_t6_reflect_all_seven_rules_not_two(self):
+        t3 = self.runbook.split("### T3", 1)[1].split("### T4", 1)[0]
+        t6 = self.runbook.split("### T6", 1)[1].split("### T7", 1)[0]
+        self.assertNotIn("two `would create`", t3)
+        self.assertNotIn("both rules still present", t6)
+        self.assertIn("seven `would create`", t3)
+        self.assertIn("all 7 `AntiTenant-BR-*`", t6)
+
+    def test_runbook_t7_probes_all_non_wildcard_emittable_hosts_and_notification_infra_log(self):
+        t7 = self.runbook.split("### T7", 1)[1].split("### T8", 1)[0]
+        for host in (
+            "login.microsoftonline.com",
+            "enrollment.manage.microsoft.com",
+            "enterpriseregistration.windows.net",
+            "certauth.enterpriseregistration.windows.net",
+            "device.login.microsoftonline.com",
+            "NotificationInfra.log",
+        ):
+            self.assertIn(host, t7, f"T7 missing {host}")
+
+    def test_runbook_and_companion_cover_mc1509780_and_br009_readiness_without_queued_stale_note(self):
+        for tok in ("MC1509780", "2027-01-15", "discovery.svc", "NotificationInfra.log", "Remote Help"):
+            self.assertIn(tok, self.runbook, f"RUNBOOK-LAB.md missing {tok}")
+            self.assertIn(tok, self.companion, f"COMPANION-ACTIONS.md missing {tok}")
+        self.assertNotIn("queued for S5 BR-009", self.companion)
+
+    def test_r0081_and_r0082_supporting_mc1509780_and_br009_remain_valid_l2(self):
+        live = live_claims()
+        for cid in ("R-0081", "R-0082"):
+            self.assertIn(cid, live)
+            self.assertEqual(live[cid]["status"], "VALID")
+            self.assertEqual(live[cid]["confidence"], "L2")
+
+
 if __name__ == "__main__":
     unittest.main()

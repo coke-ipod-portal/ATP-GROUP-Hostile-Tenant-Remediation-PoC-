@@ -102,7 +102,7 @@ signing certificates have expired:
   `manage.microsoft.com` CDN migration, and introduce
   **`*.trouter.communications.svc.cloud.microsoft`** for push notifications
   driving Device actions, Win32 apps, PowerShell scripts, and Remediations
-  (queued for S5 `BR-009` collateral evaluation).
+  (implemented as emittable rule `BR-009` in `data/block-rules.json`, turn 69).
 - **Corroborated ROADtools / GraphSpy campaign & cohort rotation (`R-0076`–`R-0080`).**
   `R-0080` independently corroborates the November 2026 campaign (**468 rogue
   devices / 326 identities / 305 organizations**, `AADSTS50199` CMSI interrupt,
@@ -134,4 +134,20 @@ signing certificates have expired:
   sign-ins across `361` accounts / `337` organizations) and Defender XDR alert
   `"Suspicious Entra device join or registration"` (`25/47` monitored victims).
 
+## 15. Pre-`2027-01-15` `MC1509780` & `BR-009` readiness audit (`L7-03`, 2026-12-05)
+
+- **MDM-only `discovery.svc` fallback remains reachable without `BR-005` (`MC1509780`, `R-0081`).**
+  After **January 15, 2027**, ending `EnterpriseEnrollment.<domain>` CNAME
+  auto-discovery in Windows MDM-only enrollment removes automatic DNS lookup
+  only; users/scripts can still enroll via explicit
+  `https://enrollment.manage.microsoft.com/enrollmentserver/discovery.svc`, and
+  Entra join / hybrid join remain unaffected (`R-0081`). Lab validation (`docs/RUNBOOK-LAB.md`
+  T3/T6/T7/T10) verifies all 7 emittable rules (`BR-001`, `BR-004`–`BR-009`)
+  together so manual `discovery.svc` and DRS channels remain contained.
+- **Concrete-host Trouter verification (`BR-009`, `R-0082`).** Wildcard literals
+  (`*.trouter.communications.svc.cloud.microsoft`) are not directly queryable via
+  `Resolve-DnsName`. Operators verify `BR-009` in T7 using the concrete push
+  hostname recorded in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\NotificationInfra.log`,
+  confirm expected Teams / Remote Help Trouter signaling collateral in T8, and
+  remove all 7 `AntiTenant-BR-*` rules in T10.
 

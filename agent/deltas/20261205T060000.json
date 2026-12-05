@@ -1,0 +1,30 @@
+{
+  "turn": "T-73",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0150",
+        "sig": "l7_03_runbook_lab_seven_rule_t10_rollback_and_mc1509780_br009_parity_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S5", "S9"],
+        "severity": "HIGH",
+        "status": "ACTIVE",
+        "trigger": "Adding or modifying emittable S5 NRPT rules in data/block-rules.json or updating MC1509780 / Trouter guidance in docs/COMPANION-ACTIONS.md",
+        "wrong_assumption": "Updating only the rule table in docs/RUNBOOK-LAB.md keeps T3/T6/T7/T10 current, or Resolve-DnsName can directly query wildcard *.trouter.communications.svc.cloud.microsoft",
+        "root_cause": "docs/RUNBOOK-LAB.md T3/T6/T7/T10 retained stale two-rule (BR-001, BR-004) counts and T10 Remove-DnsClientNrptRule commands while data/block-rules.json grew to 7 emittable rules (BR-001, BR-004..BR-009), leaving BR-005..BR-009 un-rolled-back in lab instructions, and COMPANION-ACTIONS.md §13 still said BR-009 was queued",
+        "correction": "Keep T3, T6, T7, and T10 in docs/RUNBOOK-LAB.md synchronized with all emittable rules in data/block-rules.json, instruct operators to resolve the concrete NotificationInfra.log Trouter host for BR-009 and verify manual discovery.svc coverage post-MC1509780, and enforce parity via Mc1509780AndBr009RunbookParityTest",
+        "oracle": "python3 -m unittest tests/test_block_rules.py -v exits 0 (Mc1509780AndBr009RunbookParityTest 5 tests, 5/5 mutation) and python3 tools/validate.py exits 0 GREEN",
+        "guard": "G-124: tests/test_block_rules.py::Mc1509780AndBr009RunbookParityTest",
+        "src": ["R-0081", "R-0082"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

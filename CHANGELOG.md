@@ -8,6 +8,21 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Changed & Hardened (turn 73 — Lap 7 `L7-03` Pre-`2027-01-15` `MC1509780` & `BR-009` Readiness Audit per §4.3 / §8 S5 / §11.4)
+- **Lab runbook & companion-actions alignment (`docs/RUNBOOK-LAB.md`, `docs/COMPANION-ACTIONS.md`).**
+  Updated `docs/RUNBOOK-LAB.md` T3, T6, T7, T8, and T10 from the stale two-rule
+  (`BR-001`, `BR-004`) baseline to all seven emittable rules (`BR-001`,
+  `BR-004`–`BR-009`), closing the T10 rollback omission that left
+  `AntiTenant-BR-005`–`AntiTenant-BR-009` behind; documented `MC1509780`
+  (`2027-01-15`) manual `discovery.svc` fallback (`BR-005`/`BR-006`/`BR-007`),
+  `NotificationInfra.log` concrete-host verification for `BR-009`, and Teams /
+  Remote Help collateral. Updated `docs/COMPANION-ACTIONS.md` §13 (clearing
+  stale `"queued"` wording for `BR-009`) and added §15 readiness summary.
+- **Executable parity guard (`tests/test_block_rules.py::Mc1509780AndBr009RunbookParityTest`, `PB-0150`, `G-124`).**
+  Added 5 parity tests (`+5 -> 800` total, `5/5` mutation kills), merged
+  `agent/deltas/20261205T060000.json` (`PB-0150`, `150` entries), registered
+  `G-124` (`125` PASSING guards), and regenerated `validation/records.json`.
+
 ### Changed & Hardened (turn 72 — Lap 7 `L7-02` Lap 3–4 `STABLE` Compaction & Pending-Guard Resolution per §5 / §6.5 / §6.10)
 - **Lap 3–4 `STABLE` playbook compaction & `PB-0006` pending-guard resolution (`agent/deltas/20261205T050000.json`, `agent/PLAYBOOK.jsonl`).**
   Evaluated all Lap 3–5 guarded playbook entries for §6.5 compaction: stabilized

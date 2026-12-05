@@ -10,11 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **R / Lap 7** (**`L7-02` Lap 3–4 `STABLE` Compaction & Pending-Guard Resolution DONE (turn 72)**;
-  `L7-01` Jan-03 R-Cycle & GhostCode Watchlist turn 71; S9 Lap 6 wrap & Turn-70
-  §6.10 `PB-0132` calibration turn 70; S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7
-  EXIT READY; next: **`L7-03` `MC1509780`/`BR-009` readiness audit + Turn-75
-  §6.10 calibration, or `L7-04` human lab**).
+- cursor: **R / Lap 7** (**`L7-03` Pre-`2027-01-15` `MC1509780` & `BR-009` Readiness Audit DONE (turn 73)**;
+  `L7-02` Lap 3–4 `STABLE` Compaction turn 72; `L7-01` Jan-03 R-Cycle &
+  GhostCode Watchlist turn 71; S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY;
+  next: **Turn-75 §6.10 calibration (`PB-0144`/`PB-0145`/`PB-0146`) + S9 Lap 7
+  wrap prep, or `L7-04` human lab**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -42,20 +42,21 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   - **S7**: **EXIT READY (L1/L0 on Linux)** (journal, hash chain, fail-closed
     4-axis `Test-JournalInstallationBinding`, reversible/irreversible `-WhatIf`
     split, byte-identical multi-store disposable rollback symmetry; writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 795 tests OK; 124 guards all
-    PASSING; playbook `ACTIVE` compacted to 25 entries / 35,371 B <= 64 KB cap
-    with 122 `STABLE`, 2 `SUPERSEDED`, 0 `pending:` `ACTIVE` guards; CI +
+  - **S8**: Strong (`tools/validate.py` 55 checks; 800 tests OK; 125 guards all
+    PASSING; playbook `ACTIVE` compacted to 26 entries <= 64 KB cap with 122
+    `STABLE`, 2 `SUPERSEDED`, 0 `pending:` `ACTIVE` guards; CI +
     `tools/sitrep.py` active; `pwsh` absent).
   - **S9**: Synchronized & **EXIT MET** at turn 70 (Lap 6 wrap & Lap 7 rollover;
     `README.md` parity guarded by `G-106`/`G-121`, Lap 6 wrap guarded by `G-121`).
-- last 3 completed: **`L7-02` Lap 3–4 `STABLE` Compaction & Pending-Guard
-  Resolution** (turn 72; stabilized 10 replay-clean Lap 3–4 guarded entries
-  `PB-0120`/`PB-0122`/`PB-0124`–`PB-0131`, superseded `PB-0006`
-  `pending:GUARD-0016` -> `PB-0149`, compacted `ACTIVE` 51.2 KB -> 35,371 B,
-  added `Lap4CompactionAndPendingGuardAuditTest` +5 -> 795 tests, 5/5 mutation;
-  `G-123`) · **`L7-01` Complete Jan-03 R-Cycle & GhostCode Watchlist** (turn 71)
-  · **S9 Lap 6 wrap & Turn-70 §6.10 `PB-0132` calibration** (turn 70).
-- open P1/P2: 0/3 · drift 0 (normal work).
+- last 3 completed: **`L7-03` Pre-`2027-01-15` `MC1509780` & `BR-009` Readiness
+  Audit** (turn 73; aligned `docs/RUNBOOK-LAB.md` T3/T6/T7/T8/T10 to all 7
+  emittable rules `BR-001`/`BR-004`–`BR-009`, added `MC1509780` `discovery.svc`
+  & `NotificationInfra.log` Trouter concrete-host checks, updated
+  `docs/COMPANION-ACTIONS.md` §13/§15, added `Mc1509780AndBr009RunbookParityTest`
+  +5 -> 800 tests, 5/5 mutation; `PB-0150`, `G-124`) · **`L7-02` Lap 3–4
+  `STABLE` Compaction & Pending-Guard Resolution** (turn 72) · **`L7-01`
+  Complete Jan-03 R-Cycle & GhostCode Watchlist** (turn 71).
+- open P1/P2: 0/2 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
@@ -74,10 +75,15 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   `ACTIVE` 51,194 B -> 35,371 B (25 `ACTIVE`, 122 `STABLE`, 2 `SUPERSEDED`), and
   pinned Turn-75 §6.10 calibration candidates (`PB-0144`–`PB-0146`) in
   `Lap4CompactionAndPendingGuardAuditTest` (+5 -> 795 tests, 5/5 mutation; `G-123`).
-- **L7-03 [P2 · S5 / S10 / Calibration]**: Run pre-`2027-01-15` `MC1509780`
-  (`R-0081`) & `*.trouter.communications.svc.cloud.microsoft` (`BR-009`)
-  readiness audit across `docs/RUNBOOK-LAB.md` & `docs/COMPANION-ACTIONS.md`,
-  and execute Turn-75 §6.10 calibration on `PB-0144`/`PB-0145`/`PB-0146` at turn 75.
+- **L7-03 [DONE · turn 73 · S5 / S10 Readiness]**: Audited `MC1509780`
+  (`2027-01-15`, `R-0081`) & `BR-009` (`R-0082`) across `docs/RUNBOOK-LAB.md`
+  and `docs/COMPANION-ACTIONS.md`; fixed stale 2-rule T3/T6/T7/T10 runbook
+  instructions to cover all 7 emittable rules (`BR-001`, `BR-004`–`BR-009`),
+  manual `discovery.svc` fallback, `NotificationInfra.log` concrete Trouter
+  verification, and Teams/Remote Help collateral; updated §13/§15 in
+  `docs/COMPANION-ACTIONS.md`; added `Mc1509780AndBr009RunbookParityTest` (+5 ->
+  800 tests, 5/5 mutation; `PB-0150`, `G-124`). Turn-75 §6.10 calibration
+  scheduled on `PB-0144`/`PB-0145`/`PB-0146` at turn 75.
 - **L7-04 [P2 · Human]** (carried from `L6-05`): Resolve `Q-4` (NGC container
   path) and execute `docs/RUNBOOK-LAB.md` on isolated physical hardware
   (`L4-HW`, human-only; never agent-run).
@@ -91,8 +97,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (149 entries
-  from 78 deltas: 25 `ACTIVE` / 35,371 B <= 64 KB, 122 `STABLE`, 2 `SUPERSEDED`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (150 entries
+  from 79 deltas: 26 `ACTIVE` <= 64 KB, 122 `STABLE`, 2 `SUPERSEDED`,
   idempotent), `tools/state.py`, `tools/sitrep.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`, `.github/workflows/ci.yml`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
@@ -132,6 +138,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 73 (2026-12-05T060000, ADOPT / S5): **drift 0** — all components zero
+  (`L7-03` Pre-`2027-01-15` `MC1509780` & `BR-009` Readiness Audit: aligned
+  `docs/RUNBOOK-LAB.md` T3/T6/T7/T8/T10 to all 7 emittable rules, manual
+  `discovery.svc`, & `NotificationInfra.log`; updated `docs/COMPANION-ACTIONS.md`
+  §13/§15; added `Mc1509780AndBr009RunbookParityTest` +5 -> 800 tests, 5/5
+  mutation; `PB-0150`, `G-124`)
 - turn 72 (2026-12-05T050000, ADOPT / S8): **drift 0** — all components zero
   (`L7-02` Lap 3–4 `STABLE` Compaction & Pending-Guard Resolution: stabilized
   10 replay-clean guarded Lap 3–4 entries `PB-0120`/`PB-0122`/`PB-0124`–`PB-0131`,
