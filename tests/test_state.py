@@ -509,3 +509,124 @@ class Lap5WrapParityTest(unittest.TestCase):
             self.assertIn(item, maint, f"MAINTENANCE.md missing Lap 6 item {item}")
 
 
+class SitrepAndLinuxCiTest(unittest.TestCase):
+    """L6-03 (§13.0, §13.1, §8 S8): machine-derived 6-line SITREP and Linux CI zero-step gate."""
+
+    def test_sitrep_cli_emits_exactly_six_lines_matching_13_1(self):
+        r = subprocess.run([sys.executable, "tools/sitrep.py"], cwd=ROOT,
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.strip().splitlines()
+        self.assertEqual(len(lines), 6, f"expected 6 SITREP lines, got {len(lines)}: {lines}")
+        for idx, prefix in enumerate(("mode:", "cursor:", "memory:", "research:", "plan:", "unverified:")):
+            self.assertTrue(lines[idx].startswith(prefix), f"line {idx+1} missing prefix {prefix!r}: {lines[idx]!r}")
+
+    def test_sitrep_json_agrees_with_state_snapshot(self):
+        r = subprocess.run([sys.executable, "tools/sitrep.py", "--json"], cwd=ROOT,
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads(r.stdout)
+        snap = state.snapshot()
+        self.assertEqual(data["head"], snap["head"])
+        self.assertEqual(data["branch"], snap["branch"])
+        self.assertEqual(data["memory"]["active"], snap["playbook_active"])
+        self.assertEqual(data["memory"]["guards_total"], snap["guards_total"])
+        self.assertEqual(data["memory"]["drift"], snap["drift_total"])
+
+    def test_sitrep_degrades_to_unknown_on_empty_workspace(self):
+        import tempfile
+        import sitrep  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            data = sitrep.build_sitrep(root=tmp)
+            self.assertEqual(data["mode"], "BLOCKED")
+            self.assertEqual(data["cursor"], "UNKNOWN")
+            self.assertEqual(data["contract"], "UNKNOWN")
+            self.assertEqual(data["last_verified"], "UNKNOWN")
+            self.assertEqual(data["open_p1_p2"], "UNKNOWN")
+            self.assertEqual(data["plan"], "UNKNOWN")
+            self.assertEqual(data["unverified"], "UNKNOWN")
+            self.assertEqual(len(sitrep.render_sitrep(root=tmp).splitlines()), 6)
+
+    def test_sitrep_counts_open_p1_p2_expiring_research_and_contract_mismatch(self):
+        import datetime as dt
+        import tempfile
+        import sitrep  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / ".git").mkdir()
+            (tmp / "agent").mkdir()
+            (tmp / "Invoke-AdversarialTenantIR.ps1").write_text("# stub\n", encoding="utf-8")
+            (tmp / "STANDING-CONTRACT-v3.md").write_text("CONTRACT_VERSION: 3.0.0\n", encoding="utf-8")
+            (tmp / "agent" / "CONTRACT.sha256").write_text("0" * 64 + "  STANDING-CONTRACT-v3.md\n", encoding="utf-8")
+            (tmp / "MAINTENANCE.md").write_text(
+                "## STATE-INDEX\n- cursor: **S8 / Lap 6**\n\n"
+                "## PLAN-THIS-LAP\n"
+                "- **L6-01 [DONE]**: ok\n"
+                "- **L6-02 [P1 · S8]**: open p1\n"
+                "- **L6-03 [P2 · S8]**: open p2a\n"
+                "- **L6-04 [P2 · R]**: open p2b\n",
+                encoding="utf-8",
+            )
+            claims = [
+                {"id": "R-0001", "status": "VALID", "confidence": "L2", "expires_on": "2026-12-10"},
+                {"id": "R-0002", "status": "VALID", "confidence": "L2", "expires_on": "2026-12-10"},
+                {"id": "R-0003", "status": "VALID", "confidence": "L2", "expires_on": "2027-03-04", "supersedes": "R-0002"},
+                {"id": "R-0004", "status": "VALID", "confidence": "L2", "expires_on": "2027-06-01"},
+            ]
+            (tmp / "agent" / "RESEARCH.jsonl").write_text(
+                "".join(json.dumps(c) + "\n" for c in claims), encoding="utf-8"
+            )
+            (tmp / "agent" / "PLAYBOOK.jsonl").write_text("", encoding="utf-8")
+            (tmp / "agent" / "GUARDS.json").write_text('{"guards":[]}', encoding="utf-8")
+            (tmp / "agent" / "TURNLOG.jsonl").write_text(
+                json.dumps({"turn": 1, "date": "2026-12-05", "notes": "L6-02 ok", "drift": {"total": 0}}) + "\n",
+                encoding="utf-8",
+            )
+            data = sitrep.build_sitrep(root=tmp, today=dt.date(2026, 12, 5))
+            self.assertEqual(data["mode"], "ADOPT")
+            self.assertEqual(data["contract"], "3.0.0 (mismatch)")
+            self.assertEqual(data["open_p1_p2"], "1/2")
+            self.assertEqual(data["research_expiring"], "1 <=14d (1 <=30d)")
+            self.assertEqual(data["last_verified"], "L6-02 (2026-12-05)")
+
+    def test_ci_workflow_runs_state_sitrep_validate_with_full_history(self):
+        wf = ROOT / ".github" / "workflows" / "ci.yml"
+        self.assertTrue(wf.is_file(), "missing .github/workflows/ci.yml")
+        text = wf.read_text(encoding="utf-8")
+        self.assertIn("runs-on: ubuntu-latest", text)
+        self.assertIn("fetch-depth: 0", text)
+        self.assertIn("python3 tools/state.py", text)
+        self.assertIn("python3 tools/sitrep.py", text)
+        self.assertIn("python3 tools/validate.py", text)
+        self.assertIn("--ci-gate", text)
+        self.assertIn("if: always()", text)
+
+    def test_ci_gate_rejects_zero_step_zero_check_and_red_outputs(self):
+        import sitrep  # noqa: E402
+
+        green = "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\nVERDICT: GREEN\n"
+        self.assertFalse(sitrep.evaluate_ci_gate(green, steps_run=0)[0])
+        self.assertFalse(sitrep.evaluate_ci_gate(green, steps_run=2, min_steps=3)[0])
+        self.assertFalse(sitrep.evaluate_ci_gate("RESULT: 0 pass, 0 fail, 0 not run — 0 checks\nVERDICT: GREEN\n", steps_run=3)[0])
+        self.assertFalse(sitrep.evaluate_ci_gate("RESULT: 52 pass, 1 fail, 2 not run — 55 checks\nVERDICT: RED\n", steps_run=3)[0])
+        self.assertFalse(sitrep.evaluate_ci_gate("", steps_run=3)[0])
+        ok, msg = sitrep.evaluate_ci_gate(green, steps_run=3)
+        self.assertTrue(ok, msg)
+
+    def test_ci_gate_cli_exits_nonzero_on_empty_validator_output(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".out") as f:
+            f.write("")
+            f.flush()
+            r = subprocess.run(
+                [sys.executable, "tools/sitrep.py", "--ci-gate", f.name, "--steps", "0"],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("RUNNER BLOCKER", r.stdout)
+
+
+

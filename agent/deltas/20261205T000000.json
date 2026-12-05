@@ -1,0 +1,30 @@
+{
+  "turn": "T-67",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0144",
+        "sig": "s8_machine_derived_sitrep_and_zero_step_ci_gate_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S8", "S9"],
+        "severity": "HIGH",
+        "status": "ACTIVE",
+        "trigger": "Deriving the §13.1 six-line SITREP or configuring Linux CI for tools/validate.py",
+        "wrong_assumption": "Hand-assembling SITREP lines from memory or letting a CI runner pass when 0 steps or 0 checks ran is acceptable",
+        "root_cause": "Hand-typed SITREP fields drift across model rotations (§13.0) and shallow CI clones or zero-step/zero-check runner failures masquerade as GREEN (§8 S8)",
+        "correction": "Use tools/sitrep.py to machine-derive all 6 §13.1 SITREP lines (degrading missing inputs to UNKNOWN) and gate .github/workflows/ci.yml with fetch-depth: 0 plus --ci-gate --min-steps 3",
+        "oracle": "python3 -m unittest tests.test_state.SitrepAndLinuxCiTest exits 0 (7 tests, 6/6 mutation) and python3 tools/sitrep.py emits 6 lines",
+        "guard": "G-118: tests/test_state.py::SitrepAndLinuxCiTest",
+        "src": ["R-0001"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

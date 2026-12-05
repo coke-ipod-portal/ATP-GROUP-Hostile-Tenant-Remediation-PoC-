@@ -10,11 +10,12 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S8 / Lap 6** (**`L6-02` S8 Playbook `STABLE` Compaction DONE (turn
-  66)**; `L6-01` S7 EXIT READY & Turn-65 §6.10 calibration turn 65; S9 Lap 5
-  wrap turn 64; Lap 5 `L5-01` S5 EXIT READY turn 60, `L5-02`/`L5-03` S6 EXIT
-  READY turns 61–62 [0 stubs], `L5-04` Lap 5 R-Cycle turn 63; S1/S3/S10/S4/S9
-  EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L6-03` S8 Linux CI & `tools/sitrep.py`**).
+- cursor: **S8 / Lap 6** (**`L6-03` S8 Linux CI & `tools/sitrep.py` DONE (turn 67)**;
+  `L6-02` S8 Playbook `STABLE` Compaction turn 66; `L6-01` S7 EXIT READY turn 65;
+  S9 Lap 5 wrap turn 64; Lap 5 `L5-01` S5 EXIT READY turn 60, `L5-02`/`L5-03` S6
+  EXIT READY turns 61–62 [0 stubs], `L5-04` Lap 5 R-Cycle turn 63;
+  S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L6-04` Lap 6
+  R-Cycle**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -56,24 +57,22 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     reversible vs irreversible `-WhatIf` split, and byte-identical multi-store
     newest-first disposable rollback symmetry verified in
     `tests/test_s7_rollback.py`, 8/8 mutation; Windows store writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 761 tests OK; 118 guards all
-    PASSING; playbook `ACTIVE` compacted to 30 entries / 43.4 KB <= 64 KB cap
-    with 112 `STABLE` guarded entries; `pwsh` and `tree-sitter-powershell`
-    absent in sandbox).
+  - **S8**: Strong (`tools/validate.py` 55 checks; 768 tests OK; 119 guards all
+    PASSING; playbook `ACTIVE` compacted to 31 entries / 44.5 KB <= 64 KB cap
+    with 112 `STABLE` guarded entries; `.github/workflows/ci.yml` +
+    `tools/sitrep.py` active; `pwsh` and `tree-sitter-powershell` absent).
   - **S9**: Synchronized & **EXIT MET** at turn 64 (Lap 5 wrap & Lap 6 rollover;
     `README.md` parity guarded by `G-106`, S9 wrap parity guarded by `G-115`).
-- last 3 completed: **`L6-02` S8 Playbook `STABLE` Compaction** (turn 66; added
-  fail-closed `STABILIZE`/`REACTIVATE`/`active_bytes` to `tools/playbook.py`,
-  added `STABLE`/`REJECTED` to `V-110` in `tools/validate.py`, compacted 112
-  guarded Lap 1–3 entries to `STABLE` reducing `ACTIVE` 219.8 KB -> 43.4 KB
-  [<= 64 KB cap, 0 deleted], `StableCompactionTest` +10 -> 761, 8/8 mutation;
-  `PB-0143`, `G-117`) · **`L6-01` S7 EXIT READY & Turn-65 §6.10 Calibration**
-  (turn 65; `Test-JournalInstallationBinding`, `verify_installation_binding`,
-  `tests/test_s7_rollback.py` +16 -> 751, 8/8 mutation; `PB-0024` calibrated;
-  `PB-0142`, `G-116`) · **S9 Lap 5 Wrap & Lap 6 Rollover** (turn 64; archived
-  Lap 5 & rolled DRIFT, synced `README.md` with `KB5132953`, `Lap5WrapParityTest`
-  +6 -> 735, 6/6 mutation; `PB-0141`, `G-115`).
-- open P1/P2: 0/3 · drift 0 (normal work).
+- last 3 completed: **`L6-03` S8 Linux CI & `tools/sitrep.py`** (turn 67; added
+  `tools/sitrep.py` §13.0 6-line SITREP + `--ci-gate` zero-step detector,
+  `.github/workflows/ci.yml` with `fetch-depth: 0` & runner-blocker gate,
+  `SitrepAndLinuxCiTest` +7 -> 768 tests, 6/6 mutation; fixed `HANDOFF.md`
+  `head` to `c127a2e`; `PB-0144`, `G-118`) · **`L6-02` S8 Playbook `STABLE`
+  Compaction** (turn 66; `STABILIZE`/`REACTIVATE`, 112 `STABLE`, `ACTIVE` <= 64 KB,
+  761 tests, 8/8 mutation; `PB-0143`, `G-117`) · **`L6-01` S7 EXIT READY &
+  Turn-65 §6.10 Calibration** (turn 65; `Test-JournalInstallationBinding`,
+  `tests/test_s7_rollback.py` 751 tests, 8/8 mutation; `PB-0142`, `G-116`).
+- open P1/P2: 0/2 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
@@ -94,10 +93,12 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   112 guarded Lap 1–3 entries (reducing `ACTIVE` 219.8 KB -> 43.4 KB <= 64 KB
   cap, 0 deleted); added `StableCompactionTest` (+10 -> 761, 8/8 mutation);
   `PB-0143`, `G-117`.
-- **L6-03 [P2 · S8 / CI & Machine-Derived SITREP]**: Audit/add Linux CI workflow
-  running `tools/state.py` + `tools/validate.py` with zero-step detection (§8 S8)
-  and add `tools/sitrep.py` (§13.0) to machine-derive all 6 SITREP lines from
-  live files/commands with unit tests.
+- **L6-03 [DONE · turn 67 · S8 / CI & Machine-Derived SITREP]**: Added
+  `tools/sitrep.py` (§13.0 6-line SITREP + `--ci-gate` zero-step/zero-check
+  runner-blocker detector), `.github/workflows/ci.yml` (`fetch-depth: 0`,
+  `state.py` + `sitrep.py` + `validate.py`, `if: always()` `--ci-gate`), and
+  `SitrepAndLinuxCiTest` (+7 -> 768 tests, 6/6 mutation); synced `HANDOFF.md`
+  `head` to `c127a2e` resolving `V-108`; `PB-0144`, `G-118`.
 - **L6-04 [P2 · R-Cycle / Lap 6]**: Rotate the `2027-01-03` 30-day cohort
   (`R-0043`, `R-0047`, `R-0048`, `R-0060`, `R-0061`, `R-0067`, `R-0071`, `R-0075`)
   and check §7.4 Entra/Intune management-plane abuse + `MC1509780` (`2027-01-15`
@@ -115,10 +116,10 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (143 entries
-  from 72 deltas: 30 `ACTIVE` [43.4 KB <= 64 KB], 112 `STABLE`, 1 `SUPERSEDED`,
-  idempotent), `tools/state.py`, `tools/s3_exit.py`, `tools/s{1,2,3}_coverage.py`,
-  `tools/journal.py`.
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (144 entries
+  from 73 deltas: 31 `ACTIVE` [44.5 KB <= 64 KB], 112 `STABLE`, 1 `SUPERSEDED`,
+  idempotent), `tools/state.py`, `tools/sitrep.py`, `tools/s3_exit.py`,
+  `tools/s{1,2,3}_coverage.py`, `tools/journal.py`, `.github/workflows/ci.yml`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
   sandbox; every PoC behavior claim is `L0` / `UNVERIFIED` until human-attested
   on Windows.
@@ -156,6 +157,11 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 67 (2026-12-05T000000, ADOPT / S8): **drift 0** — all components zero
+  (`L6-03` S8 Linux CI & `tools/sitrep.py`: added `tools/sitrep.py`,
+  `.github/workflows/ci.yml` with `fetch-depth: 0` & `--ci-gate` zero-step
+  guard, `SitrepAndLinuxCiTest` +7 -> 768 tests, 6/6 mutation; synced
+  `HANDOFF.md` `head: c127a2e`; `PB-0144`, `G-118`)
 - turn 66 (2026-12-04Tao0000, ADOPT / S8): **drift 0** — all components zero
   (`L6-02` S8 Playbook `STABLE` Compaction: added fail-closed `STABILIZE`/
   `REACTIVATE`/`active_bytes` to `tools/playbook.py`, added `STABLE`/`REJECTED`

@@ -8,6 +8,30 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 67 — Lap 6 `L6-03` S8 / Linux CI Workflow & Machine-Derived SITREP per §8 S8 & §13.0)
+- **Machine-derived 6-line SITREP (`tools/sitrep.py`).** Added `tools/sitrep.py`
+  deriving all six §13.1 SITREP lines (`mode`/`repo`/`branch`/`head`,
+  `cursor`/`contract`/`last verified`/`open P1/P2`, `memory`/`guards`/`debt`/
+  `drift`, `research`/`watchlist`/`searches`/`budget`, `plan`, `unverified`) from
+  live repository state and git commands, degrading absent files/commands to
+  `UNKNOWN` rather than carrying remembered values (§13.0), plus `--json` and
+  `--ci-gate` zero-step/zero-check runner-blocker evaluation.
+- **Linux CI workflow with zero-step detection (`.github/workflows/ci.yml`).**
+  Added GitHub Actions workflow on `ubuntu-latest` (`fetch-depth: 0` and PR
+  head checkout so `V-108` ancestor checks see branch history) running
+  `python3 tools/state.py`, `python3 tools/sitrep.py`, and
+  `python3 tools/validate.py`, gated by `if: always()` `--ci-gate --min-steps 3`
+  so zero-step or zero-check runner executions fail loudly as `RUNNER BLOCKER`
+  instead of passing (§8 S8).
+- **Tests & substrate (`tests/test_state.py::SitrepAndLinuxCiTest`,
+  `agent/deltas/20261205T000000.json`, `agent/GUARDS.json`).** Added 7 tests
+  (-> **768 tests OK**, **6/6 mutation kill rate** on `tools/sitrep.py` and
+  `.github/workflows/ci.yml`) registered as `G-118` / `PB-0144` (119 guards
+  all PASSING; 144 playbook entries, idempotent); fixed `HANDOFF.md` `head` to
+  live `c127a2e` resolving `V-108`; logged turn 67 in `agent/TURNLOG.jsonl`
+  (`drift: 0`); updated `MAINTENANCE.md` and mechanically regenerated
+  `validation/records.json`.
+
 ### Added (turn 66 — Lap 6 `L6-02` S8 / Playbook `STABLE` Lifecycle Compaction per §6.5 & §5.3)
 - **§6.5 `STABLE` lifecycle ops (`tools/playbook.py`, `tools/validate.py`).**
   Added fail-closed `STABILIZE` (supporting single `pid` or batch `pids`,

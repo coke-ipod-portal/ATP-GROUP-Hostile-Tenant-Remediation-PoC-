@@ -1,0 +1,55 @@
+name: Linux Validator CI
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate:
+    name: Linux State, SITREP, and Validator
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository with full history for V-108
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Derive machine state and SITREP
+        shell: bash
+        run: |
+          set -euo pipefail
+          : > "${{ runner.temp }}/ci_steps"
+          python3 tools/state.py
+          echo "state" >> "${{ runner.temp }}/ci_steps"
+          python3 tools/sitrep.py
+          echo "sitrep" >> "${{ runner.temp }}/ci_steps"
+
+      - name: Run canonical Linux validator
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 tools/validate.py | tee "${{ runner.temp }}/validator.out"
+          rc=${PIPESTATUS[0]}
+          echo "validate" >> "${{ runner.temp }}/ci_steps"
+          exit "$rc"
+
+      - name: Zero-step and zero-check runner-blocker gate (§8 S8)
+        if: always()
+        shell: bash
+        run: |
+          set -euo pipefail
+          steps=0
+          if [ -f "${{ runner.temp }}/ci_steps" ]; then
+            steps=$(wc -l < "${{ runner.temp }}/ci_steps" | tr -d '[:space:]')
+          fi
+          python3 tools/sitrep.py --ci-gate "${{ runner.temp }}/validator.out" --steps "$steps" --min-steps 3
