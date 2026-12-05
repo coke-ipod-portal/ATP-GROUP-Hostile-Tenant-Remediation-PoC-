@@ -8,6 +8,33 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 68 — Lap 6 `L6-04` R-Cycle Cohort Rotation, `MC1509780` & S5 Currency per §7.3–§7.4)
+- **Lap 6 R-Cycle research rotation & corroboration (`agent/RESEARCH.jsonl`,
+  `R-0076`–`R-0082`).** Rotated 5 of 8 entries in the `2027-01-03` cohort:
+  `R-0076`/`R-0077` (`CVE-2026-97631` `edk2-stable202611` + HPE/Supermicro/RHEL
+  OEM lag, superseding `R-0043`/`R-0047`), `R-0078`/`R-0079` (Secure Boot 2023
+  CA names & `TPM-WMI` `1808`/`1801`/`1795`/`1803` + `0x5944`, superseding
+  `R-0048`/`R-0060`), and `R-0080` (independently corroborating the November
+  2026 `468`-device / `326`-identity / `305`-org ROADtools/GraphSpy campaign and
+  `AADSTS50199` / `python-requests/2.32.5` & `2.34.2` IOCs, superseding
+  `R-0071`). Remaining `2027-01-03` entries (`R-0061`, `R-0067`, `R-0075`) stay
+  `VALID` and queued for pre-expiry rotation (5/5 search budget spent).
+- **§7.4 Watchlist checks: `MC1509780` & S5 denylist (`R-0081`, `R-0082`,
+  `docs/COMPANION-ACTIONS.md` §13).** Documented `MC1509780` (`2027-01-15`
+  retirement of `EnterpriseEnrollment` DNS CNAME auto-discovery for Windows
+  MDM-only enrollment while `discovery.svc` manual MDM enrollment and Entra/hybrid
+  join continue) and confirmed `BR-001`/`BR-004`–`BR-008` currency alongside
+  `AzureFrontDoor.MicrosoftSecurity`, while identifying Intune's Nov 17, 2026
+  push endpoint **`*.trouter.communications.svc.cloud.microsoft`** as a
+  queued candidate S5 `BR-009` containment namespace rule.
+- **Tests & substrate (`tests/test_research_currency.py::Lap6RCycleCurrencyTest`,
+  `agent/deltas/20261205T010000.json`, `agent/GUARDS.json`).** Added 6 tests
+  (-> **774 tests OK**, **5/5 mutation kill rate** on `Lap6RCycleCurrencyTest`)
+  registered as `G-119` / `PB-0145` (120 guards all PASSING; 145 playbook
+  entries, idempotent); logged turn 68 in `agent/TURNLOG.jsonl` (`drift: 0`);
+  updated `MAINTENANCE.md`, `HANDOFF.md` (`head: 8c77ef0`), and mechanically
+  regenerated `validation/records.json`.
+
 ### Added (turn 67 — Lap 6 `L6-03` S8 / Linux CI Workflow & Machine-Derived SITREP per §8 S8 & §13.0)
 - **Machine-derived 6-line SITREP (`tools/sitrep.py`).** Added `tools/sitrep.py`
   deriving all six §13.1 SITREP lines (`mode`/`repo`/`branch`/`head`,

@@ -86,3 +86,30 @@ signing certificates have expired:
   updates (`CVE-2026-97631` fixed in `edk2-stable202611`, OEM delivery uneven ->
   local `PatchState` remains `UNKNOWN`, `R-0075`).
 
+## 13. Lap 6 R-Cycle: `MC1509780` CNAME deprecation, Intune push endpoint & ROADtools corroboration (2026-12-05)
+
+- **`MC1509780` (`2027-01-15` `EnterpriseEnrollment` CNAME deprecation, `R-0081`).**
+  Starting January 15, 2027, Intune ends DNS CNAME auto-discovery
+  (`EnterpriseEnrollment.<domain>`) in **Windows MDM-only enrollment** only.
+  Windows MDM-only enrollment remains supported via manual entry of
+  `https://enrollment.manage.microsoft.com/enrollmentserver/discovery.svc`, and
+  Entra join / hybrid join are unaffected. Proactive `EnterpriseEnrollment`
+  CNAME blocking remains required before and after `2027-01-15`.
+- **S5 denylist currency & new push endpoint (`R-0082`).** Microsoft Learn
+  Intune endpoints (2026-08-21) and What's New (2026-11-17) confirm existing
+  `BR-001`, `BR-004`–`BR-008` rules remain current alongside
+  `AzureFrontDoor.MicrosoftSecurity` ranges and `*.azureedge.net` ->
+  `manage.microsoft.com` CDN migration, and introduce
+  **`*.trouter.communications.svc.cloud.microsoft`** for push notifications
+  driving Device actions, Win32 apps, PowerShell scripts, and Remediations
+  (queued for S5 `BR-009` collateral evaluation).
+- **Corroborated ROADtools / GraphSpy campaign & cohort rotation (`R-0076`–`R-0080`).**
+  `R-0080` independently corroborates the November 2026 campaign (**468 rogue
+  devices / 326 identities / 305 organizations**, `AADSTS50199` CMSI interrupt,
+  `10.0.19041.928` / `10.0.26100`, `python-requests/2.32.5` & `2.34.2`),
+  reinforcing cloud order **(1) delete rogue devices -> (2) `revokeSignInSessions`
+  -> (3) reset credentials**. `R-0076`–`R-0079` rotate `R-0043`, `R-0047`,
+  `R-0048`, and `R-0060` past `2027-01-03`; `R-0061`, `R-0067`, and `R-0075`
+  remain `VALID` until `2027-01-03` and are queued for pre-expiry rotation.
+
+

@@ -335,5 +335,73 @@ class Lap5RCycleCurrencyTest(unittest.TestCase):
                     self.assertLessEqual(wc, 25, f"{cid} quote exceeds 25 words ({wc})")
 
 
+class Lap6RCycleCurrencyTest(unittest.TestCase):
+    """L6-04 (§7.4, §4.3): Lap 6 R-Cycle cohort rotation, MC1509780, and S5 denylist currency."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.claims = load_research()
+        cls.by_id = {c["id"]: c for c in cls.claims}
+        cls.companion = COMPANION_DOC.read_text(encoding="utf-8")
+
+    def test_lap6_claims_rotate_five_2027_01_03_entries_with_valid_supersession(self):
+        expected = {
+            "R-0076": "R-0043",
+            "R-0077": "R-0047",
+            "R-0078": "R-0048",
+            "R-0079": "R-0060",
+            "R-0080": "R-0071",
+        }
+        for new_id, old_id in expected.items():
+            c = self.by_id[new_id]
+            self.assertEqual(c["status"], "VALID")
+            self.assertEqual(c["confidence"], "L2")
+            self.assertEqual(c.get("supersedes"), old_id)
+            self.assertGreater(dt.date.fromisoformat(c["expires_on"]), dt.date(2027, 1, 3))
+
+    def test_r0081_and_r0082_cover_mc1509780_and_trouter_s5_denylist_currency(self):
+        r81 = self.by_id["R-0081"]
+        self.assertEqual(r81["status"], "VALID")
+        self.assertEqual(r81["confidence"], "L2")
+        for tok in ("MC1509780", "January 15, 2027", "EnterpriseEnrollment", "discovery.svc"):
+            self.assertIn(tok, r81["claim"])
+        r82 = self.by_id["R-0082"]
+        self.assertEqual(r82["status"], "VALID")
+        self.assertEqual(r82["confidence"], "L2")
+        for tok in ("AzureFrontDoor.MicrosoftSecurity", "*.trouter.communications.svc.cloud.microsoft", "BR-009"):
+            self.assertIn(tok, r82["claim"])
+
+    def test_r0080_corroborates_468_devices_and_deletion_before_revoke_order(self):
+        r80 = self.by_id["R-0080"]
+        for tok in ("468 rogue device", "326 identities", "305 organizations", "10.0.19041.928", "revokeSignInSessions"):
+            self.assertIn(tok, r80["claim"])
+
+    def test_lap6_claims_meet_l2_distinct_urls_and_25_word_quote_cap(self):
+        for cid in ("R-0076", "R-0077", "R-0078", "R-0079", "R-0080", "R-0081", "R-0082"):
+            c = self.by_id[cid]
+            urls = {s["url"] for s in c["sources"] if s.get("url", "").startswith("https://")}
+            self.assertGreaterEqual(len(urls), 2, f"{cid} needs >=2 distinct https URLs")
+            for s in c["sources"]:
+                self.assertLessEqual(len(s["quote"].split()), 25)
+            self.assertGreater(dt.date.fromisoformat(c["expires_on"]), dt.date(2026, 12, 5))
+
+    def test_companion_actions_documents_lap6_mc1509780_trouter_and_corroboration(self):
+        flat = " ".join(self.companion.split())
+        for tok in (
+            "MC1509780",
+            "R-0081",
+            "R-0082",
+            "R-0080",
+            "*.trouter.communications.svc.cloud.microsoft",
+            "468 rogue devices / 326 identities / 305 organizations",
+            "discovery.svc",
+        ):
+            self.assertIn(tok, flat, f"COMPANION-ACTIONS.md missing {tok}")
+
+    def test_remaining_unrotated_jan_03_cohort_reduced_to_three(self):
+        unrotated = unrotated_expiring_claims(self.claims, dt.date(2026, 12, 5), 29)
+        self.assertEqual(set(unrotated), {"R-0061", "R-0067", "R-0075"})
+
+
 if __name__ == "__main__":
     unittest.main()

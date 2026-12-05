@@ -10,12 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S8 / Lap 6** (**`L6-03` S8 Linux CI & `tools/sitrep.py` DONE (turn 67)**;
-  `L6-02` S8 Playbook `STABLE` Compaction turn 66; `L6-01` S7 EXIT READY turn 65;
-  S9 Lap 5 wrap turn 64; Lap 5 `L5-01` S5 EXIT READY turn 60, `L5-02`/`L5-03` S6
-  EXIT READY turns 61–62 [0 stubs], `L5-04` Lap 5 R-Cycle turn 63;
-  S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L6-04` Lap 6
-  R-Cycle**).
+- cursor: **S8 / Lap 6** (**`L6-04` Lap 6 R-Cycle DONE (turn 68)**; `L6-03` S8
+  Linux CI & `tools/sitrep.py` turn 67; `L6-02` S8 Playbook `STABLE` Compaction
+  turn 66; `L6-01` S7 EXIT READY turn 65; S9 Lap 5 wrap turn 64;
+  S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY; next: **S9 Lap 6 wrap &
+  candidate `BR-009` trouter check, or `L6-05` human lab**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -57,21 +56,22 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     reversible vs irreversible `-WhatIf` split, and byte-identical multi-store
     newest-first disposable rollback symmetry verified in
     `tests/test_s7_rollback.py`, 8/8 mutation; Windows store writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 768 tests OK; 119 guards all
-    PASSING; playbook `ACTIVE` compacted to 31 entries / 44.5 KB <= 64 KB cap
-    with 112 `STABLE` guarded entries; `.github/workflows/ci.yml` +
-    `tools/sitrep.py` active; `pwsh` and `tree-sitter-powershell` absent).
+  - **S8**: Strong (`tools/validate.py` 55 checks; 774 tests OK; 120 guards all
+    PASSING; playbook `ACTIVE` compacted to 32 entries <= 64 KB cap with 112
+    `STABLE` guarded entries; `.github/workflows/ci.yml` + `tools/sitrep.py`
+    active; `pwsh` and `tree-sitter-powershell` absent).
   - **S9**: Synchronized & **EXIT MET** at turn 64 (Lap 5 wrap & Lap 6 rollover;
     `README.md` parity guarded by `G-106`, S9 wrap parity guarded by `G-115`).
-- last 3 completed: **`L6-03` S8 Linux CI & `tools/sitrep.py`** (turn 67; added
-  `tools/sitrep.py` §13.0 6-line SITREP + `--ci-gate` zero-step detector,
-  `.github/workflows/ci.yml` with `fetch-depth: 0` & runner-blocker gate,
-  `SitrepAndLinuxCiTest` +7 -> 768 tests, 6/6 mutation; fixed `HANDOFF.md`
-  `head` to `c127a2e`; `PB-0144`, `G-118`) · **`L6-02` S8 Playbook `STABLE`
-  Compaction** (turn 66; `STABILIZE`/`REACTIVATE`, 112 `STABLE`, `ACTIVE` <= 64 KB,
-  761 tests, 8/8 mutation; `PB-0143`, `G-117`) · **`L6-01` S7 EXIT READY &
-  Turn-65 §6.10 Calibration** (turn 65; `Test-JournalInstallationBinding`,
-  `tests/test_s7_rollback.py` 751 tests, 8/8 mutation; `PB-0142`, `G-116`).
+- last 3 completed: **`L6-04` Lap 6 R-Cycle** (turn 68; rotated 5/8 `2027-01-03`
+  claims `R-0076`–`R-0080`, corroborated L2 `468`-device ROADtools/GraphSpy
+  campaign, recorded `MC1509780` `2027-01-15` CNAME retirement `R-0081` &
+  `*.trouter.communications.svc.cloud.microsoft` S5 candidate `R-0082`, updated
+  `docs/COMPANION-ACTIONS.md` §13 & `Lap6RCycleCurrencyTest` +6 -> 774 tests,
+  5/5 mutation; `PB-0145`, `G-119`) · **`L6-03` S8 Linux CI & `tools/sitrep.py`**
+  (turn 67; `tools/sitrep.py`, `.github/workflows/ci.yml`, `SitrepAndLinuxCiTest`
+  +7 -> 768 tests, 6/6 mutation; `PB-0144`, `G-118`) · **`L6-02` S8 Playbook
+  `STABLE` Compaction** (turn 66; 112 `STABLE`, `ACTIVE` <= 64 KB, 761 tests,
+  8/8 mutation; `PB-0143`, `G-117`).
 - open P1/P2: 0/2 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
@@ -99,10 +99,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   `state.py` + `sitrep.py` + `validate.py`, `if: always()` `--ci-gate`), and
   `SitrepAndLinuxCiTest` (+7 -> 768 tests, 6/6 mutation); synced `HANDOFF.md`
   `head` to `c127a2e` resolving `V-108`; `PB-0144`, `G-118`.
-- **L6-04 [P2 · R-Cycle / Lap 6]**: Rotate the `2027-01-03` 30-day cohort
-  (`R-0043`, `R-0047`, `R-0048`, `R-0060`, `R-0061`, `R-0067`, `R-0071`, `R-0075`)
-  and check §7.4 Entra/Intune management-plane abuse + `MC1509780` (`2027-01-15`
-  CNAME deprecation) + S5 denylist currency.
+- **L6-04 [DONE · turn 68 · R-Cycle / Lap 6]**: Rotated 5/8 `2027-01-03` claims
+  (`R-0076`..`R-0080` -> `R-0043`, `R-0047`, `R-0048`, `R-0060`, `R-0071`),
+  corroborated `468`-device ROADtools/GraphSpy campaign (`R-0080` L2), recorded
+  `MC1509780` `2027-01-15` CNAME retirement (`R-0081`) and Intune push endpoint
+  `*.trouter.communications.svc.cloud.microsoft` (`R-0082`, candidate `BR-009`),
+  queued `R-0061`/`R-0067`/`R-0075` for pre-expiry rotation (`5/5` searches);
+  added `docs/COMPANION-ACTIONS.md` §13 & `Lap6RCycleCurrencyTest` (+6 -> 774
+  tests, 5/5 mutation); `PB-0145`, `G-119`.
 - **L6-05 [P2 · Human]**: Resolve `Q-4` (NGC container path) and execute
   `docs/RUNBOOK-LAB.md` on isolated physical hardware (`L4-HW`, human-only;
   never agent-run).
@@ -116,8 +120,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (144 entries
-  from 73 deltas: 31 `ACTIVE` [44.5 KB <= 64 KB], 112 `STABLE`, 1 `SUPERSEDED`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (145 entries
+  from 74 deltas: 32 `ACTIVE` <= 64 KB, 112 `STABLE`, 1 `SUPERSEDED`,
   idempotent), `tools/state.py`, `tools/sitrep.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`, `.github/workflows/ci.yml`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
@@ -157,6 +161,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 68 (2026-12-05T010000, ADOPT / S8): **drift 0** — all components zero
+  (`L6-04` Lap 6 R-Cycle: rotated 5/8 `2027-01-03` cohort claims `R-0076`–`R-0080`,
+  corroborated L2 `468`-device ROADtools/GraphSpy campaign, recorded `MC1509780`
+  `2027-01-15` CNAME retirement `R-0081` & `*.trouter.communications.svc.cloud.microsoft`
+  S5 candidate `R-0082`, updated `docs/COMPANION-ACTIONS.md` §13 &
+  `Lap6RCycleCurrencyTest` +6 -> 774 tests, 5/5 mutation; `PB-0145`, `G-119`)
 - turn 67 (2026-12-05T000000, ADOPT / S8): **drift 0** — all components zero
   (`L6-03` S8 Linux CI & `tools/sitrep.py`: added `tools/sitrep.py`,
   `.github/workflows/ci.yml` with `fetch-depth: 0` & `--ci-gate` zero-step
@@ -187,14 +197,13 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 `archive/MAINTENANCE-lap-5-turn59-63-drift-roll.md`]
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **75 claims, 74 VALID, 1 EXPIRED** (`R-0004`, expired
+- `agent/RESEARCH.jsonl`: **82 claims, 81 VALID, 1 EXPIRED** (`R-0004`, expired
   2026-03-04, retained append-only and **superseded turn 58 by `L2` `R-0066`**;
-  0 unresolved expired claims, **0 unrotated imminent <=14d claims**). Turn 63
-  added `R-0073` (supersedes `R-0007`), `R-0074` (supersedes `R-0037`), and
-  `R-0075` (`KB5132953` PCA 2011 expiration & WDAC pinning hazard +
-  `CVE-2026-97631` `edk2-stable202611` / non-KEV status). Next 30d cohort
-  (`2027-01-03`, queued in `L6-04`): `R-0043`, `R-0047`, `R-0048`, `R-0060`,
-  `R-0061`, `R-0067`, `R-0071`, `R-0075`.
+  0 unresolved expired claims, **0 unrotated imminent <=14d claims**). Turn 68
+  (`L6-04`) added `R-0076`..`R-0080` (rotating `R-0043`, `R-0047`, `R-0048`,
+  `R-0060`, `R-0071`), `R-0081` (`MC1509780` `2027-01-15` CNAME deprecation), and
+  `R-0082` (`*.trouter.communications.svc.cloud.microsoft` S5 candidate `BR-009`).
+  Remaining `2027-01-03` cohort (`<=29d`, queued): `R-0061`, `R-0067`, `R-0075`.
 - Standing weaknesses: `R-0012` MDM issuer CN literals rest on community
   write-ups + CSP structure (no Microsoft literal retrieved); `R-0013` confirms
   PRT is opaque locally so only cloud session revocation proves invalidation.
