@@ -1,0 +1,55 @@
+{
+  "turn": "2026-12-04Tag0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0130",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0067"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S5", "S6"],
+        "severity": "HIGH",
+        "sig": "AADSTS530036 is a cloud-side Entra Conditional Access protocol-tracking refresh-token error and is never produced by local DNS or NRPT containment",
+        "trigger": "Documenting or testing device-code phishing verification signals in S5 containment or S6 monitoring.",
+        "wrong_assumption": "AADSTS530036 is a generic local or initial device-code block signal observable after applying local NRPT/firewall rules.",
+        "root_cause": "Microsoft Entra ID emits AADSTS530036 specifically when a tenant-side Conditional Access authentication-flows policy targeting all applications invalidates a protocol-tracked refresh token (recording Original transfer method in Entra sign-in logs). Local NRPT or firewall blocking prevents reaching Entra endpoints altogether and never generates AADSTS530036.",
+        "correction": "Document AADSTS530036 strictly as a cloud-side Conditional Access companion verification signal (docs/COMPANION-ACTIONS.md) alongside DRS client 01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9 enforcement, and never assert it as a local S5 DNS block outcome.",
+        "oracle": "python3 -m unittest tests.test_research_currency",
+        "guard": "G-104 (tests/test_research_currency.py::ResearchCurrencyAndSupersessionTest::test_companion_actions_documents_aadsts530036_as_cloud_only_not_local_dns)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0131",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0066", "R-0068"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S5", "S8"],
+        "severity": "HIGH",
+        "sig": "emittable S5 block rules and expired research claims can rot outside PoC SRC comments unless checked directly against unexpired L2 claims and supersession links",
+        "trigger": "Refreshing Intune/Entra endpoints during an R-Cycle or evaluating data/block-rules.json provenance when V-042 only scans PoC # SRC: comments.",
+        "wrong_assumption": "V-042 and V-106 alone guarantee that every emittable rule in data/block-rules.json cites an unexpired L2 claim and that no expired claim lingers unresolved.",
+        "root_cause": "V-042 checks PoC # SRC: references and V-106 checks VALID claims against today, leaving two blind spots: (1) an emittable rule in data/block-rules.json could cite an L1 or EXPIRED claim, and (2) an EXPIRED claim like R-0004 can remain unresolved across laps without an explicit VALID superseding claim. Additionally, Microsoft deprecated legacy Office 365 Endpoint PowerShell scripts for Intune endpoints.",
+        "correction": "Enforce emittable_rule_currency_problems (VALID + unexpired + L2+) and unresolved_expired_claims (every EXPIRED claim superseded by a VALID unexpired claim) in tests/test_research_currency.py, and source Intune endpoints from the consolidated Microsoft Learn article.",
+        "oracle": "python3 -m unittest tests.test_research_currency",
+        "guard": "G-105 (tests/test_research_currency.py::ResearchCurrencyAndSupersessionTest)"
+      }
+    }
+  ]
+}

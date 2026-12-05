@@ -1,0 +1,36 @@
+{
+  "turn": "2026-12-04Tah0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0132",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["§8 S9", "§9.1", "§11.1"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S9", "S8"],
+        "severity": "HIGH",
+        "sig": "README.md surface-status table can silently lag behind $script:PhaseRegistry because V-109 checks validation/records.json against the PoC but not README.md",
+        "trigger": "Flipping a phase in Invoke-AdversarialTenantIR.ps1 from Implemented=$false to Implemented=$true (as happened for S4 in turn 56) without an automated README parity guard.",
+        "wrong_assumption": "V-109 phase-registry parity covers all user-facing documentation that states which phases are implemented vs stubbed.",
+        "root_cause": "V-109 validates validation/records.json implementation.{implemented,stub}_phases against $script:PhaseRegistry, leaving README.md surface-status rows unchecked across turns until S9 lap wrap.",
+        "correction": "Pin every PoC phase row in README.md against $script:PhaseRegistry (plus verbatim Alex Eska attribution, GPLv3 notice, Linux caveat, zero-outbound-calls claim, and DFCI lock-out hazard) via ReadmeSurfaceParityTest in tests/test_state.py.",
+        "oracle": "python3 -m unittest tests.test_state.ReadmeSurfaceParityTest",
+        "guard": "G-106 (tests/test_state.py::ReadmeSurfaceParityTest)"
+      }
+    },
+    {
+      "op": "BUMP",
+      "pid": "PB-0122",
+      "field": "helpful",
+      "note": "Turn 59 S9 rollover regenerated validation/records.json mechanically against live PoC and test counts without hand-typing."
+    }
+  ]
+}

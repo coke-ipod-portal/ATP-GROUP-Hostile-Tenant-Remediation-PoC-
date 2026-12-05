@@ -1,0 +1,35 @@
+{
+  "turn": "2026-12-04Tan0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0142",
+        "kind": "CONSTRAINT",
+        "status": "ACTIVE",
+        "src": ["R-0072"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S7", "S8"],
+        "severity": "HIGH",
+        "sig": "Rollback and Resume must verify both hash-chain integrity and four-axis installation binding (machine, tool, tool_version, tenant_id) fail-closed before Invoke-JournalReverse runs",
+        "trigger": "Auditing S7 Rollback/Resume execution paths against Contract §8 S7 EXIT.",
+        "wrong_assumption": "Verifying Test-JournalChain alone is sufficient before running Invoke-JournalReverse in Rollback or Resume mode.",
+        "root_cause": "A valid hash-chained journal copied from another machine, another tenant, or another tool build passes Test-JournalChain; without Test-JournalInstallationBinding / verify_installation_binding, Rollback could emit or apply reversals against a foreign installation.",
+        "correction": "Always call Test-JournalInstallationBinding (PoC) / verify_installation_binding (tools/journal.py) immediately after Test-JournalChain and before Invoke-JournalReverse, failing closed with REFUSED and exit 4 on any machine, tool, tool_version, or tenant_id mismatch or missing header.",
+        "oracle": "python3 -m unittest tests.test_s7_rollback",
+        "guard": "G-116 (tests/test_s7_rollback.py — 16 tests, 8/8 mutation)"
+      }
+    },
+    {
+      "op": "BUMP",
+      "pid": "PB-0024",
+      "field": "helpful"
+    }
+  ]
+}

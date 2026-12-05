@@ -343,3 +343,85 @@ def plan_reversal(records: list[dict]) -> dict:
         reversible.append({"target": target, "action": action,
                            "prior_value": rec.get("prior_value")})
     return {"reversible": reversible, "refused": refused, "unsupported": unsupported}
+
+
+# ------------------------------------------- installation binding (§8 S7) ---
+
+def verify_installation_binding(
+    header: dict | None,
+    expected_machine: str | None,
+    expected_tenant_id: str | None = None,
+    expected_tool: str = "Invoke-AdversarialTenantIR",
+    expected_tool_version: str | None = "0.1.0-skeleton",
+) -> tuple[bool, str, list[str]]:
+    """Verify journal header installation binding (fail-closed, §8 S7).
+
+    Mirrors Test-JournalInstallationBinding in Invoke-AdversarialTenantIR.ps1:
+    machine, tool, tool_version, and tenant_id (when either side specifies a
+    tenant) must match case-insensitively. Returns (bound, reason, mismatches).
+    """
+    mismatches: list[str] = []
+    if not isinstance(header, dict):
+        return False, "header-missing", ["header-missing"]
+
+    def _norm(val: object) -> str:
+        return "" if val is None else str(val).strip()
+
+    j_machine = _norm(header.get("machine"))
+    e_machine = _norm(expected_machine)
+    if not j_machine or not e_machine or j_machine.lower() != e_machine.lower():
+        mismatches.append("machine-mismatch")
+
+    j_tool = _norm(header.get("tool"))
+    e_tool = _norm(expected_tool)
+    if not j_tool or not e_tool or j_tool.lower() != e_tool.lower():
+        mismatches.append("tool-mismatch")
+
+    if expected_tool_version is not None:
+        j_ver = _norm(header.get("tool_version"))
+        e_ver = _norm(expected_tool_version)
+        if not j_ver or not e_ver or j_ver.lower() != e_ver.lower():
+            mismatches.append("tool-version-mismatch")
+
+    j_tenant = _norm(header.get("tenant_id"))
+    e_tenant = _norm(expected_tenant_id)
+    if j_tenant or e_tenant:
+        if not j_tenant or not e_tenant or j_tenant.lower() != e_tenant.lower():
+            mismatches.append("tenant-mismatch")
+
+    if mismatches:
+        return False, ", ".join(mismatches), mismatches
+    return True, "installation binding verified", []
+
+
+def reverse_journal_bound(
+    fixture: Fixture,
+    journal: Journal,
+    expected_machine: str,
+    expected_tenant_id: str | None = None,
+    expected_tool: str = "Invoke-AdversarialTenantIR",
+    expected_tool_version: str | None = "0.1.0-skeleton",
+) -> tuple[bool, str, list[str], list[str]]:
+    """Fail-closed rollback: verify chain AND installation binding before reversing.
+
+    Returns (ok, reason, reversed_targets, refused_targets). On chain failure or
+    foreign installation binding, mutates NOTHING and returns refused=['*'].
+    """
+    chain_ok, chain_reason, _ = Journal.verify(journal.path)
+    if not chain_ok:
+        return False, f"chain-invalid: {chain_reason}", [], ["*"]
+
+    header = journal.lines[0] if journal.lines else None
+    bound, bind_reason, _ = verify_installation_binding(
+        header,
+        expected_machine=expected_machine,
+        expected_tenant_id=expected_tenant_id,
+        expected_tool=expected_tool,
+        expected_tool_version=expected_tool_version,
+    )
+    if not bound:
+        return False, f"binding-refused: {bind_reason}", [], ["*"]
+
+    reversed_ok, refused = reverse_journal(fixture, journal)
+    return True, "reversed", reversed_ok, refused
+

@@ -126,5 +126,186 @@ class CollateralHonestyTest(unittest.TestCase):
         self.assertNotIn('"PASS"', body)
 
 
+def resolve_encrypted_dns_posture(
+    *,
+    os_readable=False,
+    os_doh_policy=None,
+    edge_doh_mode=None,
+    chrome_doh_mode=None,
+    fw_readable=False,
+    tcp_853_blocked=False,
+    udp_853_blocked=False,
+):
+    """Python reference oracle mirroring Resolve-EncryptedDnsPosture in the PoC."""
+    edge = edge_doh_mode.strip().lower() if isinstance(edge_doh_mode, str) and edge_doh_mode.strip() else None
+    chrome = chrome_doh_mode.strip().lower() if isinstance(chrome_doh_mode, str) and chrome_doh_mode.strip() else None
+    os_int = int(os_doh_policy) if isinstance(os_doh_policy, int) or (isinstance(os_doh_policy, str) and os_doh_policy.isdigit()) else None
+
+    require_hazard = (os_int == 3) or (edge == "secure") or (chrome == "secure")
+    hardened_flags = [os_int == 1, edge == "off", chrome == "off", bool(tcp_853_blocked), bool(udp_853_blocked)]
+    hardened_count = sum(1 for x in hardened_flags if x)
+
+    if require_hazard:
+        verdict = "REQUIRE-ENCRYPTION-HAZARD"
+    elif not os_readable and not fw_readable:
+        verdict = "UNKNOWN"
+    elif hardened_count == 5:
+        verdict = "HARDENED"
+    elif hardened_count > 0:
+        verdict = "PARTIAL"
+    else:
+        verdict = "BYPASS-OPEN"
+    return {
+        "os_doh_policy": os_int,
+        "edge_doh_mode": edge,
+        "chrome_doh_mode": chrome,
+        "tcp_853_blocked": bool(tcp_853_blocked),
+        "udp_853_blocked": bool(udp_853_blocked),
+        "require_hazard": require_hazard,
+        "hardened_count": hardened_count,
+        "verdict": verdict,
+    }
+
+
+def plan_encrypted_dns(posture):
+    """Python reference oracle mirroring Get-EncryptedDnsContainmentPlan in the PoC."""
+    steps = []
+    if posture["os_doh_policy"] != 1:
+        steps.append({"id": "EDNS-01", "desired": 1, "rollback": "Remove-ItemProperty", "irreversible": False})
+    if posture["edge_doh_mode"] != "off":
+        steps.append({"id": "EDNS-02", "desired": "off", "rollback": "Remove-ItemProperty", "irreversible": False})
+    if posture["chrome_doh_mode"] != "off":
+        steps.append({"id": "EDNS-03", "desired": "off", "rollback": "Remove-ItemProperty", "irreversible": False})
+    if not posture["tcp_853_blocked"]:
+        steps.append({"id": "EDNS-04", "desired": "Block", "rollback": "Remove-NetFirewallRule -Name 'AntiTenant-DoT-TCP853'", "irreversible": False})
+    if not posture["udp_853_blocked"]:
+        steps.append({"id": "EDNS-05", "desired": "Block", "rollback": "Remove-NetFirewallRule -Name 'AntiTenant-DoQ-UDP853'", "irreversible": False})
+    return steps
+
+
+class EncryptedDnsAndDrsContainmentTest(unittest.TestCase):
+    """L5-01 (S5-01): DRS containment rules (R-0068) + DoH/DoT/DoQ bypass prevention (R-0069/R-0070) + §6.10 calibration."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.text = POC.read_text(encoding="utf-8")
+        cls.rules = load_rules()["rules"]
+
+    def _fn_body(self, fn_name):
+        return self.text.split(f"function {fn_name}", 1)[1].split("\nfunction ", 1)[0]
+
+    def test_intune_wildcard_pair_and_drs_endpoints_are_emittable(self):
+        emitted = {r["id"]: r for r in self.rules if disposition(r)[0] == "emit"}
+        expected = {
+            "BR-001": "login.microsoftonline.com",
+            "BR-004": "*.dm.microsoft.com",
+            "BR-005": "*.manage.microsoft.com",
+            "BR-006": "enterpriseregistration.windows.net",
+            "BR-007": "certauth.enterpriseregistration.windows.net",
+            "BR-008": "device.login.microsoftonline.com",
+        }
+        for rid, ns in expected.items():
+            self.assertIn(rid, emitted, f"{rid} must be emittable")
+            self.assertEqual(emitted[rid]["namespace"], ns)
+            self.assertEqual(emitted[rid]["layer"], "nrpt")
+            self.assertEqual(emitted[rid]["evidence"], "L2")
+
+    def test_resolve_encrypted_dns_flags_require_encryption_hazard(self):
+        self.assertEqual(resolve_encrypted_dns_posture(os_readable=True, os_doh_policy=3)["verdict"], "REQUIRE-ENCRYPTION-HAZARD")
+        self.assertEqual(resolve_encrypted_dns_posture(os_readable=True, os_doh_policy=1, edge_doh_mode="secure")["verdict"], "REQUIRE-ENCRYPTION-HAZARD")
+        self.assertEqual(resolve_encrypted_dns_posture(os_readable=True, os_doh_policy=1, chrome_doh_mode="SECURE")["verdict"], "REQUIRE-ENCRYPTION-HAZARD")
+
+    def test_resolve_encrypted_dns_five_states(self):
+        self.assertEqual(resolve_encrypted_dns_posture(os_readable=False, fw_readable=False)["verdict"], "UNKNOWN")
+        self.assertEqual(resolve_encrypted_dns_posture(os_readable=True, os_doh_policy=2, fw_readable=True)["verdict"], "BYPASS-OPEN")
+        self.assertEqual(resolve_encrypted_dns_posture(os_readable=True, os_doh_policy=1, fw_readable=True)["verdict"], "PARTIAL")
+        self.assertEqual(
+            resolve_encrypted_dns_posture(
+                os_readable=True, os_doh_policy=1, edge_doh_mode="off", chrome_doh_mode="off",
+                fw_readable=True, tcp_853_blocked=True, udp_853_blocked=True,
+            )["verdict"],
+            "HARDENED",
+        )
+
+    def test_containment_plan_never_emits_require_encryption_and_has_rollback(self):
+        posture = resolve_encrypted_dns_posture(os_readable=True, os_doh_policy=2, fw_readable=True)
+        steps = plan_encrypted_dns(posture)
+        self.assertEqual([s["id"] for s in steps], ["EDNS-01", "EDNS-02", "EDNS-03", "EDNS-04", "EDNS-05"])
+        for s in steps:
+            self.assertNotEqual(s["desired"], 3)
+            self.assertNotEqual(s["desired"], "secure")
+            self.assertFalse(s["irreversible"])
+            self.assertTrue(s["rollback"])
+
+    def test_containment_plan_is_empty_when_hardened(self):
+        posture = resolve_encrypted_dns_posture(
+            os_readable=True, os_doh_policy=1, edge_doh_mode="off", chrome_doh_mode="off",
+            fw_readable=True, tcp_853_blocked=True, udp_853_blocked=True,
+        )
+        self.assertEqual(plan_encrypted_dns(posture), [])
+
+    def test_poc_encrypted_dns_constants_carry_live_l2_src_tags(self):
+        for pat in (
+            r"\$script:DnsClientPolicyKey\s*=.*# SRC: R-0069",
+            r"\$script:DohPolicyProhibit\s*=\s*1\s*# SRC: R-0069",
+            r"\$script:EncryptedDnsPort\s*=\s*853\s*# SRC: R-0069",
+            r"\$script:EdgePolicyKey\s*=.*# SRC: R-0070",
+            r"\$script:ChromePolicyKey\s*=.*# SRC: R-0070",
+        ):
+            self.assertRegex(self.text, pat)
+
+    def test_poc_resolve_encrypted_dns_pins_all_five_verdicts_and_require_hazard_condition(self):
+        body = self._fn_body("Resolve-EncryptedDnsPosture")
+        self.assertIn("($osInt -eq $script:DohPolicyRequire)", body)
+        self.assertIn("($edgeNorm -eq 'secure')", body)
+        self.assertIn("($chromeNorm -eq 'secure')", body)
+        self.assertIn("if ($requireHazard) {", body)
+        self.assertIn("elseif (-not $OsPolicyReadable -and -not $FirewallReadable) {", body)
+        self.assertIn("elseif ($hardenedCount -eq 5) {", body)
+        for verdict in ("REQUIRE-ENCRYPTION-HAZARD", "UNKNOWN", "HARDENED", "PARTIAL", "BYPASS-OPEN"):
+            self.assertIn(f"'{verdict}'", body)
+
+    def test_poc_plan_sets_prohibit_and_never_assigns_require_encryption(self):
+        body = self._fn_body("Get-EncryptedDnsContainmentPlan")
+        self.assertIn("DesiredValue = $script:DohPolicyProhibit", body)
+        self.assertNotIn("DesiredValue = $script:DohPolicyRequire", body)
+        self.assertNotIn("DesiredValue = 3", body)
+        self.assertNotIn("DesiredValue = 'secure'", body)
+        self.assertIn("AntiTenant-DoT-TCP853", body)
+        self.assertIn("AntiTenant-DoQ-UDP853", body)
+        self.assertIn("Remove-NetFirewallRule -Name 'AntiTenant-DoT-TCP853'", body)
+        self.assertIn("Remove-NetFirewallRule -Name 'AntiTenant-DoQ-UDP853'", body)
+
+    def test_poc_s5_wires_encrypted_dns_audit_plan_and_residual_risk_notes(self):
+        s5_body = self.text.split("'S5' {", 1)[1].split("'S7' {", 1)[0]
+        self.assertIn("Get-EncryptedDnsPosture", s5_body)
+        self.assertIn("Get-EncryptedDnsContainmentPlan", s5_body)
+        self.assertIn("encrypted-dns-posture-audit", s5_body)
+        self.assertIn("Defender network protection derives FQDN from the TLS handshake", self._fn_body("Resolve-EncryptedDnsPosture"))
+        self.assertIn("DoH rides on TCP 443 and cannot be blocked by port", self._fn_body("Resolve-EncryptedDnsPosture"))
+
+    def test_poc_encrypted_dns_probe_is_read_only_no_writes(self):
+        body = self._fn_body("Get-EncryptedDnsPosture")
+        for mutator in ("Set-ItemProperty", "New-ItemProperty", "Remove-ItemProperty", "New-NetFirewallRule", "netsh"):
+            self.assertNotIn(mutator, body, f"read-only probe must never invoke {mutator}")
+
+    def test_calibration_pb0030_false_citation_still_falsifiable(self):
+        """§6.10 Turn 60 calibration: PB-0030 provenance oracle rejects a VALID claim that omits the host."""
+        from tests.test_block_rules import citation_problems, live_claims
+        fake_doc = {"rules": [{"id": "BR-999", "namespace": "unmentioned.example.invalid", "source": ["R-0005"], "emittable": True}]}
+        problems = citation_problems(fake_doc, live_claims())
+        self.assertTrue(problems, "PB-0030 calibration failed: unrelated VALID citation accepted")
+        self.assertIn("never mentions", problems[0][1])
+
+    def test_calibration_pb0033_both_r0006_wildcards_covered(self):
+        """§6.10 Turn 60 calibration: PB-0033 requires BOTH R-0006 wildcards (*.dm + *.manage) emittable while narrow BR-002 stays WITHDRAWN."""
+        by_id = {r["id"]: r for r in self.rules}
+        self.assertEqual(by_id["BR-002"].get("status"), "WITHDRAWN")
+        self.assertTrue(by_id["BR-004"].get("emittable"))
+        self.assertEqual(by_id["BR-004"].get("namespace"), "*.dm.microsoft.com")
+        self.assertTrue(by_id["BR-005"].get("emittable"))
+        self.assertEqual(by_id["BR-005"].get("namespace"), "*.manage.microsoft.com")
+
+
 if __name__ == "__main__":
     unittest.main()

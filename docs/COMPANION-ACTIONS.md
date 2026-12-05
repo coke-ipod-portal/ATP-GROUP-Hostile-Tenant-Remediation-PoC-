@@ -31,16 +31,58 @@ The control is tenant-side: a **Conditional Access policy** targeting the
 to **Block**. A local tool cannot do this, and a local tool that claimed to would
 be lying about its effect.
 
-Evidence level: **L2** (R-0007) — one primary Microsoft authentication-flow page
-plus one independent campaign analysis naming the same CA control. The condition
-name and portal path must be re-verified against current Entra documentation
-before an operator relies on the exact clicks; the *principle* (block the flow,
-not the URL) is what the rule set depends on.
+Evidence level: **L2** (R-0007, R-0067, R-0073) — primary Microsoft Conditional Access
+authentication-flows documentation plus independent campaign analysis. The
+condition name and portal path must be re-verified against current Entra
+documentation before an operator relies on the exact clicks; the *principle*
+(block the flow, not the URL) is what the rule set depends on.
+
+**Cloud-side verification signal (`AADSTS530036`, R-0067).** Conditional Access
+authentication-flows policies use **protocol tracking** across subsequent token
+refreshes for sessions initiated via Device Code Flow or Authentication
+Transfer. When the policy targets **all applications**, Microsoft Entra ID emits
+error **`AADSTS530036`** (*"The refresh token is invalid due to authentication
+flow checks by Conditional Access..."*) and records **`Original transfer
+method`** in Entra sign-in logs. Starting early September 2024, all-resources
+authentication-flows policies also apply to Device Registration Service (Client
+ID `01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9`). **`AADSTS530036` is strictly a
+cloud-side Entra Conditional Access signal** — local DNS/NRPT containment never
+produces it.
 
 ## 11. Re-check the endpoint list before trusting `data/block-rules.json`
 
-`BR-001` and `BR-004` are sourced from Microsoft's Intune endpoint documentation
-(R-0005, R-0006) retrieved 2026-12-04 and expiring 2027-03-04. Endpoint lists
-change. An expired claim backing a constant fails the validator by design, so a
-stale rule set will go RED rather than silently rot — but that only helps if
-someone reads the validator output.
+`BR-001` (`login.microsoftonline.com`, Endpoint Set ID 56) and `BR-004`
+(`*.dm.microsoft.com`) were sourced from Microsoft's Intune endpoint
+documentation (R-0005, R-0006) and re-verified during the Lap 4 R-Cycle on
+2026-12-04 (R-0068, expiring 2027-03-04). Microsoft notes that legacy Office 365
+Endpoint PowerShell scripts no longer return accurate Intune endpoint data —
+re-check the consolidated Microsoft Learn Intune endpoints article directly.
+R-0068 also records Endpoint Set ID 59 (`enterpriseregistration.windows.net`,
+`certauth.enterpriseregistration.windows.net`, TCP 80/443) and
+`device.login.microsoftonline.com` as the verified Entra DRS / device-auth
+endpoints. An expired claim backing a constant or emittable block rule fails
+validation by design rather than silently rotting.
+
+## 12. Post-October-2026 Secure Boot PCA 2011 expiration & WDAC pinning (`KB5132953`, `R-0075`)
+
+As of **October 19, 2026** (`KB5132953`, `R-0075`; following `KEK CA 2011` on
+June 24, 2026 and `UEFI CA 2011` on June 27, 2026), Microsoft's 2011 Secure Boot
+signing certificates have expired:
+
+- **Frozen 2011 bootloader:** existing devices continue to boot normally, but
+  the final Windows Boot Manager binaries signed with *Microsoft Windows
+  Production PCA 2011* are frozen in static binary form and will receive no
+  future security patches. All subsequent bootloader security updates require
+  *Windows UEFI CA 2023* (`R-0074`, `R-0075`).
+- **WDAC / App Control pinning hazard:** Microsoft ceased signing binaries and
+  security catalogs with PCA 2011 on October 19, 2026. Custom App Control for
+  Business (WDAC) policies or verification tooling that pin trust exclusively to
+  PCA 2011 can block updated Windows binaries — audit WDAC signer rules before
+  deploying or enforcing custom policies.
+- **Do not disable Secure Boot or factory-reset UEFI keys** as a workaround;
+  remediate via Microsoft-managed / IT-managed Secure Boot updates
+  (`AvailableUpdates = 0x5944`, monitored via `UEFICA2023Status` — never
+  `WindowsUEFICA2023Capable` or `AvailableUpdatesPolicy`, `R-0074`) and OEM BIOS
+  updates (`CVE-2026-97631` fixed in `edk2-stable202611`, OEM delivery uneven ->
+  local `PatchState` remains `UNKNOWN`, `R-0075`).
+

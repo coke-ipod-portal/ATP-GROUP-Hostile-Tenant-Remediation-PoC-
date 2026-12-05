@@ -3428,3 +3428,352 @@ class S3ExitAuditorTest(unittest.TestCase):
             self.assertNotEqual(r.returncode, 0,
                                 "an unsourced constant reached by a detector must fail the audit")
             self.assertIn("X-3", r.stdout)
+
+
+def _py_resolve_sb_events(events, log_readable=True):
+    """Python reference model mirroring Resolve-SecureBootEventSignals (S10-02).
+
+    Mirrors the exact precedence in Invoke-AdversarialTenantIR.ps1 so every
+    state and chronological ordering edge case has an executable oracle on Linux.
+    """
+    valid_ids = {1032, 1795, 1797, 1801, 1802, 1803, 1808}
+    blocker_ids = {1032, 1795, 1797, 1802, 1803}
+    res = {
+        "LogReadable": log_readable,
+        "EventCount": 0,
+        "MatchedIds": [],
+        "LatestEventId": None,
+        "AppliedSeen": False,
+        "PendingSeen": False,
+        "BitLockerBlocked": False,
+        "ActiveBlockers": [],
+        "HistoricalErrors": [],
+        "SignalVerdict": "UNKNOWN",
+    }
+    if log_readable is not True:
+        return res
+
+    from datetime import datetime, timezone
+    norm = []
+    for seq, ev in enumerate(events or []):
+        if ev is None:
+            continue
+        eid = ev.get("Id")
+        if eid is None or int(eid) not in valid_ids:
+            continue
+        eid = int(eid)
+        tc = ev.get("TimeCreated")
+        if isinstance(tc, str) and tc.strip():
+            dt = datetime.fromisoformat(tc.replace("Z", "+00:00"))
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            sort_key = int(dt.timestamp() * 1_000_000)
+        elif isinstance(tc, (int, float)):
+            sort_key = int(tc)
+        else:
+            sort_key = seq
+        norm.append((sort_key, seq, eid))
+
+    if not norm:
+        res["SignalVerdict"] = "NO-EVENTS"
+        return res
+
+    norm.sort(key=lambda x: (x[0], x[1]))
+    res["EventCount"] = len(norm)
+    res["MatchedIds"] = sorted({x[2] for x in norm})
+    res["LatestEventId"] = norm[-1][2]
+
+    latest_applied_pos, latest_applied_key = -1, -1
+    latest_pending_pos, latest_pending_key = -1, -1
+    for idx, (sk, _seq, eid) in enumerate(norm):
+        if eid == 1808:
+            latest_applied_pos, latest_applied_key = idx, sk
+        elif eid == 1801:
+            latest_pending_pos, latest_pending_key = idx, sk
+
+    res["AppliedSeen"] = latest_applied_pos >= 0
+    res["PendingSeen"] = latest_pending_pos >= 0
+
+    active, hist = set(), set()
+    for idx, (sk, _seq, eid) in enumerate(norm):
+        before_applied = latest_applied_pos >= 0 and (
+            sk < latest_applied_key or (sk == latest_applied_key and idx < latest_applied_pos)
+        )
+        if eid in blocker_ids:
+            (hist if before_applied else active).add(eid)
+        elif eid == 1801 and before_applied:
+            hist.add(eid)
+
+    res["ActiveBlockers"] = sorted(active)
+    res["HistoricalErrors"] = sorted(hist)
+
+    if 1032 in res["ActiveBlockers"]:
+        res["BitLockerBlocked"] = True
+        res["SignalVerdict"] = "BLOCKED-BITLOCKER"
+    elif res["ActiveBlockers"]:
+        res["SignalVerdict"] = "BLOCKED-FIRMWARE-OR-PREREQ"
+    elif res["AppliedSeen"] and (
+        latest_pending_pos < 0
+        or latest_pending_key < latest_applied_key
+        or (latest_pending_key == latest_applied_key and latest_pending_pos < latest_applied_pos)
+    ):
+        res["SignalVerdict"] = "APPLIED"
+    else:
+        res["SignalVerdict"] = "NOT-YET-APPLIED"
+    return res
+
+
+def _strip_comments_and_strings(ps_text: str) -> str:
+    """Strip <#...#> blocks, # line comments, and single/double-quoted literals (PB-0119)."""
+    out = []
+    i, n = 0, len(ps_text)
+    while i < n:
+        ch = ps_text[i]
+        if ch == "<" and i + 1 < n and ps_text[i + 1] == "#":
+            end = ps_text.find("#>", i + 2)
+            i = n if end == -1 else end + 2
+        elif ch == "#":
+            nl = ps_text.find("\n", i)
+            i = n if nl == -1 else nl
+        elif ch == "'":
+            i += 1
+            while i < n:
+                if ps_text[i] == "'":
+                    if i + 1 < n and ps_text[i + 1] == "'":
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+            out.append("''")
+        elif ch == '"':
+            i += 1
+            while i < n:
+                if ps_text[i] == "`" and i + 1 < n:
+                    i += 2
+                    continue
+                if ps_text[i] == '"':
+                    i += 1
+                    break
+                i += 1
+            out.append('""')
+        else:
+            out.append(ch)
+            i += 1
+    return "".join(out)
+
+
+class SecureBootEventSignalTest(unittest.TestCase):
+    """S10-02: Secure Boot TPM-WMI event-log signal audit & BitLocker warning (L4-01).
+
+    Pins KB5016061 provider naming (TPM-WMI, not Microsoft-Windows-TPM-WMI),
+    chronological precedence (1801 before 1808 is historical, 1032/1797 after
+    1808 is active), NoMatchingEventsFound vs unreadable log separation,
+    strict read-only cmdlet discipline, and all six state fixtures.
+    """
+
+    @classmethod
+    def setUpClass(cls):
+        cls.src = POC.read_text(encoding="utf-8")
+        cls.reducer = function_body(cls.src, "Resolve-SecureBootEventSignals")
+        cls.reducer_code = strip_comments(cls.reducer)
+        cls.collector = function_body(cls.src, "Get-SecureBootEventLogState")
+        cls.collector_code = strip_comments(cls.collector)
+        j = cls.src.index("'S10' {")
+        cls.seg = cls.src[j:cls.src.index("'S5' {", j)]
+        cls.seg_code = strip_comments(cls.seg)
+
+    # ---- 1. per-state fixture oracle (all 6 states + chronological edge cases) ----
+
+    def test_fixture_unreadable_log_is_unknown_never_clean(self):
+        r = _py_resolve_sb_events([], log_readable=False)
+        self.assertEqual(r["SignalVerdict"], "UNKNOWN")
+        self.assertFalse(r["AppliedSeen"])
+
+    def test_fixture_readable_empty_or_unrelated_log_is_no_events(self):
+        r = _py_resolve_sb_events([{"Id": 7036, "TimeCreated": "2026-12-01T00:00:00Z"}], log_readable=True)
+        self.assertEqual(r["SignalVerdict"], "NO-EVENTS")
+        self.assertEqual(r["EventCount"], 0)
+
+    def test_fixture_1801_preceding_1808_is_applied_and_1801_is_historical(self):
+        events = [
+            {"Id": 1801, "TimeCreated": "2026-12-01T01:00:00Z"},
+            {"Id": 1808, "TimeCreated": "2026-12-02T01:00:00Z"},
+        ]
+        r = _py_resolve_sb_events(events, log_readable=True)
+        self.assertEqual(r["SignalVerdict"], "APPLIED")
+        self.assertEqual(r["ActiveBlockers"], [])
+        self.assertEqual(r["HistoricalErrors"], [1801])
+
+    def test_fixture_1801_alone_is_not_yet_applied(self):
+        events = [{"Id": 1801, "TimeCreated": "2026-12-02T01:00:00Z"}]
+        r = _py_resolve_sb_events(events, log_readable=True)
+        self.assertEqual(r["SignalVerdict"], "NOT-YET-APPLIED")
+        self.assertEqual(r["ActiveBlockers"], [])
+
+    def test_fixture_1032_after_1808_is_blocked_bitlocker(self):
+        events = [
+            {"Id": 1808, "TimeCreated": "2026-12-01T01:00:00Z"},
+            {"Id": 1032, "TimeCreated": "2026-12-03T01:00:00Z"},
+        ]
+        r = _py_resolve_sb_events(events, log_readable=True)
+        self.assertEqual(r["SignalVerdict"], "BLOCKED-BITLOCKER")
+        self.assertTrue(r["BitLockerBlocked"])
+        self.assertEqual(r["ActiveBlockers"], [1032])
+
+    def test_fixture_1797_after_1808_is_blocked_firmware_or_prereq(self):
+        events = [
+            {"Id": 1808, "TimeCreated": "2026-12-01T01:00:00Z"},
+            {"Id": 1797, "TimeCreated": "2026-12-03T01:00:00Z"},
+        ]
+        r = _py_resolve_sb_events(events, log_readable=True)
+        self.assertEqual(r["SignalVerdict"], "BLOCKED-FIRMWARE-OR-PREREQ")
+        self.assertFalse(r["BitLockerBlocked"])
+        self.assertEqual(r["ActiveBlockers"], [1797])
+
+    def test_fixture_1032_outranks_firmware_blocker_when_both_active(self):
+        events = [
+            {"Id": 1802, "TimeCreated": "2026-12-02T01:00:00Z"},
+            {"Id": 1032, "TimeCreated": "2026-12-02T02:00:00Z"},
+        ]
+        r = _py_resolve_sb_events(events, log_readable=True)
+        self.assertEqual(r["SignalVerdict"], "BLOCKED-BITLOCKER")
+        self.assertEqual(r["ActiveBlockers"], [1032, 1802])
+
+    def test_fixture_earlier_1795_resolved_by_newer_1808_is_historical(self):
+        events = [
+            {"Id": 1795, "TimeCreated": "2026-11-01T01:00:00Z"},
+            {"Id": 1808, "TimeCreated": "2026-12-01T01:00:00Z"},
+        ]
+        r = _py_resolve_sb_events(events, log_readable=True)
+        self.assertEqual(r["SignalVerdict"], "APPLIED")
+        self.assertEqual(r["ActiveBlockers"], [])
+        self.assertEqual(r["HistoricalErrors"], [1795])
+
+    # ---- 2. PowerShell source & constant traceability guards ----
+
+    def test_provider_is_tpm_wmi_not_microsoft_windows_tpm_wmi(self):
+        # R-0060: KB5016061 logs under Event source TPM-WMI; filtering on
+        # Microsoft-Windows-TPM-WMI silently returns zero events on Windows.
+        m = re.search(r"^\$script:SecureBootEventProvider\s*=\s*'([^']+)'(.*)$",
+                      self.src, re.MULTILINE)
+        self.assertIsNotNone(m, "SecureBootEventProvider constant missing")
+        self.assertEqual(m.group(1), "TPM-WMI")
+        self.assertIn("# SRC: R-0060", m.group(2))
+        log_m = re.search(r"^\$script:SecureBootEventLogName\s*=\s*'([^']+)'(.*)$",
+                          self.src, re.MULTILINE)
+        self.assertIsNotNone(log_m)
+        self.assertEqual(log_m.group(1), "System")
+        self.assertIn("# SRC: R-0060", log_m.group(2))
+
+    def test_all_seven_contract_event_ids_are_cataloged_and_sourced(self):
+        expected = {1032, 1795, 1797, 1801, 1802, 1803, 1808}
+        m = re.search(r"^\$script:SecureBootEventIds\s*=\s*@\(([^)]+)\)(.*)$",
+                      self.src, re.MULTILINE)
+        self.assertIsNotNone(m)
+        got = {int(x.strip()) for x in m.group(1).split(",")}
+        self.assertEqual(got, expected, "all 7 §8 S10 event IDs must be queried")
+        self.assertIn("# SRC: R-0060", m.group(2))
+        cat_m = re.search(r"\$script:SecureBootEventCatalog\s*=\s*@\{([^}]+)\}", self.src, re.DOTALL)
+        self.assertIsNotNone(cat_m)
+        cat_ids = {int(x) for x in re.findall(r"(?m)^\s*(\d{4})\s*=", cat_m.group(1))}
+        self.assertEqual(cat_ids, expected, "every queried event ID must have a catalog description")
+
+    def test_no_matching_events_is_distinguished_from_unreadable_log(self):
+        # PB-0079: -ErrorAction SilentlyContinue hides Access Denied; catching
+        # everything as unreadable hides empty logs. Only NoMatchingEventsFound*
+        # may map to $logReadable = $true inside catch.
+        self.assertIn("-ErrorAction Stop", self.collector_code)
+        self.assertNotIn("SilentlyContinue", self.collector_code)
+        m = re.search(
+            r"if\s*\(\s*\$_\.FullyQualifiedErrorId\s*-like\s*'NoMatchingEventsFound\*'\s*\)\s*\{([^}]*)\}\s*else\s*\{([^}]*)\}",
+            self.collector_code, re.DOTALL,
+        )
+        self.assertIsNotNone(m, "catch must split NoMatchingEventsFound* from other errors")
+        self.assertIn("$logReadable = $true", m.group(1))
+        self.assertIn("$logReadable = $false", m.group(2))
+        self.assertIn("$readErrors +=", m.group(2))
+
+    def test_condition_to_verdict_mapping_in_ps_reducer(self):
+        # PB-0117 / V-113: bind each condition directly to its verdict assignment.
+        mappings = [
+            (r"if\s*\(\s*\$true\s*-ne\s*\$LogReadable\s*\)\s*\{[^}]*\$r\.SignalVerdict\s*=\s*'UNKNOWN'",
+             "unreadable log must assign UNKNOWN"),
+            (r"if\s*\(\s*@\(\$normalized\)\.Count\s*-eq\s*0\s*\)\s*\{[^}]*\$r\.SignalVerdict\s*=\s*'NO-EVENTS'",
+             "zero matched events must assign NO-EVENTS"),
+            (r"if\s*\(\s*\$r\.ActiveBlockers\s*-contains\s*1032\s*\)\s*\{[^}]*\$r\.BitLockerBlocked\s*=\s*\$true[^}]*\$r\.SignalVerdict\s*=\s*'BLOCKED-BITLOCKER'",
+             "active 1032 must set BitLockerBlocked and BLOCKED-BITLOCKER"),
+            (r"elseif\s*\(\s*@\(\$r\.ActiveBlockers\)\.Count\s*-gt\s*0\s*\)\s*\{[^}]*\$r\.SignalVerdict\s*=\s*'BLOCKED-FIRMWARE-OR-PREREQ'",
+             "other active blockers must assign BLOCKED-FIRMWARE-OR-PREREQ"),
+            (r"elseif\s*\(\s*\$r\.AppliedSeen\s*-and\s*\(\$latestPendingPos\s*-lt\s*0\s*-or\s*\$latestPendingKey\s*-lt\s*\$latestAppliedKey\s*-or\s*\([^)]*\)\)\s*\)\s*\{[^}]*\$r\.SignalVerdict\s*=\s*'APPLIED'",
+             "1808 without newer 1801/blocker must assign APPLIED"),
+            (r"else\s*\{\s*\$r\.SignalVerdict\s*=\s*'NOT-YET-APPLIED'",
+             "fallback pending 1801 must assign NOT-YET-APPLIED"),
+        ]
+        for pat, msg in mappings:
+            self.assertRegex(self.reducer_code, pat, msg)
+
+    def test_strictly_before_applied_separates_historical_from_active(self):
+        # Ensures an older 1801 or 1795 before a newer 1808 lands in histSet,
+        # never activeSet.
+        m = re.search(
+            r"if\s*\(\s*\$strictlyBeforeApplied\s*\)\s*\{([^}]*)\}\s*else\s*\{([^}]*)\}",
+            self.reducer_code, re.DOTALL,
+        )
+        self.assertIsNotNone(m, "blocker split on $strictlyBeforeApplied missing")
+        self.assertIn("$histSet +=", m.group(1))
+        self.assertNotIn("$activeSet +=", m.group(1))
+        self.assertIn("$activeSet +=", m.group(2))
+
+    def test_collector_and_s10_are_read_only_with_zero_bitlocker_or_uefi_mutations(self):
+        # PB-0119: strip comments AND string literals before checking cmdlets.
+        stripped_collector = _strip_comments_and_strings(self.collector)
+        body = stripped_collector.split("{", 1)[1]
+        cmdlets = set(re.findall(r"\b(?:Get|Set|New|Remove|Suspend|Disable|Enable|Reset|Clear|Add)-[A-Za-z]+\b", body))
+        self.assertEqual(cmdlets, {"Get-WinEvent"},
+                         f"collector must call ONLY Get-WinEvent, got {cmdlets}")
+
+        combined = _strip_comments_and_strings(self.reducer + "\n" + self.collector + "\n" + self.seg)
+        for banned in ("Manage-bde", "Suspend-BitLocker", "Disable-BitLocker",
+                       "Remove-BitLockerKeyProtector", "Set-SecureBootUEFI",
+                       "Reset-SecureBootUEFI", "Clear-EventLog", "wevtutil"):
+            self.assertNotIn(banned.lower(), combined.lower(),
+                             f"prohibited mutating command {banned} reachable in S10")
+
+    def test_s10_phase_renders_events_bitlocker_warning_and_health_ui_caveat(self):
+        self.assertIn("$sbEvents = Get-SecureBootEventLogState", self.seg_code)
+        printed = "\n".join(l for l in self.seg.splitlines() if "Write-Output" in l)
+        for field in ("sbEvents.LogReadable", "sbEvents.LatestEventId",
+                      "sbEvents.ActiveBlockers", "sbEvents.SignalVerdict",
+                      "sbEvents.BitLockerWarning"):
+            self.assertIn(field, printed, f"{field} must reach operator output")
+        self.assertIn("green checkmark", printed.lower(),
+                      "§8 S10: health UI green-checkmark caveat must be printed")
+        self.assertRegex(
+            self.seg_code,
+            r"action\s*=\s*'secure-boot-event-log-audit';[^\n]*\n\s*irreversible\s*=\s*\$false",
+            "S10 event-log audit must journal as read-only (irreversible=$false)",
+        )
+
+    def test_s10_exit_clause_is_satisfied_across_all_four_conjuncts(self):
+        # §8 S10 EXIT: (1) raw servicing values, (2) event IDs, (3) explicit
+        # rotation-state UNKNOWN degradation path, (4) per-state fixtures.
+        sb_fn = strip_comments(function_body(self.src, "Get-SecureBootTrustChainState"))
+        self.assertIn("UEFICA2023Status", sb_fn)
+        self.assertIn("$r.RotationVerdict = 'UNKNOWN'", sb_fn)
+        self.assertIn("$script:SecureBootEventIds", self.collector_code)
+        # Verify our fixture methods actually cover all 6 event verdicts
+        verdicts = {
+            _py_resolve_sb_events([], log_readable=False)["SignalVerdict"],
+            _py_resolve_sb_events([], log_readable=True)["SignalVerdict"],
+            _py_resolve_sb_events([{"Id": 1808}], log_readable=True)["SignalVerdict"],
+            _py_resolve_sb_events([{"Id": 1801}], log_readable=True)["SignalVerdict"],
+            _py_resolve_sb_events([{"Id": 1032}], log_readable=True)["SignalVerdict"],
+            _py_resolve_sb_events([{"Id": 1795}], log_readable=True)["SignalVerdict"],
+        }
+        self.assertEqual(
+            verdicts,
+            {"UNKNOWN", "NO-EVENTS", "APPLIED", "NOT-YET-APPLIED",
+             "BLOCKED-BITLOCKER", "BLOCKED-FIRMWARE-OR-PREREQ"},
+        )
+

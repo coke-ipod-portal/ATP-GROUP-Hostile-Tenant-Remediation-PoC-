@@ -274,3 +274,238 @@ class StabilizationMandateTest(unittest.TestCase):
         # a hand-written turnlog row could carry a string; it must not raise
         s = self._snap({"total": "4"}, {})
         self.assertFalse(s["stabilization_mandated"])
+
+
+class RecordsParityTest(unittest.TestCase):
+    """V-109 parity guards on validation/records.json (PB-0122, G-096).
+
+    Exercises verify_records() against a disposable temporary workspace copy so
+    the live repository is never mutated (PB-0011, V-096).
+    """
+
+    def _run_v109(self, mutate_fn):
+        import hashlib
+        import shutil
+        import tempfile
+        import validate as val  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            for rel in (
+                "Invoke-AdversarialTenantIR.ps1",
+                "agent/RESEARCH.jsonl",
+                "agent/GUARDS.json",
+                "data/block-rules.json",
+                "docs/s1-coverage.json",
+                "docs/RUNBOOK-LAB.md",
+                "tools/validate.py",
+                "tools/playbook.py",
+                "tools/journal.py",
+                "tools/state.py",
+            ):
+                dst = tmp / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(ROOT / rel, dst)
+            shutil.copytree(ROOT / "tests", tmp / "tests")
+
+            poc_raw = (tmp / "Invoke-AdversarialTenantIR.ps1").read_bytes()
+            impl, stub = val._poc_phase_registry(poc_raw.decode("utf-8"))
+            guards = json.loads((tmp / "agent/GUARDS.json").read_text(encoding="utf-8"))["guards"]
+            real_tests = sum(
+                len(__import__("re").findall(r"^\s+def test_", f.read_text(encoding="utf-8"), __import__("re").MULTILINE))
+                for f in sorted((tmp / "tests").glob("*.py"))
+            )
+            data = {
+                "guards": {g["id"]: g["status"] for g in guards},
+                "guards_summary": {"PASSING": sum(1 for g in guards if g["status"] == "PASSING")},
+                "implementation": {"implemented_phases": impl, "stub_phases": stub},
+                "runtime": {
+                    "po_c_sha256": hashlib.sha256(poc_raw).hexdigest(),
+                    "po_c_bytes": len(poc_raw),
+                    "po_c_lines": len(poc_raw.decode("utf-8").splitlines()),
+                    "research_sha256": hashlib.sha256((tmp / "agent/RESEARCH.jsonl").read_bytes()).hexdigest(),
+                    "block_rules_sha256": hashlib.sha256((tmp / "data/block-rules.json").read_bytes()).hexdigest(),
+                    "s1_coverage_sha256": hashlib.sha256((tmp / "docs/s1-coverage.json").read_bytes()).hexdigest(),
+                    "runbook_sha256": hashlib.sha256((tmp / "docs/RUNBOOK-LAB.md").read_bytes()).hexdigest(),
+                    "validator_sha256": hashlib.sha256((tmp / "tools/validate.py").read_bytes()).hexdigest(),
+                    "merger_sha256": hashlib.sha256((tmp / "tools/playbook.py").read_bytes()).hexdigest(),
+                    "journal_tool_sha256": hashlib.sha256((tmp / "tools/journal.py").read_bytes()).hexdigest(),
+                    "state_tool_sha256": hashlib.sha256((tmp / "tools/state.py").read_bytes()).hexdigest(),
+                    "check_count": 1,
+                    "check_split": {"pass": 1, "fail": 0, "not_run": 0},
+                    "test_suite": {"count": real_tests, "result": "OK"},
+                    "guards_summary": {"PASSING": sum(1 for g in guards if g["status"] == "PASSING")},
+                },
+            }
+            mutate_fn(data)
+            rec_path = tmp / "validation" / "records.json"
+            rec_path.parent.mkdir(parents=True, exist_ok=True)
+            rec_path.write_text(json.dumps(data, indent=2), encoding="utf-8")
+
+            rep = val.Report()
+            val.verify_records(rep, root=tmp)
+            self.assertEqual(len(rep.results), 1)
+            return rep.results[0]
+
+    def test_poc_phase_registry_parser_distinguishes_true_and_false(self):
+        import validate as val  # noqa: E402
+        sample = "\n".join([
+            "# [pscustomobject]@{ Id = 'FAKE'; Implemented = $true }",
+            "    [pscustomobject]@{ Id = 'S1'; Name = 'x'; Implemented = $true }",
+            "    [pscustomobject]@{ Id = 'S4'; Name = 'y'; Implemented = $false }",
+        ])
+        impl, stub = val._poc_phase_registry(sample)
+        self.assertEqual(impl, ["S1"])
+        self.assertEqual(stub, ["S4"])
+
+    def test_clean_baseline_passes_v109(self):
+        res = self._run_v109(lambda d: None)
+        self.assertEqual(res.status, "PASS", res.detail)
+
+    def test_dict_test_suite_count_mismatch_fails(self):
+        res = self._run_v109(lambda d: d["runtime"].update({"test_suite": {"count": 1, "result": "OK"}}))
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("test_suite claims 1", res.detail)
+
+    def test_stale_implemented_phases_fails(self):
+        res = self._run_v109(lambda d: d["implementation"].update({"implemented_phases": ["S7"]}))
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("implemented_phases", res.detail)
+
+    def test_stale_poc_bytes_and_tool_digest_fail(self):
+        def mutate(d):
+            d["runtime"]["po_c_bytes"] -= 1
+            d["runtime"]["state_tool_sha256"] = "0" * 64
+        res = self._run_v109(mutate)
+        self.assertEqual(res.status, "FAIL")
+        self.assertIn("state_tool_sha256", res.detail)
+        self.assertIn("po_c_bytes", res.detail)
+
+
+class ReadmeSurfaceParityTest(unittest.TestCase):
+    """Guard README.md surface-table parity against $script:PhaseRegistry and §9.1/§11.1 notices (PB-0132 / G-106)."""
+
+    def _surface_rows(self) -> dict[str, str]:
+        import re
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        rows: dict[str, str] = {}
+        for line in text.splitlines():
+            m = re.match(r"^\|\s*(S\d+)\s*—\s*[^|]+\|\s*([^|]+)\|", line)
+            if m:
+                rows[m.group(1)] = m.group(2).strip()
+        return rows
+
+    def test_every_poc_phase_has_a_readme_surface_row(self):
+        import validate as val  # noqa: E402
+        poc_text = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        impl, stub = val._poc_phase_registry(poc_text)
+        rows = self._surface_rows()
+        for phase in impl + stub:
+            self.assertIn(phase, rows, f"README.md surface status table is missing row for {phase}")
+
+    def test_implemented_phases_not_described_as_stubs_in_readme(self):
+        import validate as val  # noqa: E402
+        poc_text = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        impl, _ = val._poc_phase_registry(poc_text)
+        rows = self._surface_rows()
+        for phase in impl:
+            desc = rows[phase].lower()
+            self.assertNotIn("declared stub", desc, f"{phase} is Implemented=$true in PoC but marked stub in README.md")
+            self.assertNotIn("implemented = $false", desc, f"{phase} is Implemented=$true in PoC but says $false in README.md")
+
+    def test_stub_phases_not_claimed_implemented_in_readme(self):
+        import validate as val  # noqa: E402
+        poc_text = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        _, stub = val._poc_phase_registry(poc_text)
+        rows = self._surface_rows()
+        for phase in stub:
+            desc = rows[phase].lower()
+            self.assertIn("stub", desc, f"{phase} is Implemented=$false in PoC but README.md omits stub status")
+            self.assertNotIn("exit met", desc, f"{phase} is Implemented=$false in PoC but README.md claims EXIT MET")
+
+    def test_readme_preserves_attribution_gplv3_and_linux_caveat(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "My name (Alex Eska) is a pseudonym -  my real name is not shared for for privacy purposes - everything else is real.",
+            text,
+        )
+        self.assertIn("GPLv3", text)
+        self.assertIn(
+            "Linux sandbox results do not establish Windows PowerShell, DISM, firmware, UEFI\nvariable, hardware, or boot behavior.",
+            text,
+        )
+
+    def test_readme_preserves_zero_outbound_and_dfci_hazard(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        norm = " ".join(text.split())
+        self.assertIn("zero outbound network calls", norm)
+        self.assertIn("Deleting an Intune DFCI profile or removing a device from its group does **not** unlock firmware.", norm)
+
+
+class Lap5WrapParityTest(unittest.TestCase):
+    """S9 Lap 5 wrap & Lap 6 rollover invariants (PB-0141 / G-115)."""
+
+    def test_every_archive_pointer_in_maintenance_exists_and_is_nonempty(self):
+        import re
+        text = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
+        self.assertIn("## ARCHIVE", text)
+        archive_sec = text.split("## ARCHIVE", 1)[1]
+        paths = re.findall(r"`(archive/[A-Za-z0-9._-]+)`", archive_sec)
+        self.assertIn("archive/MAINTENANCE-lap-5.md", paths)
+        self.assertIn("archive/MAINTENANCE-lap-5-turn59-63-drift-roll.md", paths)
+        for rel in paths:
+            if "*" in rel:
+                continue
+            target = ROOT / rel
+            self.assertTrue(target.is_file(), f"missing archived file referenced in MAINTENANCE.md: {rel}")
+            self.assertGreater(target.stat().st_size, 100, f"archive file unexpectedly tiny: {rel}")
+
+    def test_zero_unguarded_active_playbook_entries(self):
+        pb = [
+            json.loads(l)
+            for l in (ROOT / "agent" / "PLAYBOOK.jsonl").read_text(encoding="utf-8").splitlines()
+            if l.strip()
+        ]
+        guards = json.loads((ROOT / "agent" / "GUARDS.json").read_text(encoding="utf-8"))["guards"]
+        guarded_pids = {g.get("pid") for g in guards if g.get("pid")}
+        unguarded = [
+            e["pid"]
+            for e in pb
+            if e.get("status") == "ACTIVE"
+            and not str(e.get("guard", "")).strip()
+            and e["pid"] not in guarded_pids
+        ]
+        self.assertEqual(unguarded, [], f"ACTIVE playbook entries without a guard: {unguarded}")
+
+    def test_zero_stub_phases_and_null_lab_attestation_in_records_and_maintenance(self):
+        rec = json.loads((ROOT / "validation" / "records.json").read_text(encoding="utf-8"))
+        self.assertEqual(rec["implementation"]["stub_phases"], [])
+        self.assertEqual(len(rec["implementation"]["implemented_phases"]), 8)
+        self.assertIsNone(rec["lab_attestation"])
+        maint = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
+        self.assertIn("ALL 8 PHASES", maint)
+        self.assertIn("0 stub phases", maint)
+
+    def test_readme_documents_kb5132953_and_s5_s6_exit_ready_parity(self):
+        norm = " ".join((ROOT / "README.md").read_text(encoding="utf-8").split())
+        self.assertIn("KB5132953", norm)
+        self.assertIn("R-0075", norm)
+        self.assertIn("frozen 2011 bootloaders", norm)
+        self.assertIn("WDAC", norm)
+        self.assertIn("§8 S5 EXIT READY", norm)
+        self.assertIn("§8 S6 EXIT READY", norm)
+
+    def test_handoff_names_lap6_next_action_and_stays_under_20_lines(self):
+        lines = (ROOT / "HANDOFF.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 20)
+        joined = "\n".join(lines)
+        self.assertIn("Lap 6", joined)
+        self.assertIn("L6-01", joined)
+
+    def test_maintenance_seeds_all_five_lap6_items(self):
+        maint = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
+        self.assertIn("## PLAN-THIS-LAP (Lap 6", maint)
+        for item in ("L6-01", "L6-02", "L6-03", "L6-04", "L6-05"):
+            self.assertIn(item, maint, f"MAINTENANCE.md missing Lap 6 item {item}")
+
+

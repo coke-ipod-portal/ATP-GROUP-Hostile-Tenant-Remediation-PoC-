@@ -2275,9 +2275,14 @@ $script:PhaseRegistry = @(
     # S10 is Implemented=$true and READ-ONLY: it reads servicing values and the
     # Secure Boot ban on key-store writes (CI-5) means there is no mutating path.
     [pscustomobject]@{ Id = 'S10'; Name = 'Secure Boot trust-chain currency'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
-    [pscustomobject]@{ Id = 'S4';  Name = 'BIOS auth, TPM, BitLocker safety'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $false }
+    # S4-01 is Implemented=$true and READ-ONLY: BitLocker-first protector inventory,
+    # escrow guidance, and firmware-change risk warning. Never modifies protectors or TPM.
+    [pscustomobject]@{ Id = 'S4';  Name = 'BitLocker safety & protector audit (read-only; TPM/BIOS queued L4-03)'; Mutating = $false; Irreversible = $false; Firmware = $true;  Implemented = $true }
     [pscustomobject]@{ Id = 'S5';  Name = 'Network containment (NRPT, firewall, DoH)'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $true }
-    [pscustomobject]@{ Id = 'S6';  Name = 'Persistent watch, post-reboot evidence'; Mutating = $true; Irreversible = $false; Firmware = $false; Implemented = $false }
+    # S6-01 is Implemented=$true and READ-ONLY: post-reboot evidence diff,
+    # re-enrollment diagnostic audit, L2-backed rogue-device pattern matcher,
+    # and opt-in bounded watch-task plan (never creates tasks without -WhatIf & confirmation).
+    [pscustomobject]@{ Id = 'S6';  Name = 'Post-reboot evidence & bounded watch plan (read-only)'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $true }
     [pscustomobject]@{ Id = 'S7';  Name = 'Journal, binding, rollback coordination'; Mutating = $false; Irreversible = $false; Firmware = $false; Implemented = $true }
 )
 
@@ -2582,6 +2587,57 @@ $script:DeviceLinkNamespace = '{B3DE75DA-819C-4FD5-9F01-C3D49E8CBBD7}'   # SRC: 
 $script:SecureBootServicingKey = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot\Servicing'  # SRC: R-0037
 $script:SecureBootParentKey    = 'HKLM:\SYSTEM\CurrentControlSet\Control\SecureBoot'            # SRC: R-0037
 $script:UefiCa2023StatusExpected = @('NotStarted', 'InProgress', 'Updated')                        # SRC: R-0037
+
+# S10 event-log signals (KB5016061): Event log is System and Event source /
+# ProviderName is TPM-WMI (NOT Microsoft-Windows-TPM-WMI - filtering on the
+# wrong provider silently returns zero events).  # SRC: R-0060
+$script:SecureBootEventLogName    = 'System'                                            # SRC: R-0060
+$script:SecureBootEventProvider   = 'TPM-WMI'                                           # SRC: R-0060
+$script:SecureBootEventMaxRead    = 100                                                 # SRC: R-0060
+$script:SecureBootEventIds        = @(1032, 1795, 1797, 1801, 1802, 1803, 1808)         # SRC: R-0060
+$script:SecureBootEventBlockerIds = @(1032, 1795, 1797, 1802, 1803)                     # SRC: R-0060, R-0061
+$script:SecureBootEventCatalog    = @{
+    1808 = 'applied (2023 certificates and 2023-signed boot manager applied)'           # SRC: R-0060
+    1801 = 'not yet applied to firmware (Level=Error; routinely precedes 1808)'         # SRC: R-0060
+    1795 = 'firmware returned an error writing DB, DBX, or KEK'                         # SRC: R-0060
+    1802 = 'blocked due to known firmware issue on device'                              # SRC: R-0060
+    1803 = 'no PK-signed KEK found for device'                                          # SRC: R-0060
+    1032 = 'blocked because BitLocker configuration would enter recovery'               # SRC: R-0061
+    1797 = 'PCA 2011 DBX revocation refused (Windows UEFI CA 2023 absent from DB)'      # SRC: R-0060
+}                                                                                       # SRC: R-0060, R-0061
+
+# S4-01 BitLocker-first read-only audit constants (Microsoft Learn operations-guide
+# & Win32_EncryptableVolume). Use Get-CimInstance only; never emit RecoveryPassword digits.
+$script:BitLockerCimNamespace           = 'Root\CIMV2\Security\MicrosoftVolumeEncryption'  # SRC: R-0062
+$script:BitLockerCimClass               = 'Win32_EncryptableVolume'                        # SRC: R-0062
+$script:BitLockerRedactionLabel         = 'BitLockerRecoveryPassword'                      # SRC: R-0063
+$script:BitLockerCimProtectorTypeMap    = @{
+    0  = 'Unknown'            # SRC: R-0062
+    1  = 'Tpm'                # SRC: R-0062
+    2  = 'ExternalKey'        # SRC: R-0062
+    3  = 'RecoveryPassword'   # SRC: R-0062
+    4  = 'TpmPin'             # SRC: R-0062
+    5  = 'TpmStartupKey'      # SRC: R-0062
+    6  = 'TpmPinStartupKey'   # SRC: R-0062
+    7  = 'PublicKey'          # SRC: R-0062
+    8  = 'Password'           # SRC: R-0062
+    9  = 'TpmCertificate'     # SRC: R-0062
+    10 = 'CngOrSid'           # SRC: R-0062
+}                                                                                          # SRC: R-0062
+$script:BitLockerTpmProtectorTypes      = @('Tpm', 'TpmPin', 'TpmStartupKey', 'TpmPinStartupKey', 'TpmCertificate', 'TpmNetworkKey')  # SRC: R-0062
+$script:BitLockerRecoveryProtectorTypes = @('RecoveryPassword', 'NumericalPassword', 'ExternalKey')                                    # SRC: R-0062, R-0063
+
+# S4-02 TPM ownership/state & vendor BIOS WMI interface read-only audit constants
+# (Microsoft Learn Get-Tpm / Win32_Tpm; osquery wmi_bios_info.cpp & Fleet OEM guides).
+$script:TpmCimNamespace            = 'Root\CIMV2\Security\MicrosoftTpm'  # SRC: R-0064
+$script:TpmCimClass                = 'Win32_Tpm'                         # SRC: R-0064
+$script:TpmOwnerAuthRedactionLabel = 'TpmOwnerAuth'                      # SRC: R-0064
+$script:VendorBiosWmiInterfaces    = @(
+    @{ Vendor = 'HP';          Namespace = 'root\hp\instrumentedBIOS';           ClassName = 'HP_BiosSetting'       }  # SRC: R-0065
+    @{ Vendor = 'Lenovo';      Namespace = 'root\wmi';                           ClassName = 'Lenovo_BiosSetting'   }  # SRC: R-0065
+    @{ Vendor = 'Dell';        Namespace = 'root\dcim\sysman\biosattributes';    ClassName = 'EnumerationAttribute' }  # SRC: R-0065
+    @{ Vendor = 'Dell-Legacy'; Namespace = 'root\dcim\sysman';                   ClassName = 'DCIM_BIOSEnumeration' }  # SRC: R-0065
+)                                                                        # SRC: R-0065
 
 $script:DfciNamespaceSettings         = '{D41C8C24-3F5E-4EF4-8FDD-073E1866CD01}'  # SRC: R-0036
 $script:DfciNamespacePermission       = '{3A9777EA-0D9F-4B65-9EF3-7CAA7C41994B}'  # SRC: R-0036
@@ -3100,6 +3156,1004 @@ function Get-SecureBootTrustChainState {
             $(if ($null -ne $r.ConfidenceLevel) { $r.ConfidenceLevel } else { 'absent' }))
     }
     return $r
+}
+
+function Resolve-SecureBootEventSignals {
+    <#
+      S10-02: pure chronological reducer over System/TPM-WMI Secure Boot update
+      events (1808, 1801, 1795, 1802, 1803, 1032, 1797), contract §8 S10.
+
+      WHY CHRONOLOGICAL PRECEDENCE MATTERS (R-0060):
+      Event 1801 is logged at Level Error even during a normal update and stays
+      in the System log after 1808 succeeds (typical sequence 1801 -> 1800 ->
+      1808). Treating ANY 1801 as a failure falsely flags every rotated device.
+      Conversely, a newer blocker (1032/1795/1797/1802/1803) occurring at or
+      after the newest 1808 must NOT be masked by an earlier 1808.
+
+      READ-ONLY BY CONSTRUCTION (R-0061):
+      Event 1032 signals BitLocker recovery incompatibility. This reducer never
+      recommends automated BitLocker suspension and always attaches the escrow
+      warning so no operator touches firmware without verified recovery keys.
+    #>
+    [CmdletBinding()]
+    param(
+        [object[]]$Events = @(),
+        [Nullable[bool]]$LogReadable = $true
+    )
+
+    $defaultBlWarn = 'BitLocker interaction (§8 S10/S4): Secure Boot variable updates alter PCR7 and can trigger BitLocker recovery. Verify 48-digit recovery-key escrow before any firmware-side change; never reset Secure Boot keys to factory defaults.'
+    $r = [pscustomobject]@{
+        LogReadable       = $LogReadable
+        EventCount        = 0
+        MatchedIds        = @()
+        LatestEventId     = $null
+        LatestEventTime   = $null
+        LatestEventLabel  = ''
+        AppliedSeen       = $false
+        PendingSeen       = $false
+        BitLockerBlocked  = $false
+        ActiveBlockers    = @()
+        HistoricalErrors  = @()
+        SignalVerdict     = 'UNKNOWN'
+        SignalReason      = ''
+        BitLockerWarning  = $defaultBlWarn
+        ReadErrors        = @()
+    }
+
+    if ($true -ne $LogReadable) {
+        $r.SignalVerdict = 'UNKNOWN'
+        $r.SignalReason = 'System event log (TPM-WMI) could not be read - Secure Boot event state is UNKNOWN, never clean'
+        return $r
+    }
+
+    $normalized = @()
+    $seq = 0
+    foreach ($ev in @($Events)) {
+        if ($null -eq $ev) { continue }
+        $evId = $null
+        $evTime = $null
+        if ($ev -is [hashtable]) {
+            if ($ev.ContainsKey('Id')) { $evId = [int]$ev['Id'] }
+            if ($ev.ContainsKey('TimeCreated')) { $evTime = $ev['TimeCreated'] }
+        }
+        else {
+            if ($ev.PSObject.Properties.Name -contains 'Id' -and $null -ne $ev.Id) { $evId = [int]$ev.Id }
+            if ($ev.PSObject.Properties.Name -contains 'TimeCreated') { $evTime = $ev.TimeCreated }
+        }
+        if ($null -eq $evId -or $script:SecureBootEventIds -notcontains $evId) { continue }
+
+        [int64]$ticks = $seq
+        if ($evTime -is [datetime]) {
+            $ticks = $evTime.ToUniversalTime().Ticks
+        }
+        elseif ($evTime -is [string] -and -not [string]::IsNullOrWhiteSpace($evTime)) {
+            $parsed = [datetime]::MinValue
+            if ([datetime]::TryParse($evTime, [ref]$parsed)) {
+                $ticks = $parsed.ToUniversalTime().Ticks
+            }
+        }
+        $normalized += [pscustomobject]@{
+            Id          = $evId
+            TimeCreated = $evTime
+            SortKey     = $ticks
+            Seq         = $seq
+        }
+        $seq++
+    }
+
+    if (@($normalized).Count -eq 0) {
+        $r.SignalVerdict = 'NO-EVENTS'
+        $r.SignalReason = 'System event log readable, but zero TPM-WMI Secure Boot update events matched (1032/1795/1797/1801/1802/1803/1808)'
+        return $r
+    }
+
+    $ordered = @($normalized | Sort-Object -Property SortKey, Seq)
+    $r.EventCount = $ordered.Count
+    $r.MatchedIds = @($ordered | ForEach-Object { $_.Id } | Sort-Object -Unique)
+
+    $latest = $ordered[-1]
+    $r.LatestEventId = $latest.Id
+    $r.LatestEventTime = $latest.TimeCreated
+    $r.LatestEventLabel = $(if ($script:SecureBootEventCatalog.ContainsKey($latest.Id)) { $script:SecureBootEventCatalog[$latest.Id] } else { 'unclassified' })
+
+    $latestAppliedPos = -1
+    [int64]$latestAppliedKey = -1
+    $latestPendingPos = -1
+    [int64]$latestPendingKey = -1
+    for ($idx = 0; $idx -lt $ordered.Count; $idx++) {
+        $item = $ordered[$idx]
+        if ($item.Id -eq 1808) {
+            $latestAppliedPos = $idx
+            $latestAppliedKey = $item.SortKey
+        }
+        elseif ($item.Id -eq 1801) {
+            $latestPendingPos = $idx
+            $latestPendingKey = $item.SortKey
+        }
+    }
+
+    $r.AppliedSeen = ($latestAppliedPos -ge 0)
+    $r.PendingSeen = ($latestPendingPos -ge 0)
+
+    $activeSet = @()
+    $histSet = @()
+    for ($idx = 0; $idx -lt $ordered.Count; $idx++) {
+        $item = $ordered[$idx]
+        $strictlyBeforeApplied = ($latestAppliedPos -ge 0 -and ($item.SortKey -lt $latestAppliedKey -or ($item.SortKey -eq $latestAppliedKey -and $idx -lt $latestAppliedPos)))
+        if ($script:SecureBootEventBlockerIds -contains $item.Id) {
+            if ($strictlyBeforeApplied) {
+                $histSet += $item.Id
+            }
+            else {
+                $activeSet += $item.Id
+            }
+        }
+        elseif ($item.Id -eq 1801 -and $strictlyBeforeApplied) {
+            $histSet += $item.Id
+        }
+    }
+
+    $r.ActiveBlockers = @($activeSet | Sort-Object -Unique)
+    $r.HistoricalErrors = @($histSet | Sort-Object -Unique)
+
+    if ($r.ActiveBlockers -contains 1032) {
+        $r.BitLockerBlocked = $true
+        $r.SignalVerdict = 'BLOCKED-BITLOCKER'
+        $r.SignalReason = 'Event 1032 active: Windows blocked Secure Boot variable update because current BitLocker configuration would trigger recovery (R-0061)'
+        $r.BitLockerWarning = 'EVENT 1032 ACTIVE: Secure Boot variable changes would trigger BitLocker recovery on this volume. Verify 48-digit BitLocker recovery-key escrow BEFORE any firmware or Secure Boot change; this read-only audit never suspends BitLocker protectors.'
+    }
+    elseif (@($r.ActiveBlockers).Count -gt 0) {
+        $r.SignalVerdict = 'BLOCKED-FIRMWARE-OR-PREREQ'
+        $r.SignalReason = ('Active Secure Boot blocker event(s): {0} - requires OEM firmware update or prerequisite DB certificate' -f ($r.ActiveBlockers -join ', '))
+    }
+    elseif ($r.AppliedSeen -and ($latestPendingPos -lt 0 -or $latestPendingKey -lt $latestAppliedKey -or ($latestPendingKey -eq $latestAppliedKey -and $latestPendingPos -lt $latestAppliedPos))) {
+        $r.SignalVerdict = 'APPLIED'
+        $r.SignalReason = 'Event 1808 observed with no newer blocker or pending 1801 (earlier 1801/error events, if any, are historical)'
+    }
+    else {
+        $r.SignalVerdict = 'NOT-YET-APPLIED'
+        $r.SignalReason = 'Event 1801 observed without a newer 1808: updated certificates are staged but not yet applied to firmware (a restart or scheduled cycle may be pending; check UEFICA2023Status)'
+    }
+
+    return $r
+}
+
+function Get-SecureBootEventLogState {
+    <#
+      S10-02: read-only collector for System / TPM-WMI Secure Boot update events.
+
+      WHY NoMatchingEventsFound IS DISTINGUISHED FROM OTHER ERRORS (PB-0079):
+      Get-WinEvent -ErrorAction Stop throws NoMatchingEventsFound when the log IS
+      readable and zero events match. Treating every exception as unreadable would
+      misclassify a clean/unattempted device as UNKNOWN; conversely using
+      -ErrorAction SilentlyContinue would misclassify Access Denied or a stopped
+      EventLog service as NO-EVENTS. Only NoMatchingEventsFound maps to NO-EVENTS;
+      every other error maps to LogReadable=$false -> SignalVerdict='UNKNOWN'.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $logReadable = $false
+    $rawEvents = @()
+    $readErrors = @()
+
+    try {
+        $filter = @{
+            LogName      = $script:SecureBootEventLogName
+            ProviderName = $script:SecureBootEventProvider
+            Id           = $script:SecureBootEventIds
+        }
+        $rawEvents = @(Get-WinEvent -FilterHashtable $filter -MaxEvents $script:SecureBootEventMaxRead -ErrorAction Stop)
+        $logReadable = $true
+    }
+    catch {
+        if ($_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') {
+            $logReadable = $true
+            $rawEvents = @()
+        }
+        else {
+            $logReadable = $false
+            $readErrors += ('System/TPM-WMI event log read failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    $res = Resolve-SecureBootEventSignals -Events $rawEvents -LogReadable $logReadable
+    $res.ReadErrors = @($readErrors)
+    return $res
+}
+
+function Resolve-BitLockerSafetyState {
+    <#
+      S4-01: pure BitLocker-first safety & protector reducer, contract §8 S4.
+
+      THREE TRAPS THIS REDUCER CLOSES (R-0062, R-0063):
+      1. REDACTION (§2.4, §17.2): Get-BitLockerVolume returns the raw 48-digit
+         RecoveryPassword in plaintext on each KeyProtector object. This reducer
+         NEVER copies, logs, or returns raw recovery digits - it emits ONLY
+         KeyProtectorId, KeyProtectorType, and a redaction marker.
+      2. PROTECTION-OFF IS NOT UNENCRYPTED (R-0062): ProtectionStatus = Off (0)
+         occurs on BOTH Suspended and Waiting-for-Activation (clear-key) encrypted
+         volumes. Only FullyDecrypted at 0% with ProtectionStatus Off is NOT-ENCRYPTED.
+      3. LOCAL PROTECTOR IS NOT ESCROW PROOF (R-0063): Having a RecoveryPassword
+         protector on the volume does NOT prove the lawful owner has a copy - in
+         a hostile-tenant intrusion, the hostile Entra ID tenant may hold the only
+         escrowed copy. Always warn before any firmware, Secure Boot, or TPM change.
+    #>
+    [CmdletBinding()]
+    param(
+        [object[]]$Volumes = @(),
+        [Nullable[bool]]$QueryReadable = $true,
+        [string]$QuerySource = 'none'
+    )
+
+    $defaultEscrow = 'Escrow verification (§8 S4, §17.3 item 9): local code cannot verify lawful-owner recovery-key escrow. In an adversarial-tenant intrusion, the hostile Entra ID tenant may hold the only cloud backup. Export/verify the 48-digit recovery key to owner-controlled offline storage (USB/paper/owner AD) BEFORE any UEFI, DFCI, Secure Boot, or TPM change.'
+    $r = [pscustomobject]@{
+        QueryReadable         = $QueryReadable
+        QuerySource           = $QuerySource
+        VolumeCount           = 0
+        Volumes               = @()
+        TpmBoundVolumes       = @()
+        VolumesMissingRecov   = @()
+        HostVerdict           = 'UNKNOWN'
+        HostReason            = ''
+        FirmwareChangeWarning = 'BITLOCKER STATE UNKNOWN (§8 S4): BitLocker protector state could not be verified. Treat this endpoint as potentially TPM-encrypted and DO NOT modify UEFI variables, Secure Boot keys, BIOS settings, or TPM state until BitLocker status and recovery-key escrow are manually confirmed.'
+        EscrowGuidance        = $defaultEscrow
+        ReadErrors            = @()
+    }
+
+    if ($true -ne $QueryReadable) {
+        $r.HostVerdict = 'UNKNOWN'
+        $r.HostReason = 'BitLocker status could not be queried (module/CIM unavailable or access denied) - state is UNKNOWN, never unencrypted'
+        return $r
+    }
+
+    $volList = @($Volumes | Where-Object { $null -ne $_ })
+    if ($volList.Count -eq 0) {
+        $r.HostVerdict = 'UNKNOWN'
+        $r.HostReason = 'BitLocker query returned zero volumes - refusing to report unencrypted (UNKNOWN)'
+        return $r
+    }
+
+    $volReports = @()
+    $tpmBound = @()
+    $missingRecov = @()
+
+    foreach ($v in $volList) {
+        $mp = $null; $vType = $null; $vStatus = $null; $pStatus = $null; $encPct = $null; $lockSt = $null; $rawProts = @()
+        if ($v -is [hashtable]) {
+            if ($v.ContainsKey('MountPoint'))           { $mp = [string]$v['MountPoint'] }
+            if ($v.ContainsKey('VolumeType'))           { $vType = [string]$v['VolumeType'] }
+            if ($v.ContainsKey('VolumeStatus'))         { $vStatus = [string]$v['VolumeStatus'] }
+            if ($v.ContainsKey('ProtectionStatus'))     { $pStatus = [string]$v['ProtectionStatus'] }
+            if ($v.ContainsKey('EncryptionPercentage')) { $encPct = $v['EncryptionPercentage'] }
+            if ($v.ContainsKey('LockStatus'))           { $lockSt = [string]$v['LockStatus'] }
+            if ($v.ContainsKey('KeyProtector'))         { $rawProts = @($v['KeyProtector']) }
+        }
+        else {
+            if ($v.PSObject.Properties.Name -contains 'MountPoint' -and $null -ne $v.MountPoint)           { $mp = [string]$v.MountPoint }
+            if ($v.PSObject.Properties.Name -contains 'VolumeType' -and $null -ne $v.VolumeType)           { $vType = [string]$v.VolumeType }
+            if ($v.PSObject.Properties.Name -contains 'VolumeStatus' -and $null -ne $v.VolumeStatus)       { $vStatus = [string]$v.VolumeStatus }
+            if ($v.PSObject.Properties.Name -contains 'ProtectionStatus' -and $null -ne $v.ProtectionStatus) { $pStatus = [string]$v.ProtectionStatus }
+            if ($v.PSObject.Properties.Name -contains 'EncryptionPercentage')                              { $encPct = $v.EncryptionPercentage }
+            if ($v.PSObject.Properties.Name -contains 'LockStatus' -and $null -ne $v.LockStatus)           { $lockSt = [string]$v.LockStatus }
+            if ($v.PSObject.Properties.Name -contains 'KeyProtector' -and $null -ne $v.KeyProtector)       { $rawProts = @($v.KeyProtector) }
+        }
+        if (-not $mp) { $mp = '(unlabelled)' }
+
+        $safeProts = @()
+        $protTypes = @()
+        foreach ($kp in @($rawProts)) {
+            if ($null -eq $kp) { continue }
+            $kpId = $null; $kpType = $null; $recLen = 0
+            if ($kp -is [hashtable]) {
+                if ($kp.ContainsKey('KeyProtectorId'))       { $kpId = [string]$kp['KeyProtectorId'] }
+                if ($kp.ContainsKey('KeyProtectorType'))     { $kpType = [string]$kp['KeyProtectorType'] }
+                if ($kp.ContainsKey('RecoveryPassword') -and $null -ne $kp['RecoveryPassword']) {
+                    $recLen = ([string]$kp['RecoveryPassword']).Length
+                }
+                elseif ($kp.ContainsKey('RecoverySecretLength') -and $null -ne $kp['RecoverySecretLength']) {
+                    $recLen = [int]$kp['RecoverySecretLength']
+                }
+            }
+            else {
+                if ($kp.PSObject.Properties.Name -contains 'KeyProtectorId' -and $null -ne $kp.KeyProtectorId)     { $kpId = [string]$kp.KeyProtectorId }
+                if ($kp.PSObject.Properties.Name -contains 'KeyProtectorType' -and $null -ne $kp.KeyProtectorType) { $kpType = [string]$kp.KeyProtectorType }
+                if ($kp.PSObject.Properties.Name -contains 'RecoveryPassword' -and $null -ne $kp.RecoveryPassword) {
+                    $recLen = ([string]$kp.RecoveryPassword).Length
+                }
+                elseif ($kp.PSObject.Properties.Name -contains 'RecoverySecretLength' -and $null -ne $kp.RecoverySecretLength) {
+                    $recLen = [int]$kp.RecoverySecretLength
+                }
+            }
+            if (-not $kpType) { $kpType = 'Unknown' }
+            $protTypes += $kpType
+            $marker = $(if ($recLen -gt 0) { ('«REDACTED:{0}:{1}»' -f $script:BitLockerRedactionLabel, $recLen) } else { $null })
+            # §2.4 / §17.2: NEVER retain raw RecoveryPassword digits.
+            $safeProts += [pscustomobject]@{
+                KeyProtectorId       = $kpId
+                KeyProtectorType     = $kpType
+                HasRecoverySecret    = ($recLen -gt 0)
+                RecoverySecretMarker = $marker
+            }
+        }
+
+        $protTypes = @($protTypes | Sort-Object -Unique)
+        $hasTpm = (@($protTypes | Where-Object { $script:BitLockerTpmProtectorTypes -contains $_ }).Count -gt 0)
+        $hasRecov = (@($protTypes | Where-Object { $script:BitLockerRecoveryProtectorTypes -contains $_ }).Count -gt 0)
+
+        $pNorm = $(if ($null -ne $pStatus) { $pStatus.Trim() } else { '' })
+        $vNorm = $(if ($null -ne $vStatus) { $vStatus.Trim() } else { '' })
+        $lNorm = $(if ($null -ne $lockSt)  { $lockSt.Trim() }  else { '' })
+        $pctVal = $(if ($null -ne $encPct) { [double]$encPct } else { -1.0 })
+
+        $vVerdict = 'UNKNOWN'
+        if ($lNorm -eq 'Locked' -or $pNorm -in @('Unknown', '2', '') -or $vNorm -in @('Unknown', '')) {
+            $vVerdict = 'UNKNOWN'
+        }
+        elseif ($vNorm -eq 'FullyDecrypted' -and $pNorm -in @('Off', '0') -and $pctVal -eq 0.0) {
+            $vVerdict = 'NOT-ENCRYPTED'
+        }
+        elseif ($pNorm -in @('Off', '0', 'Suspended')) {
+            # R-0062: encrypted/partially encrypted volume with ProtectionStatus Off
+            # (Suspended or Waiting for Activation clear key) is NOT unencrypted.
+            $vVerdict = 'ENCRYPTED-PROTECTION-OFF-OR-SUSPENDED'
+        }
+        elseif ($pNorm -in @('On', '1') -and $hasTpm -and (-not $hasRecov)) {
+            $vVerdict = 'TPM-BOUND-NO-RECOVERY-PROTECTOR'
+        }
+        elseif ($pNorm -in @('On', '1') -and $hasTpm -and $hasRecov) {
+            $vVerdict = 'TPM-BOUND-ESCROW-UNVERIFIED'
+        }
+        elseif ($pNorm -in @('On', '1')) {
+            $vVerdict = 'ENCRYPTED-NON-TPM-PROTECTORS'
+        }
+
+        if ($hasTpm) { $tpmBound += $mp }
+        if ($vVerdict -eq 'TPM-BOUND-NO-RECOVERY-PROTECTOR') { $missingRecov += $mp }
+
+        $volReports += [pscustomobject]@{
+            MountPoint           = $mp
+            VolumeType           = $vType
+            VolumeStatus         = $vNorm
+            ProtectionStatus     = $pNorm
+            EncryptionPercentage = $encPct
+            LockStatus           = $lNorm
+            ProtectorTypes       = $protTypes
+            Protectors           = $safeProts
+            HasTpmProtector      = $hasTpm
+            HasRecoveryProtector = $hasRecov
+            VolumeVerdict        = $vVerdict
+        }
+    }
+
+    $r.VolumeCount = $volReports.Count
+    $r.Volumes = $volReports
+    $r.TpmBoundVolumes = @($tpmBound | Sort-Object -Unique)
+    $r.VolumesMissingRecov = @($missingRecov | Sort-Object -Unique)
+
+    $verdicts = @($volReports | ForEach-Object { $_.VolumeVerdict })
+    if ($verdicts -contains 'TPM-BOUND-NO-RECOVERY-PROTECTOR') {
+        $r.HostVerdict = 'TPM-BOUND-NO-RECOVERY-PROTECTOR'
+        $r.HostReason = ('CRITICAL: TPM-bound encrypted volume(s) {0} have NO RecoveryPassword/ExternalKey protector - firmware/UEFI/Secure Boot/TPM changes risk permanent data loss' -f ($r.VolumesMissingRecov -join ', '))
+        $r.FirmwareChangeWarning = 'CRITICAL BITLOCKER LOCKOUT HAZARD (§8 S4): TPM-bound volume(s) lack ANY local RecoveryPassword or ExternalKey protector. Any UEFI, DFCI, Secure Boot, BIOS, or TPM change can seal off the disk permanently. Do NOT proceed with firmware changes until a recovery protector is added and verified escrowed offline by the lawful owner.'
+    }
+    elseif ($verdicts -contains 'UNKNOWN') {
+        $r.HostVerdict = 'UNKNOWN'
+        $r.HostReason = 'One or more volumes reported UNKNOWN or Locked BitLocker status - failing closed rather than assuming safe for firmware changes'
+        $r.FirmwareChangeWarning = 'BITLOCKER STATE UNKNOWN (§8 S4): At least one volume is Locked or reported Unknown protection status. Verify BitLocker state and recovery-key escrow manually before any firmware, Secure Boot, or TPM change.'
+    }
+    elseif ($verdicts -contains 'TPM-BOUND-ESCROW-UNVERIFIED') {
+        $r.HostVerdict = 'TPM-BOUND-ESCROW-UNVERIFIED'
+        $r.HostReason = ('TPM-bound encrypted volume(s) {0} have a local recovery protector, but lawful-owner escrow cannot be proven locally (hostile tenant may hold the only cloud copy)' -f ($r.TpmBoundVolumes -join ', '))
+        $r.FirmwareChangeWarning = 'HIGH BITLOCKER RECOVERY RISK (§8 S4): TPM-bound volume(s) seal keys to boot/PCR7 measurements. Modifying UEFI variables, Secure Boot state, BIOS settings, or clearing the TPM WILL trigger BitLocker recovery. Confirm the 48-digit recovery key is in lawful-owner offline storage before any firmware change.'
+    }
+    elseif ($verdicts -contains 'ENCRYPTED-PROTECTION-OFF-OR-SUSPENDED') {
+        $r.HostVerdict = 'ENCRYPTED-PROTECTION-OFF-OR-SUSPENDED'
+        $r.HostReason = 'Encrypted volume(s) have ProtectionStatus Off/Suspended (or Waiting for Activation clear key) - data is encrypted, NOT FullyDecrypted'
+        $r.FirmwareChangeWarning = 'BITLOCKER CAUTION (§8 S4): Volume data is encrypted with protection suspended or awaiting activation. Verify recovery-key escrow before re-enabling protection or changing firmware/TPM settings.'
+    }
+    elseif ($verdicts -contains 'ENCRYPTED-NON-TPM-PROTECTORS') {
+        $r.HostVerdict = 'ENCRYPTED-NON-TPM-PROTECTORS'
+        $r.HostReason = 'Encrypted volume(s) use non-TPM protectors only (not bound to TPM PCRs); verify unlock/recovery credentials before boot changes'
+        $r.FirmwareChangeWarning = 'BITLOCKER NOTICE (§8 S4): Encrypted volume(s) have no TPM-bound protector, reducing PCR7 firmware-change risk, but recovery/passphrase access must still be verified before OS or boot modifications.'
+    }
+    else {
+        $r.HostVerdict = 'NOT-ENCRYPTED'
+        $r.HostReason = 'All reported volumes are FullyDecrypted (0%) with ProtectionStatus Off'
+        $r.FirmwareChangeWarning = 'BITLOCKER NOTICE (§8 S4): Reported volumes appear FullyDecrypted; confirm no offline/unmounted encrypted volumes exist before any firmware or TPM action.'
+    }
+
+    return $r
+}
+
+function Get-BitLockerSafetyState {
+    <#
+      S4-01: read-only collector for BitLocker volume & protector inventory.
+
+      Tries Get-BitLockerVolume first; falls back read-only to CIM class
+      Win32_EncryptableVolume (Root\CIMV2\Security\MicrosoftVolumeEncryption)
+      without ever calling GetKeyProtectorNumericalPassword or any mutating verb.
+      Fails closed to QueryReadable=$false -> HostVerdict='UNKNOWN' on error.
+    #>
+    [CmdletBinding()]
+    param()
+
+    $queryReadable = $false
+    $querySource = 'none'
+    $rawVolumes = @()
+    $readErrors = @()
+
+    $blCmd = Get-Command -Name 'Get-BitLockerVolume' -ErrorAction SilentlyContinue
+    if ($null -ne $blCmd) {
+        try {
+            $vols = @(Get-BitLockerVolume -ErrorAction Stop)
+            foreach ($v in $vols) {
+                $prots = @()
+                foreach ($kp in @($v.KeyProtector)) {
+                    if ($null -eq $kp) { continue }
+                    $recLen = 0
+                    if ($kp.PSObject.Properties.Name -contains 'RecoveryPassword' -and $null -ne $kp.RecoveryPassword) {
+                        $recLen = ([string]$kp.RecoveryPassword).Length
+                    }
+                    # Drop raw RecoveryPassword immediately at collection time (§2.4 / §17.2).
+                    $prots += [pscustomobject]@{
+                        KeyProtectorId       = [string]$kp.KeyProtectorId
+                        KeyProtectorType     = [string]$kp.KeyProtectorType
+                        RecoverySecretLength = $recLen
+                    }
+                }
+                $rawVolumes += [pscustomobject]@{
+                    MountPoint           = [string]$v.MountPoint
+                    VolumeType           = [string]$v.VolumeType
+                    VolumeStatus         = [string]$v.VolumeStatus
+                    ProtectionStatus     = [string]$v.ProtectionStatus
+                    EncryptionPercentage = $v.EncryptionPercentage
+                    LockStatus           = [string]$v.LockStatus
+                    KeyProtector         = $prots
+                }
+            }
+            $queryReadable = $true
+            $querySource = 'Get-BitLockerVolume'
+        }
+        catch {
+            $readErrors += ('Get-BitLockerVolume failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    if (-not $queryReadable) {
+        try {
+            $cimVols = @(Get-CimInstance -Namespace $script:BitLockerCimNamespace -ClassName $script:BitLockerCimClass -ErrorAction Stop)
+            foreach ($cv in $cimVols) {
+                $psCode = $cv.ProtectionStatus
+                $psName = $(if ($psCode -eq 1) { 'On' } elseif ($psCode -eq 0) { 'Off' } else { 'Unknown' })
+                $conv = Invoke-CimMethod -InputObject $cv -MethodName 'GetConversionStatus' -ErrorAction Stop
+                $cCode = $conv.ConversionStatus
+                $vStatus = $(switch ($cCode) {
+                    0 { 'FullyDecrypted' }
+                    1 { 'FullyEncrypted' }
+                    2 { 'EncryptionInProgress' }
+                    3 { 'DecryptionInProgress' }
+                    4 { 'EncryptionPaused' }
+                    5 { 'DecryptionPaused' }
+                    default { 'Unknown' }
+                })
+                $prots = @()
+                $kpOut = Invoke-CimMethod -InputObject $cv -MethodName 'GetKeyProtectors' -Arguments @{ KeyProtectorType = [uint32]0 } -ErrorAction Stop
+                foreach ($kpId in @($kpOut.VolumeKeyProtectorID)) {
+                    if (-not $kpId) { continue }
+                    $ktOut = Invoke-CimMethod -InputObject $cv -MethodName 'GetKeyProtectorType' -Arguments @{ VolumeKeyProtectorID = [string]$kpId } -ErrorAction Stop
+                    $tCode = [int]$ktOut.KeyProtectorType
+                    $tName = $(if ($script:BitLockerCimProtectorTypeMap.ContainsKey($tCode)) { $script:BitLockerCimProtectorTypeMap[$tCode] } else { 'Unknown' })
+                    # Never call GetKeyProtectorNumericalPassword (§2.4 / §17.2).
+                    $prots += [pscustomobject]@{
+                        KeyProtectorId       = [string]$kpId
+                        KeyProtectorType     = $tName
+                        RecoverySecretLength = 0
+                    }
+                }
+                $rawVolumes += [pscustomobject]@{
+                    MountPoint           = [string]$cv.DriveLetter
+                    VolumeType           = $(if ($cv.VolumeType -eq 0) { 'OperatingSystem' } else { 'Data' })
+                    VolumeStatus         = $vStatus
+                    ProtectionStatus     = $psName
+                    EncryptionPercentage = $conv.EncryptionPercentage
+                    LockStatus           = 'Unlocked'
+                    KeyProtector         = $prots
+                }
+            }
+            $queryReadable = $true
+            $querySource = 'Win32_EncryptableVolume'
+        }
+        catch {
+            $queryReadable = $false
+            $readErrors += ('Win32_EncryptableVolume query failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    $res = Resolve-BitLockerSafetyState -Volumes $rawVolumes -QueryReadable $queryReadable -QuerySource $querySource
+    $res.ReadErrors = @($readErrors)
+    return $res
+}
+
+function Resolve-TpmOwnershipState {
+    <#
+      S4-02: pure reducer for read-only TPM ownership and state audit (§8 S4, R-0064).
+
+      Classifies the host TPM into one of five explicit states:
+        UNKNOWN             - TPM query failed or unreadable (fail-closed)
+        ABSENT              - no TPM hardware present (TpmPresent = false)
+        LOCKED-OUT          - TPM present and in dictionary-attack lockout
+        OWNED-AND-READY     - TPM present, enabled, activated, owned, and ready
+        PRESENT-NOT-READY   - TPM present but not enabled/activated/owned/ready
+                              (also used when Win32_Tpm CIM fallback succeeds,
+                               because Win32_Tpm does not expose TpmReady)
+
+      REDACTION (§2.4 / §17.2 / R-0064): Get-Tpm exposes OwnerAuth. This reducer
+      NEVER stores, returns, or emits OwnerAuth plaintext - only a boolean
+      OwnerAuthPresent flag and a length-only redaction marker.
+    #>
+    [CmdletBinding()]
+    param(
+        [object]$TpmRecord = $null,
+        [bool]$QueryReadable = $false,
+        [string]$QuerySource = 'none',
+        [string]$BitLockerHostVerdict = 'UNKNOWN'
+    )
+
+    $res = [pscustomobject]@{
+        QueryReadable       = $QueryReadable
+        QuerySource         = $QuerySource
+        TpmPresent          = $null
+        TpmReady            = $null
+        TpmEnabled          = $null
+        TpmActivated        = $null
+        TpmOwned            = $null
+        LockedOut           = $null
+        OwnerClearDisabled  = $null
+        ManagedAuthLevel    = $null
+        AutoProvisioning    = $null
+        SpecVersion         = $null
+        ManufacturerIdTxt   = $null
+        OwnerAuthPresent    = $false
+        OwnerAuthMarker     = $null
+        TpmVerdict          = 'UNKNOWN'
+        TpmReason           = ''
+        TpmClearHazard      = ''
+        ReadErrors          = @()
+    }
+
+    if ($BitLockerHostVerdict -ne 'NOT-ENCRYPTED') {
+        $res.TpmClearHazard = ('CRITICAL: BitLocker host verdict is {0} - clearing or re-initializing the TPM destroys TPM-sealed keys (BitLocker, WHfB/NGC, Device Association) and triggers BitLocker recovery; verify offline owner-controlled recovery-key escrow before any human-witnessed TPM clear (docs/COMPANION-ACTIONS.md).' -f $BitLockerHostVerdict)
+    }
+    else {
+        $res.TpmClearHazard = 'TPM clear destroys WHfB/NGC credentials and Device Association keys; S4 performs zero TPM mutations - any TPM clear is a human-witnessed companion action (docs/COMPANION-ACTIONS.md).'
+    }
+
+    if (-not $QueryReadable -or $null -eq $TpmRecord) {
+        $res.TpmVerdict = 'UNKNOWN'
+        $res.TpmReason  = 'TPM ownership/state could not be queried (requires elevation and TrustedPlatformModule module or Win32_Tpm CIM access); treat TPM state as UNKNOWN, never as absent or unowned.'
+        return $res
+    }
+
+    $hasProp = {
+        param([object]$Obj, [string]$Name)
+        if ($null -eq $Obj) { return $false }
+        if ($Obj -is [System.Collections.IDictionary]) { return $Obj.Contains($Name) }
+        return ($null -ne $Obj.PSObject.Properties[$Name])
+    }
+    $getProp = {
+        param([object]$Obj, [string]$Name)
+        if ($null -eq $Obj) { return $null }
+        if ($Obj -is [System.Collections.IDictionary]) {
+            if ($Obj.Contains($Name)) { return $Obj[$Name] }
+            return $null
+        }
+        $p = $Obj.PSObject.Properties[$Name]
+        if ($null -ne $p) { return $p.Value }
+        return $null
+    }
+
+    $present   = & $getProp $TpmRecord 'TpmPresent'
+    $ready     = & $getProp $TpmRecord 'TpmReady'
+    $enabled   = & $getProp $TpmRecord 'TpmEnabled'
+    $activated = & $getProp $TpmRecord 'TpmActivated'
+    $owned     = & $getProp $TpmRecord 'TpmOwned'
+    $locked    = & $getProp $TpmRecord 'LockedOut'
+
+    # Win32_Tpm CIM fallback exposes *_InitialValue properties and omits TpmReady/LockedOut (R-0064).
+    if ($null -eq $enabled -and (& $hasProp $TpmRecord 'IsEnabled_InitialValue'))     { $enabled   = & $getProp $TpmRecord 'IsEnabled_InitialValue' }
+    if ($null -eq $activated -and (& $hasProp $TpmRecord 'IsActivated_InitialValue')) { $activated = & $getProp $TpmRecord 'IsActivated_InitialValue' }
+    if ($null -eq $owned -and (& $hasProp $TpmRecord 'IsOwned_InitialValue'))         { $owned     = & $getProp $TpmRecord 'IsOwned_InitialValue' }
+    if ($null -eq $present -and ($QuerySource -eq 'Win32_Tpm')) { $present = $true }
+
+    $res.TpmPresent         = $(if ($null -ne $present)   { [bool]$present }   else { $null })
+    $res.TpmReady           = $(if ($null -ne $ready)     { [bool]$ready }     else { $null })
+    $res.TpmEnabled         = $(if ($null -ne $enabled)   { [bool]$enabled }   else { $null })
+    $res.TpmActivated       = $(if ($null -ne $activated) { [bool]$activated } else { $null })
+    $res.TpmOwned           = $(if ($null -ne $owned)     { [bool]$owned }     else { $null })
+    $res.LockedOut          = $(if ($null -ne $locked)    { [bool]$locked }    else { $null })
+    $res.OwnerClearDisabled = & $getProp $TpmRecord 'OwnerClearDisabled'
+    $res.ManagedAuthLevel   = & $getProp $TpmRecord 'ManagedAuthLevel'
+    $res.AutoProvisioning   = & $getProp $TpmRecord 'AutoProvisioning'
+    $res.SpecVersion        = & $getProp $TpmRecord 'SpecVersion'
+    $res.ManufacturerIdTxt  = & $getProp $TpmRecord 'ManufacturerIdTxt'
+
+    # Never store or emit OwnerAuth plaintext - length-only redaction marker (§2.4 / §17.2 / R-0064).
+    $oaLen = 0
+    $rawOaLen = & $getProp $TpmRecord 'OwnerAuthLength'
+    if ($null -ne $rawOaLen -and [int]$rawOaLen -gt 0) {
+        $oaLen = [int]$rawOaLen
+    }
+    else {
+        $rawOa = & $getProp $TpmRecord 'OwnerAuth'
+        if ($null -ne $rawOa -and ([string]$rawOa).Length -gt 0) {
+            $oaLen = ([string]$rawOa).Length
+        }
+    }
+    if ($oaLen -gt 0) {
+        $res.OwnerAuthPresent = $true
+        $res.OwnerAuthMarker  = ('«REDACTED:{0}:{1}»' -f $script:TpmOwnerAuthRedactionLabel, $oaLen)
+    }
+
+    if ($res.TpmPresent -eq $false) {
+        $res.TpmVerdict = 'ABSENT'
+        $res.TpmReason  = 'No TPM device reported present by host query.'
+    }
+    elseif ($res.TpmPresent -ne $true) {
+        $res.TpmVerdict = 'UNKNOWN'
+        $res.TpmReason  = 'TPM presence field missing or non-boolean; fail-closed as UNKNOWN.'
+    }
+    elseif ($res.LockedOut -eq $true) {
+        $res.TpmVerdict = 'LOCKED-OUT'
+        $res.TpmReason  = 'TPM is present and currently in dictionary-attack lockout; do not attempt credential operations or TPM clear without verified BitLocker escrow.'
+    }
+    elseif ($res.TpmReady -eq $true -and $res.TpmOwned -eq $true -and $res.TpmEnabled -eq $true -and $res.TpmActivated -eq $true) {
+        $res.TpmVerdict = 'OWNED-AND-READY'
+        $res.TpmReason  = 'TPM is present, enabled, activated, owned, and ready; TPM-bound keys (BitLocker, WHfB/NGC, Device Association) may reside in this TPM.'
+    }
+    else {
+        $res.TpmVerdict = 'PRESENT-NOT-READY'
+        if ($null -eq $res.TpmReady -and $QuerySource -eq 'Win32_Tpm') {
+            $res.TpmReason = ('TPM present via Win32_Tpm (enabled={0}, activated={1}, owned={2}); Win32_Tpm does not expose TpmReady or Lockout state, so full readiness is unverified.' -f $res.TpmEnabled, $res.TpmActivated, $res.TpmOwned)
+        }
+        else {
+            $res.TpmReason = ('TPM present but not fully owned and ready (ready={0}, enabled={1}, activated={2}, owned={3}).' -f $res.TpmReady, $res.TpmEnabled, $res.TpmActivated, $res.TpmOwned)
+        }
+    }
+
+    return $res
+}
+
+function Get-TpmOwnershipState {
+    <#
+      S4-02: strictly read-only TPM ownership & state collector (§8 S4, R-0064).
+
+      Primary source : Get-Tpm (TrustedPlatformModule module)
+      Fallback source: Get-CimInstance Root\CIMV2\Security\MicrosoftTpm Win32_Tpm
+
+      NEVER calls Clear-Tpm, Initialize-Tpm, Disable-TpmAutoProvisioning,
+      Set-TpmOwnerAuth, Unblock-Tpm, or any Win32_Tpm method.
+      Strips OwnerAuth to its length immediately at collection so no secret
+      passes further down the pipeline.
+    #>
+    [CmdletBinding()]
+    param(
+        [string]$BitLockerHostVerdict = 'UNKNOWN'
+    )
+
+    $readErrors    = @()
+    $queryReadable = $false
+    $querySource   = 'none'
+    $tpmRecord     = $null
+
+    if (Get-Command -Name 'Get-Tpm' -ErrorAction SilentlyContinue) {
+        try {
+            $t = Get-Tpm -ErrorAction Stop
+            if ($null -ne $t) {
+                $oaLen = 0
+                if ($null -ne $t.OwnerAuth) { $oaLen = ([string]$t.OwnerAuth).Length }
+                $tpmRecord = [pscustomobject]@{
+                    TpmPresent         = $t.TpmPresent
+                    TpmReady           = $t.TpmReady
+                    TpmEnabled         = $t.TpmEnabled
+                    TpmActivated       = $t.TpmActivated
+                    TpmOwned           = $t.TpmOwned
+                    LockedOut          = $t.LockedOut
+                    OwnerClearDisabled = $t.OwnerClearDisabled
+                    ManagedAuthLevel   = $(if ($null -ne $t.ManagedAuthLevel) { [string]$t.ManagedAuthLevel } else { $null })
+                    AutoProvisioning   = $(if ($null -ne $t.AutoProvisioning) { [string]$t.AutoProvisioning } else { $null })
+                    ManufacturerIdTxt  = $(if ($null -ne $t.ManufacturerIdTxt) { [string]$t.ManufacturerIdTxt } else { $null })
+                    SpecVersion        = $null
+                    OwnerAuthLength    = $oaLen
+                }
+                $queryReadable = $true
+                $querySource   = 'Get-Tpm'
+            }
+        }
+        catch {
+            $readErrors += ('Get-Tpm failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    if (-not $queryReadable) {
+        try {
+            $cimTpm = @(Get-CimInstance -Namespace $script:TpmCimNamespace -ClassName $script:TpmCimClass -ErrorAction Stop)
+            if ($cimTpm.Count -gt 0) {
+                $c = $cimTpm[0]
+                $tpmRecord = [pscustomobject]@{
+                    TpmPresent               = $true
+                    IsEnabled_InitialValue   = $c.IsEnabled_InitialValue
+                    IsActivated_InitialValue = $c.IsActivated_InitialValue
+                    IsOwned_InitialValue     = $c.IsOwned_InitialValue
+                    SpecVersion              = $(if ($null -ne $c.SpecVersion) { [string]$c.SpecVersion } else { $null })
+                    ManufacturerIdTxt        = $(if ($null -ne $c.ManufacturerVersionInfo) { [string]$c.ManufacturerVersionInfo } else { $null })
+                    OwnerAuthLength          = 0
+                }
+                $queryReadable = $true
+                $querySource   = 'Win32_Tpm'
+            }
+            else {
+                $tpmRecord = [pscustomobject]@{ TpmPresent = $false; OwnerAuthLength = 0 }
+                $queryReadable = $true
+                $querySource   = 'Win32_Tpm'
+            }
+        }
+        catch {
+            $queryReadable = $false
+            $readErrors += ('Win32_Tpm query failed: {0}' -f $_.Exception.Message)
+        }
+    }
+
+    $res = Resolve-TpmOwnershipState -TpmRecord $tpmRecord -QueryReadable $queryReadable -QuerySource $querySource -BitLockerHostVerdict $BitLockerHostVerdict
+    $res.ReadErrors = @($readErrors)
+    return $res
+}
+
+function Resolve-FirmwareInterfaceState {
+    <#
+      S4-02: pure reducer for read-only BIOS auth / DFCI lock, vendor firmware
+      WMI interface inventory, and SMBIOS hardware identifiers (§8 S4, R-0036, R-0065).
+
+      Fail-closed rules:
+        - Missing or unreadable DFCI UEFI variables -> BiosLockVerdict = DFCI-UNKNOWN
+          (never report BIOS menus unlocked when DFCI variables could not be read).
+        - Vendor WMI probe errors -> VendorInterfaceVerdict = VENDOR-WMI-PROBE-ERROR
+          (distinguish access/query error from clean absence of OEM WMI namespace).
+        - DFCI unlock guidance repeats §8 S2 / G-009: deleting a DFCI profile does
+          NOT unlock BIOS menus; edit the controlling profile to permit local UEFI
+          changes and let the device check in.
+    #>
+    [CmdletBinding()]
+    param(
+        [object]$HardwareInfo = $null,
+        [object[]]$VendorProbes = @(),
+        [object]$DfciState = $null
+    )
+
+    $getProp = {
+        param([object]$Obj, [string]$Name)
+        if ($null -eq $Obj) { return $null }
+        if ($Obj -is [System.Collections.IDictionary]) {
+            if ($Obj.Contains($Name)) { return $Obj[$Name] }
+            return $null
+        }
+        $p = $Obj.PSObject.Properties[$Name]
+        if ($null -ne $p) { return $p.Value }
+        return $null
+    }
+
+    $res = [pscustomobject]@{
+        HardwareManufacturer    = & $getProp $HardwareInfo 'Manufacturer'
+        HardwareModel           = & $getProp $HardwareInfo 'Model'
+        BiosManufacturer        = & $getProp $HardwareInfo 'BiosManufacturer'
+        BiosVersion             = & $getProp $HardwareInfo 'BiosVersion'
+        BiosReleaseDate         = & $getProp $HardwareInfo 'BiosReleaseDate'
+        SerialNumber            = & $getProp $HardwareInfo 'SerialNumber'
+        SystemUuid              = & $getProp $HardwareInfo 'SystemUuid'
+        SmbiosAvailable         = $false
+        HardwareIdReadable      = $false
+        DfciVerdict             = 'UNKNOWN'
+        BiosLockVerdict         = 'DFCI-UNKNOWN'
+        DfciVariablesPresent    = @()
+        DfciVariablesUnreadable = @()
+        DfciUnlockGuidance      = ''
+        VendorProbes            = @()
+        VendorInterfacesPresent = @()
+        VendorProbeErrors       = @()
+        VendorInterfaceVerdict  = 'UNKNOWN'
+        VendorInterfaceNote     = ''
+        ProbeErrors             = @()
+    }
+
+    $smbiosFlag = & $getProp $HardwareInfo 'SmbiosAvailable'
+    if ($null -ne $smbiosFlag) {
+        $res.SmbiosAvailable = [bool]$smbiosFlag
+    }
+    elseif ($res.BiosVersion -or $res.SerialNumber) {
+        $res.SmbiosAvailable = $true
+    }
+
+    if ($res.HardwareManufacturer -or $res.HardwareModel -or $res.BiosVersion -or $res.SerialNumber -or $res.SystemUuid) {
+        $res.HardwareIdReadable = $true
+    }
+
+    # DFCI BIOS menu lock classification (reuses Get-DfciState verdicts from S2-04, R-0036).
+    $dfciVerdict = & $getProp $DfciState 'DfciVerdict'
+    if ($dfciVerdict) { $res.DfciVerdict = [string]$dfciVerdict }
+    $dfciPres = & $getProp $DfciState 'VariablesPresent'
+    $dfciUnrd = & $getProp $DfciState 'VariablesUnreadable'
+    if ($null -ne $dfciPres) { $res.DfciVariablesPresent    = @($dfciPres) }
+    if ($null -ne $dfciUnrd) { $res.DfciVariablesUnreadable = @($dfciUnrd) }
+
+    if ($res.DfciVerdict -eq 'DFCI-MANAGED') {
+        $res.BiosLockVerdict    = 'DFCI-LOCKED'
+        $res.DfciUnlockGuidance = 'DFCI UEFI control variables are PRESENT: BIOS/UEFI menus may be locked by a controlling tenant. Deleting the Intune DFCI profile does NOT unlock BIOS menus - edit the controlling profile to allow local UEFI changes and check in, or follow OEM recovery guidance (docs/COMPANION-ACTIONS.md).'
+    }
+    elseif ($res.DfciVerdict -eq 'NO-KNOWN-DFCI-VARIABLE-PRESENT') {
+        $res.BiosLockVerdict    = 'DFCI-NOT-DETECTED-IN-KNOWN-NAMESPACES'
+        $res.DfciUnlockGuidance = 'None of the 5 known DFCI UEFI control variables were present; this does NOT rule out a local BIOS supervisor password or an OEM-proprietary lock.'
+    }
+    else {
+        $res.BiosLockVerdict    = 'DFCI-UNKNOWN'
+        $res.DfciUnlockGuidance = 'DFCI UEFI state is UNKNOWN (firmware variables unreadable or host API unavailable). Do NOT assume BIOS menus are unlocked; deleting an Intune DFCI profile never unlocks DFCI.'
+    }
+
+    # Vendor BIOS WMI interface classification (R-0065).
+    $normalizedProbes = @()
+    $presentVendors   = @()
+    $probeErrors      = @()
+    foreach ($vp in @($VendorProbes)) {
+        if ($null -eq $vp) { continue }
+        $vName = [string](& $getProp $vp 'Vendor')
+        $vNs   = [string](& $getProp $vp 'Namespace')
+        $vCls  = [string](& $getProp $vp 'ClassName')
+        $vAv   = [bool](& $getProp $vp 'Available')
+        $vCnt  = [int]($(if ($null -ne (& $getProp $vp 'SettingCount')) { & $getProp $vp 'SettingCount' } else { 0 }))
+        $vErr  = & $getProp $vp 'Error'
+
+        $normalizedProbes += [pscustomobject]@{
+            Vendor       = $vName
+            Namespace    = $vNs
+            ClassName    = $vCls
+            Available    = $vAv
+            SettingCount = $vCnt
+            Error        = $(if ($vErr) { [string]$vErr } else { $null })
+        }
+        if ($vAv) {
+            $presentVendors += ('{0} ({1}:{2}, {3} setting(s))' -f $vName, $vNs, $vCls, $vCnt)
+        }
+        elseif ($vErr) {
+            $probeErrors += ('{0} ({1}:{2}): {3}' -f $vName, $vNs, $vCls, $vErr)
+        }
+    }
+
+    $res.VendorProbes            = @($normalizedProbes)
+    $res.VendorInterfacesPresent = @($presentVendors)
+    $res.VendorProbeErrors       = @($probeErrors)
+
+    if ($presentVendors.Count -gt 0) {
+        $res.VendorInterfaceVerdict = 'VENDOR-WMI-PRESENT'
+        $res.VendorInterfaceNote    = ('Detected {0} OEM BIOS WMI interface(s) read-only: {1}. Inspect vendor BIOS password/lock settings in-band or in BIOS setup; S4 performs zero vendor WMI writes.' -f $presentVendors.Count, ($presentVendors -join '; '))
+    }
+    elseif ($probeErrors.Count -gt 0) {
+        $res.VendorInterfaceVerdict = 'VENDOR-WMI-PROBE-ERROR'
+        $res.VendorInterfaceNote    = ('One or more OEM BIOS WMI probes errored ({0}); cannot conclude vendor BIOS WMI interfaces are absent.' -f ($probeErrors -join '; '))
+    }
+    elseif ($normalizedProbes.Count -gt 0) {
+        $res.VendorInterfaceVerdict = 'VENDOR-WMI-ABSENT'
+        $res.VendorInterfaceNote    = ('None of the {0} known OEM BIOS WMI interfaces (HP, Lenovo, Dell) were exposed on this host.' -f $normalizedProbes.Count)
+    }
+    else {
+        $res.VendorInterfaceVerdict = 'UNKNOWN'
+        $res.VendorInterfaceNote    = 'No OEM BIOS WMI interfaces were probed; vendor firmware interface state is UNKNOWN.'
+    }
+
+    return $res
+}
+
+function Get-FirmwareInterfaceState {
+    <#
+      S4-02: strictly read-only collector for SMBIOS hardware identifiers,
+      DFCI BIOS menu lock state (via Get-DfciState), and OEM BIOS WMI
+      interfaces (HP, Lenovo, Dell) (§8 S4, R-0036, R-0065).
+
+      Uses Get-CimInstance only; NEVER invokes any vendor WMI setter method
+      or UEFI variable write. Records SMBIOS degradation explicitly via
+      SmbiosAvailable and ProbeErrors (both throw and empty-result paths).
+    #>
+    [CmdletBinding()]
+    param()
+
+    $probeErrors = @()
+    $hw = [pscustomobject]@{
+        Manufacturer     = $null
+        Model            = $null
+        BiosManufacturer = $null
+        BiosVersion      = $null
+        BiosReleaseDate  = $null
+        SerialNumber     = $null
+        SystemUuid       = $null
+        SmbiosAvailable  = $false
+        ProbeErrors      = @()
+    }
+
+    try {
+        $cs = Get-CimInstance -ClassName 'Win32_ComputerSystem' -ErrorAction Stop | Select-Object -First 1
+        if ($null -ne $cs) {
+            $hw.Manufacturer = [string]$cs.Manufacturer
+            $hw.Model        = [string]$cs.Model
+        }
+    }
+    catch {
+        $probeErrors += ('Win32_ComputerSystem query failed: {0}' -f $_.Exception.Message)
+    }
+
+    try {
+        $bios = Get-CimInstance -ClassName 'Win32_BIOS' -ErrorAction Stop | Select-Object -First 1
+        if ($null -ne $bios) {
+            $hw.BiosManufacturer = [string]$bios.Manufacturer
+            $hw.BiosVersion      = [string]$bios.SMBIOSBIOSVersion
+            $hw.BiosReleaseDate  = $(if ($null -ne $bios.ReleaseDate) { [string]$bios.ReleaseDate } else { $null })
+            $hw.SerialNumber     = [string]$bios.SerialNumber
+            $hw.SmbiosAvailable  = $true
+        }
+        else {
+            # Empty result is a degradation, not a clean bill of health (S3 X-4 / PB-0079).
+            $hw.SmbiosAvailable = $false
+            $hw.ProbeErrors    += 'Win32_BIOS returned nothing'
+            $probeErrors       += 'Win32_BIOS returned nothing'
+        }
+    }
+    catch {
+        $hw.SmbiosAvailable = $false
+        $hw.ProbeErrors    += ('Win32_BIOS query failed: {0}' -f $_.Exception.Message)
+        $probeErrors       += ('Win32_BIOS query failed: {0}' -f $_.Exception.Message)
+    }
+
+    try {
+        $csp = Get-CimInstance -ClassName 'Win32_ComputerSystemProduct' -ErrorAction Stop | Select-Object -First 1
+        if ($null -ne $csp) {
+            $hw.SystemUuid = [string]$csp.UUID
+        }
+    }
+    catch {
+        $probeErrors += ('Win32_ComputerSystemProduct query failed: {0}' -f $_.Exception.Message)
+    }
+
+    $vendorProbes = @()
+    foreach ($entry in $script:VendorBiosWmiInterfaces) {
+        $vAvail = $false
+        $vCount = 0
+        $vErr   = $null
+        try {
+            $rows = @(Get-CimInstance -Namespace $entry.Namespace -ClassName $entry.ClassName -ErrorAction Stop)
+            if ($rows.Count -gt 0) {
+                $vAvail = $true
+                $vCount = $rows.Count
+            }
+        }
+        catch {
+            $msg = $_.Exception.Message
+            # Cleanly distinguish absent namespace/class from permission or WMI runtime errors.
+            if ($msg -notmatch 'Invalid namespace|Invalid class|Not found') {
+                $vErr = $msg
+                $probeErrors += ('{0} ({1}:{2}) probe error: {3}' -f $entry.Vendor, $entry.Namespace, $entry.ClassName, $msg)
+            }
+        }
+        $vendorProbes += [pscustomobject]@{
+            Vendor       = $entry.Vendor
+            Namespace    = $entry.Namespace
+            ClassName    = $entry.ClassName
+            Available    = $vAvail
+            SettingCount = $vCount
+            Error        = $vErr
+        }
+    }
+
+    $dfci = Get-DfciState
+    $res = Resolve-FirmwareInterfaceState -HardwareInfo $hw -VendorProbes $vendorProbes -DfciState $dfci
+    $res.ProbeErrors = @($probeErrors)
+    return $res
 }
 
 function Get-DfciState {
@@ -5893,6 +6947,69 @@ function Test-JournalChain {
     return [pscustomobject]@{ Valid = $true; Reason = 'chain intact'; Entries = $lines.Count }
 }
 
+function Test-JournalInstallationBinding {
+    <#
+      Contract §8 S7 (installation binding): verifies that a journal header
+      matches this host, tool, build version, and tenant binding before any
+      Rollback or Resume operation proceeds. Fail-closed on any missing or
+      mismatched field so a foreign journal is refused before reversal.
+    #>
+    param(
+        [AllowNull()][pscustomobject]$Header,
+        [AllowNull()][string]$ExpectedMachine,
+        [AllowNull()][string]$ExpectedTenantId,
+        [AllowNull()][string]$ExpectedTool = $script:ToolName,
+        [AllowNull()][string]$ExpectedToolVersion = $script:ToolVersion
+    )
+
+    $mismatches = @()
+    $jMachine = $null
+    $jTenant  = $null
+    $jTool    = $null
+    $jVer     = $null
+
+    if ($null -eq $Header) {
+        $mismatches += 'header-missing'
+    }
+    else {
+        $jMachine = [string]$Header.machine
+        $jTenant  = [string]$Header.tenant_id
+        $jTool    = [string]$Header.tool
+        $jVer     = [string]$Header.tool_version
+
+        if ([string]::IsNullOrWhiteSpace($jMachine) -or [string]::IsNullOrWhiteSpace($ExpectedMachine) -or ($jMachine -ne $ExpectedMachine)) {
+            $mismatches += 'machine-mismatch'
+        }
+        if ([string]::IsNullOrWhiteSpace($jTool) -or [string]::IsNullOrWhiteSpace($ExpectedTool) -or ($jTool -ne $ExpectedTool)) {
+            $mismatches += 'tool-mismatch'
+        }
+        if ([string]::IsNullOrWhiteSpace($jVer) -or [string]::IsNullOrWhiteSpace($ExpectedToolVersion) -or ($jVer -ne $ExpectedToolVersion)) {
+            $mismatches += 'tool-version-mismatch'
+        }
+        $hasJournalTenant  = -not [string]::IsNullOrWhiteSpace($jTenant)
+        $hasExpectedTenant = -not [string]::IsNullOrWhiteSpace($ExpectedTenantId)
+        if ($hasJournalTenant -or $hasExpectedTenant) {
+            if (-not $hasJournalTenant -or -not $hasExpectedTenant -or ($jTenant -ne $ExpectedTenantId)) {
+                $mismatches += 'tenant-mismatch'
+            }
+        }
+    }
+
+    $bound = ($mismatches.Count -eq 0)
+    $reason = if ($bound) { 'installation binding verified' } else { ($mismatches -join ', ') }
+    return [pscustomobject]@{
+        Bound              = $bound
+        Reason             = $reason
+        Mismatches         = $mismatches
+        JournalMachine     = $jMachine
+        ExpectedMachine    = $ExpectedMachine
+        JournalTenantId    = $jTenant
+        ExpectedTenantId   = $ExpectedTenantId
+        JournalTool        = $jTool
+        JournalToolVersion = $jVer
+    }
+}
+
 function Invoke-JournalReverse {
     <#
       Reverses a verified journal, newest entry first. S7 / G-007.
@@ -6179,6 +7296,616 @@ function Write-CollateralChecklist {
     }
     Write-Output '================================================================'
     Write-Output ''
+}
+
+# --- S5 encrypted-DNS (DoH/DoT/DoQ) bypass audit & reversible plan ----------
+$script:DnsClientPolicyKey        = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' # SRC: R-0069
+$script:DohPolicyValueName        = 'DoHPolicy' # SRC: R-0069
+$script:DohPolicyProhibit         = 1 # SRC: R-0069
+$script:DohPolicyAllow            = 2 # SRC: R-0069
+$script:DohPolicyRequire          = 3 # SRC: R-0069
+$script:EncryptedDnsPort          = 853 # SRC: R-0069
+$script:EdgePolicyKey             = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' # SRC: R-0070
+$script:ChromePolicyKey           = 'HKLM:\SOFTWARE\Policies\Google\Chrome' # SRC: R-0070
+$script:BrowserDohPolicyValueName = 'DnsOverHttpsMode' # SRC: R-0070
+
+function Resolve-EncryptedDnsPosture {
+    <#
+      Pure classifier for OS and browser encrypted-DNS (DoH/DoT/DoQ) posture.
+      Flags REQUIRE-ENCRYPTION-HAZARD if OS DoHPolicy=3 or browser mode=secure
+      because Require encryption breaks non-DoH resolvers, AD/domain, and CRLs.
+    #>
+    param(
+        [bool]$OsPolicyReadable = $false,
+        [AllowNull()][object]$OsDohPolicy = $null,
+        [AllowNull()][string]$EdgeDohMode = $null,
+        [AllowNull()][string]$ChromeDohMode = $null,
+        [bool]$FirewallReadable = $false,
+        [bool]$Tcp853Blocked = $false,
+        [bool]$Udp853Blocked = $false,
+        [string[]]$ReadErrors = @()
+    )
+
+    $edgeNorm   = if ([string]::IsNullOrWhiteSpace($EdgeDohMode))   { $null } else { $EdgeDohMode.Trim().ToLowerInvariant() }
+    $chromeNorm = if ([string]::IsNullOrWhiteSpace($ChromeDohMode)) { $null } else { $ChromeDohMode.Trim().ToLowerInvariant() }
+
+    $osInt = $null
+    if ($null -ne $OsDohPolicy) {
+        $parsed = 0
+        if ([int]::TryParse([string]$OsDohPolicy, [ref]$parsed)) { $osInt = $parsed }
+    }
+
+    $requireHazard = ($osInt -eq $script:DohPolicyRequire) -or ($edgeNorm -eq 'secure') -or ($chromeNorm -eq 'secure')
+    $osHardened    = ($osInt -eq $script:DohPolicyProhibit)
+    $edgeHardened  = ($edgeNorm -eq 'off')
+    $chromeHardened = ($chromeNorm -eq 'off')
+    $hardenedCount = @($osHardened, $edgeHardened, $chromeHardened, $Tcp853Blocked, $Udp853Blocked | Where-Object { $_ }).Count
+
+    $gaps = @()
+    if (-not $osHardened)     { $gaps += 'os-doh-not-prohibited' }
+    if (-not $edgeHardened)   { $gaps += 'edge-doh-not-off' }
+    if (-not $chromeHardened) { $gaps += 'chrome-doh-not-off' }
+    if (-not $Tcp853Blocked)  { $gaps += 'dot-tcp-853-not-blocked' }
+    if (-not $Udp853Blocked)  { $gaps += 'doq-udp-853-not-blocked' }
+
+    $verdict = 'BYPASS-OPEN'
+    $reason  = 'Encrypted DNS controls are not hardened; DoH/DoT/DoQ can bypass local NRPT rules.'
+    if ($requireHazard) {
+        $verdict = 'REQUIRE-ENCRYPTION-HAZARD'
+        $reason  = 'Require encryption (DoHPolicy=3 or browser secure mode) is set; this breaks non-DoH resolvers, AD/domain, and CRL checks and must never be set by containment.'
+    }
+    elseif (-not $OsPolicyReadable -and -not $FirewallReadable) {
+        $verdict = 'UNKNOWN'
+        $reason  = 'Neither DNS Client policy registry nor firewall rules were readable; encrypted-DNS bypass state is UNKNOWN.'
+    }
+    elseif ($hardenedCount -eq 5) {
+        $verdict = 'HARDENED'
+        $reason  = 'OS DoH prohibited (DoHPolicy=1), Edge and Chrome DoH disabled (off), and outbound TCP/UDP 853 blocked.'
+    }
+    elseif ($hardenedCount -gt 0) {
+        $verdict = 'PARTIAL'
+        $reason  = ('Partial encrypted-DNS hardening ({0}/5 controls); remaining gaps: {1}.' -f $hardenedCount, ($gaps -join ', '))
+    }
+
+    return [pscustomobject]@{
+        OsPolicyReadable = $OsPolicyReadable
+        OsDohPolicy      = $osInt
+        EdgeDohMode      = $edgeNorm
+        ChromeDohMode    = $chromeNorm
+        FirewallReadable = $FirewallReadable
+        Tcp853Blocked    = $Tcp853Blocked
+        Udp853Blocked    = $Udp853Blocked
+        RequireHazard    = $requireHazard
+        HardenedCount    = $hardenedCount
+        Gaps             = @($gaps)
+        Verdict          = $verdict
+        Reason           = $reason
+        ResidualRiskNote = 'DoH rides on TCP 443 and cannot be blocked by port; Defender network protection derives FQDN from the TLS handshake so DoH does not blind it; a determined local admin can re-enable encrypted DNS.'
+        ReadErrors       = @($ReadErrors)
+    }
+}
+
+function Get-EncryptedDnsPosture {
+    <#
+      Read-only probe for Windows OS DoH policy, Edge/Chrome DnsOverHttpsMode,
+      and outbound Windows Firewall TCP/UDP 853 block rules. Zero mutations.
+    #>
+    $readErrors = @()
+    $osReadable = $false
+    $osVal      = $null
+    $edgeVal    = $null
+    $chromeVal  = $null
+    $fwReadable = $false
+    $tcp853     = $false
+    $udp853     = $false
+
+    try {
+        $osReadable = $true
+        if (Test-Path -LiteralPath $script:DnsClientPolicyKey) {
+            $props = Get-ItemProperty -LiteralPath $script:DnsClientPolicyKey -ErrorAction Stop
+            if ($props.PSObject.Properties[$script:DohPolicyValueName]) {
+                $osVal = $props.($script:DohPolicyValueName)
+            }
+        }
+    } catch {
+        $osReadable = $false
+        $readErrors += ('dns-client-policy: ' + $_.Exception.Message)
+    }
+
+    foreach ($pair in @(
+        @{ Key = $script:EdgePolicyKey;   Target = 'edge' },
+        @{ Key = $script:ChromePolicyKey; Target = 'chrome' }
+    )) {
+        try {
+            if (Test-Path -LiteralPath $pair.Key) {
+                $bProps = Get-ItemProperty -LiteralPath $pair.Key -ErrorAction Stop
+                if ($bProps.PSObject.Properties[$script:BrowserDohPolicyValueName]) {
+                    $v = [string]$bProps.($script:BrowserDohPolicyValueName)
+                    if ($pair.Target -eq 'edge') { $edgeVal = $v } else { $chromeVal = $v }
+                }
+            }
+        } catch {
+            $readErrors += ($pair.Target + '-policy: ' + $_.Exception.Message)
+        }
+    }
+
+    if (Get-Command Get-NetFirewallRule -ErrorAction SilentlyContinue) {
+        try {
+            $fwReadable = $true
+            $outBlocks = @(Get-NetFirewallRule -Direction Outbound -Action Block -Enabled True -ErrorAction Stop)
+            foreach ($rule in $outBlocks) {
+                $pf = @(Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)
+                foreach ($f in $pf) {
+                    $ports = @($f.RemotePort) | ForEach-Object { [string]$_ }
+                    if ($ports -contains [string]$script:EncryptedDnsPort) {
+                        if ([string]$f.Protocol -eq 'TCP') { $tcp853 = $true }
+                        if ([string]$f.Protocol -eq 'UDP') { $udp853 = $true }
+                    }
+                }
+            }
+        } catch {
+            $fwReadable = $false
+            $readErrors += ('firewall-853: ' + $_.Exception.Message)
+        }
+    } else {
+        $readErrors += 'firewall-853: Get-NetFirewallRule cmdlet unavailable'
+    }
+
+    return Resolve-EncryptedDnsPosture `
+        -OsPolicyReadable $osReadable -OsDohPolicy $osVal `
+        -EdgeDohMode $edgeVal -ChromeDohMode $chromeVal `
+        -FirewallReadable $fwReadable -Tcp853Blocked $tcp853 -Udp853Blocked $udp853 `
+        -ReadErrors $readErrors
+}
+
+function Get-EncryptedDnsContainmentPlan {
+    <#
+      Produces an ordered, reversible hardening plan for OS DoH, browser DoH,
+      and DoT/DoQ (TCP/UDP 853). Never plans DoHPolicy=3 (Require encryption).
+    #>
+    param([Parameter(Mandatory)][object]$Posture)
+
+    $steps = @()
+    if ($Posture.OsDohPolicy -ne $script:DohPolicyProhibit) {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-01'
+            Target       = ($script:DnsClientPolicyKey + '!' + $script:DohPolicyValueName)
+            DesiredValue = $script:DohPolicyProhibit
+            Purpose      = 'Prohibit OS-level DoH (DoHPolicy=1; NEVER set 3/Require) so Windows DNS client honors NRPT.'
+            Rollback     = ("Remove-ItemProperty -LiteralPath '{0}' -Name '{1}' -ErrorAction SilentlyContinue" -f $script:DnsClientPolicyKey, $script:DohPolicyValueName)
+            Irreversible = $false
+        }
+    }
+    if ($Posture.EdgeDohMode -ne 'off') {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-02'
+            Target       = ($script:EdgePolicyKey + '!' + $script:BrowserDohPolicyValueName)
+            DesiredValue = 'off'
+            Purpose      = 'Disable Microsoft Edge built-in DoH so browser lookups cannot bypass OS NRPT rules.'
+            Rollback     = ("Remove-ItemProperty -LiteralPath '{0}' -Name '{1}' -ErrorAction SilentlyContinue" -f $script:EdgePolicyKey, $script:BrowserDohPolicyValueName)
+            Irreversible = $false
+        }
+    }
+    if ($Posture.ChromeDohMode -ne 'off') {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-03'
+            Target       = ($script:ChromePolicyKey + '!' + $script:BrowserDohPolicyValueName)
+            DesiredValue = 'off'
+            Purpose      = 'Disable Google Chrome built-in DoH so browser lookups cannot bypass OS NRPT rules.'
+            Rollback     = ("Remove-ItemProperty -LiteralPath '{0}' -Name '{1}' -ErrorAction SilentlyContinue" -f $script:ChromePolicyKey, $script:BrowserDohPolicyValueName)
+            Irreversible = $false
+        }
+    }
+    if (-not $Posture.Tcp853Blocked) {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-04'
+            Target       = 'Firewall:AntiTenant-DoT-TCP853 (Outbound TCP 853)'
+            DesiredValue = 'Block'
+            Purpose      = 'Block outbound DNS-over-TLS (TCP 853) except where a known-good local resolver requires it.'
+            Rollback     = "Remove-NetFirewallRule -Name 'AntiTenant-DoT-TCP853' -ErrorAction SilentlyContinue"
+            Irreversible = $false
+        }
+    }
+    if (-not $Posture.Udp853Blocked) {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-05'
+            Target       = 'Firewall:AntiTenant-DoQ-UDP853 (Outbound UDP 853)'
+            DesiredValue = 'Block'
+            Purpose      = 'Block outbound DNS-over-QUIC (UDP 853) except where a known-good local resolver requires it.'
+            Rollback     = "Remove-NetFirewallRule -Name 'AntiTenant-DoQ-UDP853' -ErrorAction SilentlyContinue"
+            Irreversible = $false
+        }
+    }
+    return @($steps)
+}
+
+# --- S6 post-reboot evidence, rogue-device fingerprints & bounded watch plan -
+$script:S6WatchTaskName      = 'AntiTenant-PostReboot-Watch' # SRC: R-0072
+$script:S6WatchTaskPath      = '\AntiTenantIR\' # SRC: R-0072
+$script:S6MdmDiagnosticsLog  = 'Microsoft-Windows-DeviceManagement-Enterprise-Diagnostics-Provider/Admin' # SRC: R-0072
+$script:S6MdmEventSuccessId  = 75 # SRC: R-0072
+$script:S6MdmEventFailureId  = 76 # SRC: R-0072
+$script:S6WatchMaxHours      = 72 # SRC: R-0072
+$script:S6RogueDevicePatterns = @(
+    [pscustomobject]@{ Id = 'RFP-01'; Kind = 'build-no-hwid'; Pattern = '10.0.19041.928'; Source = 'R-0071'; Note = 'ROADtools default OS build with no hardware IDs (Win10 2004 EOL 2021)' } # SRC: R-0071
+    [pscustomobject]@{ Id = 'RFP-02'; Kind = 'name-exact';    Pattern = 'GraphSpy-Device'; Source = 'R-0071'; Note = 'GraphSpy default registered device name (also R-0028)' } # SRC: R-0071
+    [pscustomobject]@{ Id = 'RFP-03'; Kind = 'name-regex';    Pattern = '^Device-'; Source = 'R-0071'; Note = 'Observed rogue registration prefix (hunting signal only)' } # SRC: R-0071
+    [pscustomobject]@{ Id = 'RFP-04'; Kind = 'ua-substring';  Pattern = 'python-requests'; Source = 'R-0071'; Note = 'Programmatic Python HTTP client in Entra device registration/sign-in logs' } # SRC: R-0071
+)
+
+function Compare-PostRebootEvidence {
+    <#
+      Pure baseline-vs-post-reboot comparator. Proves whether a reboot occurred
+      after baseline capture and classifies re-enrollment vs attempted vs stable
+      state across all S6 channels (enrollments, MDM Event 75/76, EnterpriseMgmt
+      tasks, dcsvc, IME, certs, policies, NGC/WHfB, PRT, device-code auth).
+      Fail-closed when a supplied baseline S7 journal fails hash-chain check.
+    #>
+    param(
+        [bool]$BootInfoReadable = $false,
+        [AllowNull()][string]$BaselineUtc = $null,
+        [AllowNull()][string]$LastBootUtc = $null,
+        [bool]$BaselineChainValid = $true,
+        [int]$BaselineEnrollmentCount = 0,
+        [int]$CurrentEnrollmentCount = 0,
+        [int]$EnterpriseMgmtTaskCount = 0,
+        [bool]$DcsvcRunning = $false,
+        [bool]$ImePresent = $false,
+        [int]$MdmEnrollSuccessEvents = 0,
+        [int]$MdmEnrollFailureEvents = 0,
+        [int]$NewMdmCertCount = 0,
+        [int]$NewPolicyProviderCount = 0,
+        [bool]$NgcKeyRecreated = $false,
+        [bool]$PrtIssuedAfterReboot = $false,
+        [int]$DeviceCodeSuccessEvents = 0,
+        [int]$DeviceCodeBlockedEvents = 0,
+        [bool]$WatchTaskInstalled = $false,
+        [string[]]$ReadErrors = @()
+    )
+
+    $rebootVerified = $false
+    if ($BaselineChainValid -and $BootInfoReadable -and -not [string]::IsNullOrWhiteSpace($BaselineUtc) -and -not [string]::IsNullOrWhiteSpace($LastBootUtc)) {
+        try {
+            $bDt = [datetime]::Parse($BaselineUtc).ToUniversalTime()
+            $lDt = [datetime]::Parse($LastBootUtc).ToUniversalTime()
+            if ($lDt -gt $bDt) { $rebootVerified = $true }
+        } catch {
+            $rebootVerified = $false
+        }
+    }
+
+    $indicators = @()
+    if (-not $BaselineChainValid) { $indicators += 'baseline-journal-chain-invalid' }
+    if ($CurrentEnrollmentCount -gt $BaselineEnrollmentCount) { $indicators += 'new-enrollment-guid' }
+    if ($MdmEnrollSuccessEvents -gt 0) { $indicators += 'event-75-auto-mdm-enroll-succeeded' }
+    if ($NewMdmCertCount -gt 0) { $indicators += 'mdm-cert-reprovisioned' }
+    if ($NewPolicyProviderCount -gt 0) { $indicators += 'policy-provider-reapplied' }
+    if ($NgcKeyRecreated) { $indicators += 'ngc-whfb-key-recreated' }
+    if ($PrtIssuedAfterReboot) { $indicators += 'prt-issued-after-reboot' }
+    if ($DeviceCodeSuccessEvents -gt 0) { $indicators += 'device-code-auth-succeeded' }
+    if ($EnterpriseMgmtTaskCount -gt 0) { $indicators += 'enterprisemgmt-tasks-present' }
+    if ($DcsvcRunning) { $indicators += 'dcsvc-running' }
+    if ($ImePresent) { $indicators += 'ime-present' }
+    if ($MdmEnrollFailureEvents -gt 0) { $indicators += 'event-76-auto-mdm-enroll-failed' }
+    if ($DeviceCodeBlockedEvents -gt 0) { $indicators += 'device-code-auth-blocked' }
+
+    $reEnrolled = ($MdmEnrollSuccessEvents -gt 0 -or $CurrentEnrollmentCount -gt $BaselineEnrollmentCount -or $NewMdmCertCount -gt 0 -or $NewPolicyProviderCount -gt 0 -or $NgcKeyRecreated -or $PrtIssuedAfterReboot -or $DeviceCodeSuccessEvents -gt 0)
+    $attempted  = ($MdmEnrollFailureEvents -gt 0 -or $EnterpriseMgmtTaskCount -gt 0 -or $DcsvcRunning -or $ImePresent -or $DeviceCodeBlockedEvents -gt 0)
+
+    $verdict = 'STABLE-POST-REBOOT'
+    $reason  = 'Reboot verified after baseline and no enrollment, Event 75/76, cert, policy, NGC/PRT, device-code, EnterpriseMgmt, dcsvc, or IME recurrence observed.'
+    if (-not $BaselineChainValid) {
+        $verdict = 'BASELINE-CHAIN-INVALID'
+        $reason  = 'Prior S7 baseline journal failed hash-chain verification; refusing to trust baseline (fail-closed).'
+    }
+    elseif (-not $BootInfoReadable -and (-not $reEnrolled) -and (-not $attempted) -and $CurrentEnrollmentCount -eq 0) {
+        $verdict = 'UNKNOWN'
+        $reason  = 'Boot timestamp and post-reboot telemetry were unreadable; state is UNKNOWN, never clean.'
+    }
+    elseif ($reEnrolled) {
+        $verdict = 'RE-ENROLLED'
+        $reason  = ('Hostile or automatic re-enrollment recurrence detected ({0}).' -f ($indicators -join ', '))
+    }
+    elseif ($attempted) {
+        $verdict = 'RE-ENROLLMENT-ATTEMPTED'
+        $reason  = ('Residual management channel or re-enrollment attempt observed ({0}); containment must hold across reboots.' -f ($indicators -join ', '))
+    }
+    elseif (-not $rebootVerified) {
+        $verdict = 'PRE-REBOOT-ONLY'
+        $reason  = 'No reboot observed after baseline (or no baseline timestamp supplied); re-association can still occur on next check-in - post-reboot verification is the only proof.'
+    }
+
+    return [pscustomobject]@{
+        BootInfoReadable        = $BootInfoReadable
+        BaselineUtc             = $BaselineUtc
+        LastBootUtc             = $LastBootUtc
+        BaselineChainValid      = $BaselineChainValid
+        RebootVerified          = $rebootVerified
+        BaselineEnrollmentCount = $BaselineEnrollmentCount
+        CurrentEnrollmentCount  = $CurrentEnrollmentCount
+        EnterpriseMgmtTaskCount = $EnterpriseMgmtTaskCount
+        DcsvcRunning            = $DcsvcRunning
+        ImePresent              = $ImePresent
+        MdmEnrollSuccessEvents  = $MdmEnrollSuccessEvents
+        MdmEnrollFailureEvents  = $MdmEnrollFailureEvents
+        NewMdmCertCount         = $NewMdmCertCount
+        NewPolicyProviderCount  = $NewPolicyProviderCount
+        NgcKeyRecreated         = $NgcKeyRecreated
+        PrtIssuedAfterReboot    = $PrtIssuedAfterReboot
+        DeviceCodeSuccessEvents = $DeviceCodeSuccessEvents
+        DeviceCodeBlockedEvents = $DeviceCodeBlockedEvents
+        WatchTaskInstalled      = $WatchTaskInstalled
+        Indicators              = @($indicators)
+        Verdict                 = $verdict
+        Reason                  = $reason
+        PostRebootCaveat        = 'Re-association can occur on the next check-in if any management channel survived; post-reboot verification is the only proof.'
+        ReadErrors              = @($ReadErrors)
+    }
+}
+
+function Test-RogueDeviceFingerprint {
+    <#
+      Pure, data-driven matcher against L2-backed structural rogue-device
+      hunting patterns ($script:S6RogueDevicePatterns) plus optional caller-
+      supplied campaign patterns (-ExtraPatterns). Volatile campaign names are
+      never hardcoded in the script; patterns are hunting heuristics, not proof.
+    #>
+    param(
+        [AllowNull()][string]$DisplayName = $null,
+        [AllowNull()][string]$OsVersion = $null,
+        [bool]$HardwareIdsPresent = $true,
+        [AllowNull()][string]$UserAgent = $null,
+        [object[]]$ExtraPatterns = @()
+    )
+
+    $hits = @()
+    $allPatterns = @($script:S6RogueDevicePatterns) + @($ExtraPatterns)
+    foreach ($pat in $allPatterns) {
+        $matched = $false
+        switch ($pat.Kind) {
+            'build-no-hwid' {
+                if ((-not $HardwareIdsPresent) -and (-not [string]::IsNullOrWhiteSpace($OsVersion)) -and ($OsVersion.Trim() -eq $pat.Pattern)) {
+                    $matched = $true
+                }
+            }
+            'name-regex' {
+                if ((-not [string]::IsNullOrWhiteSpace($DisplayName)) -and ($DisplayName -cmatch $pat.Pattern)) {
+                    $matched = $true
+                }
+            }
+            'name-exact' {
+                if ((-not [string]::IsNullOrWhiteSpace($DisplayName)) -and ($DisplayName.Trim() -eq $pat.Pattern)) {
+                    $matched = $true
+                }
+            }
+            'ua-substring' {
+                if ((-not [string]::IsNullOrWhiteSpace($UserAgent)) -and ($UserAgent.ToLowerInvariant().Contains($pat.Pattern.ToLowerInvariant()))) {
+                    $matched = $true
+                }
+            }
+        }
+        if ($matched) {
+            $hits += [pscustomobject]@{
+                Id     = $pat.Id
+                Kind   = $pat.Kind
+                Source = $pat.Source
+                Note   = $pat.Note
+            }
+        }
+    }
+
+    return [pscustomobject]@{
+        DisplayName     = $DisplayName
+        OsVersion       = $OsVersion
+        HardwareIdsPresent = $HardwareIdsPresent
+        MatchCount      = @($hits).Count
+        MatchedPatterns = @($hits)
+        Verdict         = if (@($hits).Count -gt 0) { 'PATTERN-MATCH' } else { 'NO-PATTERN-MATCH' }
+        Caveat          = 'Rogue-device patterns are hunting heuristics (attackers can rename devices); absence of a match never proves a clean tenant.'
+    }
+}
+
+function Get-WatchTaskPlan {
+    <#
+      Generates an opt-in, local-only, bounded scheduled-task watch plan with
+      exact single-command removal symmetry. Does NOT create or register any task.
+    #>
+    param([AllowNull()][string]$ScriptPath = $null)
+
+    $resolved = if ([string]::IsNullOrWhiteSpace($ScriptPath)) { 'Invoke-AdversarialTenantIR.ps1' } else { $ScriptPath }
+    $installCmd = ("New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -File `"{0}`" -Mode Audit -Phase S6' ; New-ScheduledTaskTrigger -AtStartup ; Register-ScheduledTask -TaskName '{1}' -TaskPath '{2}'" -f $resolved, $script:S6WatchTaskName, $script:S6WatchTaskPath)
+    $removeCmd  = ("Unregister-ScheduledTask -TaskName '{0}' -TaskPath '{1}' -Confirm:`$false" -f $script:S6WatchTaskName, $script:S6WatchTaskPath)
+
+    return [pscustomobject]@{
+        TaskName             = $script:S6WatchTaskName
+        TaskPath             = $script:S6WatchTaskPath
+        Trigger              = 'AtStartup (opt-in, local-only, Audit mode)'
+        BoundedDurationHours = $script:S6WatchMaxHours
+        RequiresWhatIf       = $true
+        RequiresConfirmation = $true
+        Irreversible         = $false
+        InstallCommand       = $installCmd
+        RemoveCommand        = $removeCmd
+        SymmetryNote         = 'Opt-in bounded watch task is never auto-installed; review with -WhatIf and remove in one command via Unregister-ScheduledTask.'
+    }
+}
+
+function Test-WatchTaskSymmetry {
+    <#
+      Pure verifier proving a watch-task plan is opt-in, bounded, non-irreversible,
+      gated by -WhatIf + confirmation, and has matching single-command removal
+      symmetry via Unregister-ScheduledTask targeting the exact TaskName/TaskPath.
+    #>
+    param([Parameter(Mandatory = $true)]$Plan)
+
+    $failures = @()
+    if ([string]::IsNullOrWhiteSpace([string]$Plan.TaskName)) { $failures += 'missing-task-name' }
+    if ([string]::IsNullOrWhiteSpace([string]$Plan.TaskPath)) { $failures += 'missing-task-path' }
+    if ([int]$Plan.BoundedDurationHours -lt 1 -or [int]$Plan.BoundedDurationHours -gt 168) { $failures += 'unbounded-duration' }
+    if (-not [bool]$Plan.RequiresWhatIf) { $failures += 'missing-whatif-gate' }
+    if (-not [bool]$Plan.RequiresConfirmation) { $failures += 'missing-confirmation-gate' }
+    if ([bool]$Plan.Irreversible) { $failures += 'marked-irreversible' }
+
+    $inst = [string]$Plan.InstallCommand
+    $rem  = [string]$Plan.RemoveCommand
+    if (-not $inst.Contains('Register-ScheduledTask') -or -not $inst.Contains([string]$Plan.TaskName) -or -not $inst.Contains([string]$Plan.TaskPath)) {
+        $failures += 'install-command-target-mismatch'
+    }
+    if (-not $rem.StartsWith('Unregister-ScheduledTask') -or $rem.Contains(';') -or -not $rem.Contains([string]$Plan.TaskName) -or -not $rem.Contains([string]$Plan.TaskPath) -or -not $rem.Contains('-Confirm:$false')) {
+        $failures += 'remove-command-symmetry-mismatch'
+    }
+
+    return [pscustomobject]@{
+        Symmetric = (@($failures).Count -eq 0)
+        Failures  = @($failures)
+        TaskName  = [string]$Plan.TaskName
+        TaskPath  = [string]$Plan.TaskPath
+    }
+}
+
+function Get-S6BaselineFromJournal {
+    <#
+      Read-only S7-journal baseline loader for S6 post-reboot diffing.
+      Verifies the hash chain via Test-JournalChain first and fails closed
+      (ChainValid=$false) if the prior journal is tampered or broken.
+    #>
+    param([AllowNull()][string]$Path = $null)
+
+    $found = $false
+    $chainValid = $true
+    $baselineUtc = $null
+    $baselineEnrollments = 0
+    $reason = 'no-prior-journal'
+
+    if (-not [string]::IsNullOrWhiteSpace($Path) -and (Test-Path -LiteralPath $Path)) {
+        $found = $true
+        $chain = Test-JournalChain -Path $Path
+        if (-not $chain.Valid) {
+            $chainValid = $false
+            $reason = ('tampered-or-broken-chain: ' + $chain.Reason)
+        }
+        else {
+            $rawLines = @(Get-Content -LiteralPath $Path -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
+            foreach ($ln in $rawLines) {
+                $rec = $ln | ConvertFrom-Json
+                if ([string]$rec.phase -eq 'S6' -and [string]$rec.action -eq 'post-reboot-watch-audit') {
+                    $baselineUtc = [string]$rec.ts
+                    if ([string]$rec.prior_value -match 'enrollments=(\d+)') {
+                        $baselineEnrollments = [int]$Matches[1]
+                    }
+                    $reason = 'verified-s6-baseline'
+                }
+            }
+            if ($null -eq $baselineUtc -and $rawLines.Count -gt 0) {
+                $lastRec = $rawLines[$rawLines.Count - 1] | ConvertFrom-Json
+                $baselineUtc = [string]$lastRec.ts
+                $reason = 'verified-journal-tail-baseline'
+            }
+        }
+    }
+
+    return [pscustomobject]@{
+        Found                   = $found
+        Path                    = $Path
+        ChainValid              = $chainValid
+        BaselineUtc             = $baselineUtc
+        BaselineEnrollmentCount = $baselineEnrollments
+        Reason                  = $reason
+    }
+}
+
+function Get-PostRebootWatchState {
+    <#
+      Read-only collector for S6 post-reboot evidence: OS LastBootUpTime via
+      Get-CimInstance Win32_OperatingSystem, MDM Diagnostics Event IDs 75/76,
+      EnterpriseMgmt tasks, dcsvc service, IME folder, and S6 watch-task presence.
+    #>
+    param(
+        [AllowNull()][string]$BaselineUtc = $null,
+        [int]$BaselineEnrollmentCount = 0,
+        [bool]$BaselineChainValid = $true
+    )
+
+    $readErrors  = @()
+    $bootReadable = $false
+    $lastBootUtc  = $null
+    $enrollCount  = 0
+    $emTaskCount  = 0
+    $dcsvcRun     = $false
+    $imePresent   = $false
+    $ev75         = 0
+    $ev76         = 0
+    $watchPresent = $false
+
+    try {
+        if (Get-Command Get-CimInstance -ErrorAction SilentlyContinue) {
+            $os = Get-CimInstance -ClassName Win32_OperatingSystem -ErrorAction Stop
+            if ($null -ne $os -and $null -ne $os.LastBootUpTime) {
+                $bootReadable = $true
+                $lastBootUtc = ([datetime]$os.LastBootUpTime).ToUniversalTime().ToString('o')
+            }
+        } else {
+            $readErrors += 'boot-time: Get-CimInstance unavailable'
+        }
+    } catch {
+        $readErrors += ('boot-time: ' + $_.Exception.Message)
+    }
+
+    try {
+        if (Test-Path -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Enrollments') {
+            $enrollCount = @(Get-ChildItem -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Enrollments' -ErrorAction Stop | Where-Object { $_.PSChildName -match '^\{?[0-9A-Fa-f-]{36}\}?$' }).Count
+        }
+    } catch {
+        $readErrors += ('enrollments: ' + $_.Exception.Message)
+    }
+
+    try {
+        if (Get-Command Get-ScheduledTask -ErrorAction SilentlyContinue) {
+            $emTaskCount = @(Get-ScheduledTask -TaskPath '\Microsoft\Windows\EnterpriseMgmt\*' -ErrorAction SilentlyContinue).Count
+            $watchPresent = (@(Get-ScheduledTask -TaskPath $script:S6WatchTaskPath -TaskName $script:S6WatchTaskName -ErrorAction SilentlyContinue).Count -gt 0)
+        } else {
+            $readErrors += 'tasks: Get-ScheduledTask unavailable'
+        }
+    } catch {
+        $readErrors += ('tasks: ' + $_.Exception.Message)
+    }
+
+    try {
+        if (Get-Command Get-Service -ErrorAction SilentlyContinue) {
+            $svc = Get-Service -Name 'dcsvc' -ErrorAction SilentlyContinue
+            if ($null -ne $svc -and [string]$svc.Status -eq 'Running') { $dcsvcRun = $true }
+        }
+    } catch {
+        $readErrors += ('dcsvc: ' + $_.Exception.Message)
+    }
+
+    try {
+        $imePresent = (Test-Path -LiteralPath 'C:\ProgramData\Microsoft\IntuneManagementExtension')
+    } catch {
+        $readErrors += ('ime: ' + $_.Exception.Message)
+    }
+
+    try {
+        if (Get-Command Get-WinEvent -ErrorAction SilentlyContinue) {
+            $evts = @(Get-WinEvent -FilterHashtable @{ LogName = $script:S6MdmDiagnosticsLog; Id = @($script:S6MdmEventSuccessId, $script:S6MdmEventFailureId) } -MaxEvents 50 -ErrorAction Stop)
+            foreach ($e in $evts) {
+                if ([int]$e.Id -eq $script:S6MdmEventSuccessId) { $ev75++ }
+                if ([int]$e.Id -eq $script:S6MdmEventFailureId) { $ev76++ }
+            }
+        } else {
+            $readErrors += 'mdm-events: Get-WinEvent unavailable'
+        }
+    } catch {
+        $readErrors += ('mdm-events: ' + $_.Exception.Message)
+    }
+
+    return Compare-PostRebootEvidence `
+        -BootInfoReadable $bootReadable -BaselineUtc $BaselineUtc -LastBootUtc $lastBootUtc `
+        -BaselineChainValid $BaselineChainValid `
+        -BaselineEnrollmentCount $BaselineEnrollmentCount -CurrentEnrollmentCount $enrollCount `
+        -EnterpriseMgmtTaskCount $emTaskCount -DcsvcRunning $dcsvcRun -ImePresent $imePresent `
+        -MdmEnrollSuccessEvents $ev75 -MdmEnrollFailureEvents $ev76 `
+        -WatchTaskInstalled $watchPresent -ReadErrors $readErrors
 }
 
 # -------------------------------------------------------------------- gates ---
@@ -7228,8 +8955,9 @@ function Invoke-Phase {
             # receive new boot-level protections, and resetting firmware keys to
             # "factory defaults" can strip the 2023 certificates the installed boot
             # manager depends on - a boot failure that looks like tampering. So
-            # this phase reads four values and prints them, and has no write path.
+            # this phase reads servicing keys and TPM-WMI events, and has no write path.
             $sb = Get-SecureBootTrustChainState
+            $sbEvents = Get-SecureBootEventLogState
 
             Write-Output ''
             Write-Output '=== S10 SECURE BOOT TRUST-CHAIN (read-only) ==='
@@ -7262,6 +8990,18 @@ function Invoke-Phase {
                 Write-Output '  ^ Not fully rotated: this device cannot receive new boot-level protections.'
             }
 
+            Write-Output '  --- Secure Boot event-log signals (System / TPM-WMI) ---'
+            Write-Output ("  log readable : {0}   matched events: {1}" -f $(if ($true -eq $sbEvents.LogReadable) { 'yes' } else { 'NO (UNKNOWN)' }), $sbEvents.EventCount)
+            Write-Output ("  latest event : {0} ({1})" -f $(if ($null -ne $sbEvents.LatestEventId) { $sbEvents.LatestEventId } else { '(none)' }), $(if ($sbEvents.LatestEventLabel) { $sbEvents.LatestEventLabel } else { 'none' }))
+            Write-Output ("  active blocks: {0}   historical: {1}" -f $(if (@($sbEvents.ActiveBlockers).Count -gt 0) { $sbEvents.ActiveBlockers -join ', ' } else { 'none' }), $(if (@($sbEvents.HistoricalErrors).Count -gt 0) { $sbEvents.HistoricalErrors -join ', ' } else { 'none' }))
+            Write-Output ("  event verdict: {0}" -f $sbEvents.SignalVerdict)
+            Write-Output ("  {0}" -f $sbEvents.SignalReason)
+            Write-Output ("  BITLOCKER    : {0}" -f $sbEvents.BitLockerWarning)
+            Write-Output '  ^ Note: a green checkmark in Windows Security health UI is not proof of rotation; rely on UEFICA2023Status and TPM-WMI events.'
+            if (@($sbEvents.ReadErrors).Count -gt 0) {
+                Write-Output ("  EVENT ERRORS : {0}" -f (@($sbEvents.ReadErrors) -join '; '))
+            }
+
             Add-JournalEntry -Journal $Journal -Entry @{
                 phase = 'S10'; action = 'secure-boot-trust-chain-audit'; target = $script:SecureBootServicingKey
                 irreversible = $false
@@ -7272,11 +9012,23 @@ function Invoke-Phase {
                 note = $sb.RotationVerdict
             } | Out-Null
 
-            if ($sb.RotationVerdict -eq 'UNKNOWN') {
-                Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message 'rotation state UNKNOWN - not a finding of "not rotated"'
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S10'; action = 'secure-boot-event-log-audit'; target = ('{0}/{1}' -f $script:SecureBootEventLogName, $script:SecureBootEventProvider)
+                irreversible = $false
+                value_sha256 = $null; value_length = $null
+                prior_value = ('latest={0};active={1}' -f $sbEvents.LatestEventId, ($sbEvents.ActiveBlockers -join ',')); prior_value_kind = 'event-log-signals'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $sbEvents.LatestEventId
+                note = $sbEvents.SignalVerdict
+            } | Out-Null
+
+            if ($sb.RotationVerdict -eq 'UNKNOWN' -and $sbEvents.SignalVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message 'rotation state and event log UNKNOWN - not a finding of "not rotated"'
+            }
+            elseif ($sb.RotationVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message ('rotation state UNKNOWN (events: {0}) - not a finding of "not rotated"' -f $sbEvents.SignalVerdict)
             }
             else {
-                Write-Status -Status 'OK' -PhaseId 'S10' -Message ('rotation: {0}' -f $sb.RotationVerdict)
+                Write-Status -Status 'OK' -PhaseId 'S10' -Message ('rotation: {0}; events: {1}' -f $sb.RotationVerdict, $sbEvents.SignalVerdict)
             }
             # No write path exists, so the phase cannot claim a mutation.
             Write-Status -Status 'NOT RUN' -PhaseId 'S10' -Message 'Secure Boot key-store writes are prohibited (§2.4) - audit only, by construction'
@@ -7307,6 +9059,20 @@ function Invoke-Phase {
             }
 
             $plan = Get-NrptPlan -Rules $rules.Emittable
+            $edns = Get-EncryptedDnsPosture
+            $ednsPlan = Get-EncryptedDnsContainmentPlan -Posture $edns
+
+            Write-Output ''
+            Write-Output '=== S5 ENCRYPTED-DNS (DoH/DoT/DoQ) BYPASS AUDIT & PLAN ==='
+            Write-Output ("  verdict      : {0}  ({1}/5 controls hardened)" -f $edns.Verdict, $edns.HardenedCount)
+            Write-Output ("  OS DoHPolicy : {0}  (1=Prohibit, 2=Allow, 3=Require-HAZARD)" -f $(if ($null -ne $edns.OsDohPolicy) { $edns.OsDohPolicy } else { '(unset)' }))
+            Write-Output ("  browser DoH  : Edge={0}  Chrome={1}" -f $(if ($edns.EdgeDohMode) { $edns.EdgeDohMode } else { '(unset)' }), $(if ($edns.ChromeDohMode) { $edns.ChromeDohMode } else { '(unset)' }))
+            Write-Output ("  port 853 fw  : TCP853Blocked={0}  UDP853Blocked={1}" -f $edns.Tcp853Blocked, $edns.Udp853Blocked)
+            Write-Output ("  {0}" -f $edns.Reason)
+            Write-Output ("  RESIDUAL RISK: {0}" -f $edns.ResidualRiskNote)
+            foreach ($step in @($ednsPlan)) {
+                Write-Output ("  plan {0} -> {1} = {2}  (rollback: {3})" -f $step.Id, $step.Target, $step.DesiredValue, $step.Rollback)
+            }
 
             # -WhatIf / PlanOnly: enumerate and stop. No write, no journal entry
             # claiming a mutation. G-006 applies to this phase like any other.
@@ -7315,9 +9081,18 @@ function Invoke-Phase {
                     Write-Output ("  would {0,-9} {1}  ({2})" -f $p.Action, $p.Namespace, $p.Name)
                 }
                 Write-CollateralChecklist -Plan $plan
-                Write-Status -Status 'OK' -PhaseId 'S5' -Message ("plan only - {0} rule(s) would be applied, nothing was changed" -f @($plan).Count)
+                Write-Status -Status 'OK' -PhaseId 'S5' -Message ("plan only - {0} NRPT rule(s) + {1} encrypted-DNS step(s) planned, nothing was changed" -f @($plan).Count, @($ednsPlan).Count)
                 return
             }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S5'; action = 'encrypted-dns-posture-audit'; target = $script:DnsClientPolicyKey; irreversible = $false
+                value_sha256 = $null; value_length = $null
+                prior_value = ('verdict={0};os={1};edge={2};chrome={3};tcp853={4};udp853={5}' -f $edns.Verdict, $edns.OsDohPolicy, $edns.EdgeDohMode, $edns.ChromeDohMode, $edns.Tcp853Blocked, $edns.Udp853Blocked)
+                prior_value_kind = 'encrypted-dns-posture'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = ('planned-steps={0}' -f @($ednsPlan).Count)
+            } | Out-Null
 
             foreach ($p in $plan) {
                 # No ShouldProcess here. Invoke-Phase does not declare
@@ -7377,6 +9152,165 @@ function Invoke-Phase {
                 value_sha256 = $null; value_length = $null; prior_value = $null; prior_value_kind = 'none'; prior_value_restorable = $false; sig_status = $null; error_code = $null
                 note = 'chain seeded'
             } | Out-Null
+        }
+        'S4' {
+            # S4-01: BitLocker-first read-only protector inventory & escrow guidance.
+            # Placed after 'S7' in switch so existing S1/S2/S10/S5 slice tests stay
+            # cleanly bounded; execution order is governed by $script:PhaseRegistry.
+            $bl = Get-BitLockerSafetyState
+
+            Write-Output ''
+            Write-Output '=== S4 BITLOCKER SAFETY & PROTECTOR INVENTORY (read-only) ==='
+            Write-Output ("  query source : {0}   readable: {1}   volumes: {2}" -f $bl.QuerySource, $(if ($true -eq $bl.QueryReadable) { 'yes' } else { 'NO (UNKNOWN)' }), $bl.VolumeCount)
+            foreach ($v in @($bl.Volumes)) {
+                $pSummary = $(if (@($v.Protectors).Count -gt 0) {
+                    (@($v.Protectors | ForEach-Object {
+                        $tag = $(if ($_.RecoverySecretMarker) { (' [{0}]' -f $_.RecoverySecretMarker) } else { '' })
+                        ('{0}({1}){2}' -f $_.KeyProtectorType, $_.KeyProtectorId, $tag)
+                    })) -join ', '
+                } else { '(none)' })
+                Write-Output ("  volume {0} [{1}] status={2} protection={3} pct={4}% verdict={5}" -f $v.MountPoint, $v.VolumeType, $v.VolumeStatus, $v.ProtectionStatus, $v.EncryptionPercentage, $v.VolumeVerdict)
+                Write-Output ("    protectors : {0}" -f $pSummary)
+            }
+            Write-Output ("  host verdict : {0}" -f $bl.HostVerdict)
+            Write-Output ("  {0}" -f $bl.HostReason)
+            Write-Output ("  FIRMWARE RISK: {0}" -f $bl.FirmwareChangeWarning)
+            Write-Output ("  ESCROW CHECK : {0}" -f $bl.EscrowGuidance)
+            Write-Output '  ^ Never delete a BitLocker protector or clear TPM without verified offline recovery-key escrow.'
+            if (@($bl.ReadErrors).Count -gt 0) {
+                Write-Output ("  READ ERRORS  : {0}" -f (@($bl.ReadErrors) -join '; '))
+            }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S4'; action = 'bitlocker-protector-audit'; target = $bl.QuerySource
+                irreversible = $false
+                # §2.4 / §17.2: metadata and counts only - NEVER raw recovery keys.
+                value_sha256 = $null; value_length = $null
+                prior_value = ('verdict={0};volumes={1};tpm_bound={2}' -f $bl.HostVerdict, $bl.VolumeCount, ($bl.TpmBoundVolumes -join ',')); prior_value_kind = 'bitlocker-inventory'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = $bl.HostVerdict
+            } | Out-Null
+
+            if ($bl.HostVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S4' -Message 'BitLocker protector state UNKNOWN - do NOT assume unencrypted before firmware changes'
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S4' -Message ('BitLocker safety audit: {0} ({1} volume(s))' -f $bl.HostVerdict, $bl.VolumeCount)
+            }
+
+            # S4-02: TPM ownership/state audit (strictly read-only; never emits OwnerAuth).
+            $tpm = Get-TpmOwnershipState -BitLockerHostVerdict $bl.HostVerdict
+
+            Write-Output ''
+            Write-Output '=== S4 TPM OWNERSHIP & STATE AUDIT (read-only) ==='
+            Write-Output ("  query source : {0}   readable: {1}" -f $tpm.QuerySource, $(if ($true -eq $tpm.QueryReadable) { 'yes' } else { 'NO (UNKNOWN)' }))
+            Write-Output ("  verdict      : {0}   present={1}  ready={2}  owned={3}  locked_out={4}" -f $tpm.TpmVerdict, $tpm.TpmPresent, $tpm.TpmReady, $tpm.TpmOwned, $tpm.LockedOut)
+            Write-Output ("  auth/spec    : managed_auth={0}  owner_clear_disabled={1}  spec={2}  owner_auth={3}" -f $tpm.ManagedAuthLevel, $tpm.OwnerClearDisabled, $tpm.SpecVersion, $(if ($tpm.OwnerAuthMarker) { $tpm.OwnerAuthMarker } else { 'absent' }))
+            Write-Output ("  {0}" -f $tpm.TpmReason)
+            Write-Output ("  TPM HAZARD   : {0}" -f $tpm.TpmClearHazard)
+            if (@($tpm.ReadErrors).Count -gt 0) {
+                Write-Output ("  READ ERRORS  : {0}" -f (@($tpm.ReadErrors) -join '; '))
+            }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S4'; action = 'tpm-ownership-audit'; target = $tpm.QuerySource
+                irreversible = $false
+                # §2.4 / §17.2: verdict & metadata only - NEVER OwnerAuth value.
+                value_sha256 = $null; value_length = $null
+                prior_value = ('verdict={0};present={1};owned={2};ready={3};locked_out={4}' -f $tpm.TpmVerdict, $tpm.TpmPresent, $tpm.TpmOwned, $tpm.TpmReady, $tpm.LockedOut); prior_value_kind = 'tpm-state'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = $tpm.TpmVerdict
+            } | Out-Null
+
+            if ($tpm.TpmVerdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S4' -Message 'TPM ownership/state UNKNOWN - do NOT assume TPM is absent or unowned'
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S4' -Message ('TPM ownership audit: {0} (source={1})' -f $tpm.TpmVerdict, $tpm.QuerySource)
+            }
+
+            # S4-02: BIOS auth / DFCI menu lock, vendor firmware WMI interfaces & hardware IDs (read-only).
+            $fwIf = Get-FirmwareInterfaceState
+
+            Write-Output ''
+            Write-Output '=== S4 BIOS AUTH, DFCI LOCK & VENDOR FIRMWARE INTERFACES (read-only) ==='
+            Write-Output ("  hardware     : {0} / {1}   bios={2}   serial={3}" -f $fwIf.HardwareManufacturer, $fwIf.HardwareModel, $fwIf.BiosVersion, $fwIf.SerialNumber)
+            Write-Output ("  dfci lock    : {0} (raw={1})" -f $fwIf.BiosLockVerdict, $fwIf.DfciVerdict)
+            Write-Output ("  DFCI GUIDE   : {0}" -f $fwIf.DfciUnlockGuidance)
+            Write-Output ("  vendor WMI   : {0}" -f $fwIf.VendorInterfaceVerdict)
+            Write-Output ("  {0}" -f $fwIf.VendorInterfaceNote)
+            if (@($fwIf.ProbeErrors).Count -gt 0) {
+                Write-Output ("  PROBE ERRORS : {0}" -f (@($fwIf.ProbeErrors) -join '; '))
+            }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S4'; action = 'firmware-interface-dfci-audit'; target = 'smbios+dfci+oem-wmi'
+                irreversible = $false
+                value_sha256 = $null; value_length = $null
+                prior_value = ('bios_lock={0};vendor_wmi={1};hw_readable={2}' -f $fwIf.BiosLockVerdict, $fwIf.VendorInterfaceVerdict, $fwIf.HardwareIdReadable); prior_value_kind = 'firmware-interface-inventory'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = ('{0}/{1}' -f $fwIf.BiosLockVerdict, $fwIf.VendorInterfaceVerdict)
+            } | Out-Null
+
+            if ($fwIf.BiosLockVerdict -eq 'DFCI-UNKNOWN' -or $fwIf.VendorInterfaceVerdict -eq 'VENDOR-WMI-PROBE-ERROR') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S4' -Message ('BIOS/DFCI/vendor interface audit incomplete: lock={0}, vendor_wmi={1}' -f $fwIf.BiosLockVerdict, $fwIf.VendorInterfaceVerdict)
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S4' -Message ('BIOS/DFCI/vendor interface audit: lock={0}, vendor_wmi={1}' -f $fwIf.BiosLockVerdict, $fwIf.VendorInterfaceVerdict)
+            }
+            Write-Status -Status 'OK' -PhaseId 'S4' -Message 'S4 read-only safety audit complete (zero BitLocker/TPM/BIOS mutations; destructive companion actions require verified recovery-key escrow and human confirmation per docs/COMPANION-ACTIONS.md)'
+        }
+        'S6' {
+            # S6-01/S6-02: read-only post-reboot evidence, S7 journal baseline diff & opt-in bounded watch plan.
+            # Placed after 'S4' in switch so legacy S1/S2/S10/S5 slice tests remain bounded.
+            $priorJournalPath = $null
+            if ($null -ne $Journal -and -not [string]::IsNullOrWhiteSpace([string]$Journal.Path)) {
+                $jDir = Split-Path -Parent $Journal.Path
+                if (Test-Path -LiteralPath $jDir) {
+                    $priors = @(Get-ChildItem -LiteralPath $jDir -Filter 'journal-*.jsonl' -ErrorAction SilentlyContinue | Where-Object { $_.FullName -ne $Journal.Path } | Sort-Object Name -Descending)
+                    if ($priors.Count -gt 0) { $priorJournalPath = $priors[0].FullName }
+                }
+            }
+            $baseline = Get-S6BaselineFromJournal -Path $priorJournalPath
+            $s6 = Get-PostRebootWatchState -BaselineUtc $baseline.BaselineUtc -BaselineEnrollmentCount $baseline.BaselineEnrollmentCount -BaselineChainValid $baseline.ChainValid
+            $watchPlan = Get-WatchTaskPlan -ScriptPath $PSCommandPath
+            $watchSym = Test-WatchTaskSymmetry -Plan $watchPlan
+
+            Write-Output ''
+            Write-Output '=== S6 POST-REBOOT EVIDENCE & BOUNDED WATCH PLAN (read-only) ==='
+            Write-Output ("  baseline      : found={0}   chainValid={1}   reason={2}" -f $baseline.Found, $baseline.ChainValid, $baseline.Reason)
+            Write-Output ("  boot readable : {0}   last boot UTC: {1}" -f $(if ($s6.BootInfoReadable) { 'yes' } else { 'NO (UNKNOWN)' }), $(if ($s6.LastBootUtc) { $s6.LastBootUtc } else { '(unavailable)' }))
+            Write-Output ("  reboot proved : {0}   enrollments: {1}   EnterpriseMgmt tasks: {2}" -f $s6.RebootVerified, $s6.CurrentEnrollmentCount, $s6.EnterpriseMgmtTaskCount)
+            Write-Output ("  channels      : dcsvcRunning={0}   imePresent={1}   MDM Event75={2}   Event76={3}" -f $s6.DcsvcRunning, $s6.ImePresent, $s6.MdmEnrollSuccessEvents, $s6.MdmEnrollFailureEvents)
+            Write-Output ("  watch task    : installed={0}   symmetry={1}   name={2}{3}" -f $s6.WatchTaskInstalled, $(if ($watchSym.Symmetric) { 'PASS' } else { 'FAIL' }), $watchPlan.TaskPath, $watchPlan.TaskName)
+            Write-Output ("  verdict       : {0}" -f $s6.Verdict)
+            Write-Output ("  {0}" -f $s6.Reason)
+            Write-Output ("  POST-REBOOT   : {0}" -f $s6.PostRebootCaveat)
+            Write-Output ("  WATCH PLAN    : bounded {0}h, opt-in only, requires -WhatIf + confirmation (zero task created in Audit)" -f $watchPlan.BoundedDurationHours)
+            Write-Output ("  WATCH REMOVE  : {0}" -f $watchPlan.RemoveCommand)
+            if (@($s6.ReadErrors).Count -gt 0) {
+                Write-Output ("  READ ERRORS   : {0}" -f (@($s6.ReadErrors) -join '; '))
+            }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S6'; action = 'post-reboot-watch-audit'; target = ($watchPlan.TaskPath + $watchPlan.TaskName)
+                irreversible = $false
+                value_sha256 = $null; value_length = $null
+                prior_value = ('verdict={0};reboot={1};enrollments={2};ev75={3};ev76={4};watch={5}' -f $s6.Verdict, $s6.RebootVerified, $s6.CurrentEnrollmentCount, $s6.MdmEnrollSuccessEvents, $s6.MdmEnrollFailureEvents, $s6.WatchTaskInstalled)
+                prior_value_kind = 'post-reboot-evidence'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = ('patterns-loaded={0};watch-created=false;watch-symmetry={1};baseline-chain={2}' -f @($script:S6RogueDevicePatterns).Count, $watchSym.Symmetric, $baseline.ChainValid)
+            } | Out-Null
+
+            if ($s6.Verdict -eq 'BASELINE-CHAIN-INVALID') {
+                Write-Status -Status 'REFUSED' -PhaseId 'S6' -Message 'prior baseline journal failed hash-chain verification (fail-closed)'
+            }
+            elseif ($s6.Verdict -eq 'UNKNOWN') {
+                Write-Status -Status 'NOT RUN' -PhaseId 'S6' -Message 'post-reboot evidence UNKNOWN - not clean'
+            }
+            else {
+                Write-Status -Status 'OK' -PhaseId 'S6' -Message ('post-reboot watch audit: {0} (opt-in watch task not installed in Audit)' -f $s6.Verdict)
+            }
         }
         default {
             Write-Status -Status 'NOT RUN' -PhaseId $PhaseDef.Id -Message 'no execution body'
@@ -7444,6 +9378,13 @@ if ($Mode -eq 'Rollback' -or $Mode -eq 'Resume') {
     $rawLines = @(Get-Content -LiteralPath $candidates[0].FullName -Encoding UTF8 | Where-Object { $_.Trim() -ne '' })
     $records = @()
     foreach ($ln in $rawLines) { $records += ($ln | ConvertFrom-Json) }
+
+    $binding = Test-JournalInstallationBinding -Header $records[0] -ExpectedMachine $env:COMPUTERNAME -ExpectedTenantId $ConfirmTenantId -ExpectedTool $script:ToolName -ExpectedToolVersion $script:ToolVersion
+    Write-Output ("binding: {0}" -f $binding.Reason)
+    if (-not $binding.Bound) {
+        Write-Status -Status 'REFUSED' -PhaseId 'S7' -Message ("installation binding mismatch ({0}) - refusing rollback against foreign journal" -f $binding.Reason)
+        exit 4
+    }
 
     $plan = Invoke-JournalReverse -Records $records -ChainValid ([bool]$chain.Valid)
     Write-ReversalPlan -Plan $plan

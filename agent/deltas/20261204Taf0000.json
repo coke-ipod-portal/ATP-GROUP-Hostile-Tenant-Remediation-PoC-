@@ -1,0 +1,55 @@
+{
+  "turn": "2026-12-04Taf0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0128",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0065"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S4", "S3"],
+        "severity": "HIGH",
+        "sig": "every PoC function reading Win32_BIOS is audited globally by S3 X-4 and must set SmbiosAvailable=$false and record ProbeErrors on both catch and empty result",
+        "trigger": "Adding any new Get-/Read-/Compare-/Resolve-* function in Invoke-AdversarialTenantIR.ps1 that queries Win32_BIOS via Get-CimInstance.",
+        "wrong_assumption": "SMBIOS degradation checks in tools/s3_exit.py apply only to S3 functions or accept an arbitrary error-array name like $readErrors.",
+        "root_cause": "tools/s3_exit.py sub-clause X-4 (enforced by V-115) scans every Get-/Read-/Compare-/Resolve-* function in the entire PoC whose body mentions Win32_BIOS and requires (1) a catch handler recording ProbeErrors and setting SmbiosAvailable = $false, and (2) an empty-result branch setting SmbiosAvailable = $false alongside a 'nothing' note when SmbiosAvailable = $true is set in the try block.",
+        "correction": "In every PoC function that queries Win32_BIOS, track degradation explicitly with SmbiosAvailable and ProbeErrors in both the catch block and the empty-result branch, then verify python3 tools/s3_exit.py passes 5/5.",
+        "oracle": "python3 tools/s3_exit.py && python3 -m unittest tests.test_s4_hardware_safety",
+        "guard": "G-102 (tests/test_s4_hardware_safety.py::S4HardwareSafetyAuditTest::test_smbios_collector_records_degradation_on_throw_and_empty_result)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0129",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0064", "R-0065"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S4"],
+        "severity": "HIGH",
+        "sig": "Get-Tpm exposes plaintext OwnerAuth and Win32_Tpm omits TpmReady so CIM-only fallback cannot claim full TPM readiness",
+        "trigger": "Auditing TPM ownership/readiness via Get-Tpm or Win32_Tpm in Root\\CIMV2\\Security\\MicrosoftTpm, or auditing OEM BIOS WMI interfaces.",
+        "wrong_assumption": "Forwarding Get-Tpm objects is secret-free and Win32_Tpm IsEnabled/IsActivated/IsOwned = true proves TpmReady = true.",
+        "root_cause": "Get-Tpm returns OwnerAuth (the current TPM owner authorization value) which violates §2.4/§17.2 if emitted or journaled. Meanwhile Win32_Tpm only exposes IsEnabled_InitialValue, IsActivated_InitialValue, and IsOwned_InitialValue — it does not expose TpmReady or LockoutCount, so equating CIM initial flags with OWNED-AND-READY overstates readiness.",
+        "correction": "Reduce OwnerAuth to integer length immediately in Get-TpmOwnershipState («REDACTED:TpmOwnerAuth:<len>»), classify Win32_Tpm-only fallback fail-closed as PRESENT-NOT-READY with an explicit unverified-readiness note, escalate TpmClearHazard whenever BitLockerHostVerdict != NOT-ENCRYPTED, and restrict S4-02 collectors to read-only Get-Tpm/Get-CimInstance/Get-DfciState with zero mutating TPM or vendor BIOS WMI methods.",
+        "oracle": "python3 -m unittest tests.test_s4_hardware_safety",
+        "guard": "G-103 (tests/test_s4_hardware_safety.py::S4HardwareSafetyAuditTest)"
+      }
+    }
+  ]
+}

@@ -30,8 +30,39 @@ revoke tokens, or unlock DFCI. Those are documented companion actions
 never cloud remediation.
 
 Containment is defense in depth, not a sandbox: a determined local administrator
-can undo DNS and firewall policy. The contract requires the residual-risk register
-to say so.
+can undo DNS and firewall policy, and encrypted DNS (DoH/DoT/DoQ) is one bypass
+among several. The tool performs **zero outbound network calls** to Microsoft or
+any vendor; verification of containment requires a human in an isolated lab
+(`docs/RUNBOOK-LAB.md`).
+
+### DFCI lock-out hazard (highest-consequence surface)
+
+Deleting an Intune DFCI profile or removing a device from its group does **not**
+unlock firmware. The only supported unlock is editing the existing DFCI profile
+to allow local UEFI changes and letting the device check in while still enrolled.
+DFCI changes hardware state and cannot be fixed by re-imaging the OS; removing
+enrollment or Autopilot records before unlocking can leave the endpoint needing
+OEM-specific physical recovery steps. This PoC audits DFCI state read-only and
+prints this hazard before any DFCI-adjacent action.
+
+### Surface status & documentation map
+
+For live check counts, test counts, guard counts, and raw-byte digests, run
+`python3 tools/state.py` or inspect [`validation/records.json`](validation/records.json)
+(never trust a hand-typed total in prose).
+
+| Surface | Status in PoC | Coverage / runbook | Evidence |
+|---|---|---|---|
+| S1 — Enrollment, MDM, MMP-C, IME, identity | Read-only detectors implemented; §8 S1 EXIT MET | [`docs/S1-COVERAGE.md`](docs/S1-COVERAGE.md) | L0 (unrun on Windows) |
+| S2 — UEFI Device Link, OOBE guard, DFCI, key-store audit | Read-only detectors implemented; §8 S2 EXIT READY | [`docs/S2-COVERAGE.md`](docs/S2-COVERAGE.md) | L0 (unrun on Windows) |
+| S3 — WPBT, firmware CVEs, WDAC coverage, WinRE | Read-only audits implemented; §8 S3 EXIT MET (5/5 sub-clauses verified by `tools/s3_exit.py` + V-115) | [`docs/S3-COVERAGE.md`](docs/S3-COVERAGE.md) | L0 (unrun on Windows) |
+| S10 — Secure Boot 2011→2023 trust-chain currency | Read-only servicing-key & `System`/`TPM-WMI` event-log audit implemented; §8 S10 EXIT MET | [`docs/S2-COVERAGE.md`](docs/S2-COVERAGE.md) (`S10-01`, `S10-02`) | L0 (unrun on Windows) |
+| S4 — BIOS auth, vendor interfaces, TPM, BitLocker safety | Read-only BitLocker-first protector audit, 48-digit redaction, TPM ownership (`OwnerAuth` redaction), DFCI lock & OEM BIOS WMI audit implemented (`Implemented = $true`, `Mutating = $false`); §8 S4 EXIT MET | `MAINTENANCE.md`, `tests/test_bitlocker_safety.py`, `tests/test_s4_hardware_safety.py` | L0 (unrun on Windows) |
+| S5 — Network containment (NRPT, DoH/DoT/DoQ, DRS) | 6 emittable L2-backed NRPT rules (`BR-001`, `BR-004`–`BR-008`) + read-only OS/Edge/Chrome DoH & port 853 audit/plan (`DoHPolicy=1` Prohibit, never `3` Require); §8 S5 EXIT READY | [`docs/RUNBOOK-LAB.md`](docs/RUNBOOK-LAB.md) (`NOT RUN`) | L0 |
+| S6 — Persistent watch, post-reboot evidence | **§8 S6 EXIT READY (L0 on Linux)**: read-only post-reboot evidence diff across all S6 channels with hash-chained S7 baseline verification (`Get-S6BaselineFromJournal`, fail-closed on tampered chain), L2 rogue-device pattern matcher + `-ExtraPatterns`, opt-in bounded watch plan & `Test-WatchTaskSymmetry` (`Implemented = $true`, `Mutating = $false`) | `MAINTENANCE.md`, `tests/test_s6_watch.py` | L0 (unrun on Windows) |
+| S7 — Mutation journals, hash chain, installation binding | Journal & chain verification implemented; store rollback gated | `tools/journal.py` | L1 |
+| S8 — Static checks, isolated harnesses | Canonical validator + Python unit test suite | `tools/validate.py`, `tests/` | L2 (Linux only) |
+| Companion actions (cloud / OEM / BIOS) | Out of scope for local code; human-executed | [`docs/COMPANION-ACTIONS.md`](docs/COMPANION-ACTIONS.md) | Documented |
 
 ### What a negative Device Link result actually means
 
@@ -161,12 +192,64 @@ the firmware setup screen before recording network boot as disabled.
 Mitigation is an OEM firmware update, or disabling PXE / isolating the
 provisioning VLAN. All are companion actions; this tool changes no boot setting.
 
-### Validation reality
+### Additional S3 & S10 firmware, WDAC, and WinRE audits
+
+- **Hydroph0bia (`CVE-2025-4275`, Insyde H2O), `dbx` content (`CVE-2025-3052`),
+  and ASUS DriverHub (`CVE-2025-3462`/`3463`):** read-only audits driven by
+  sourced constants (`docs/S3-COVERAGE.md`). DriverHub is evaluated as a version
+  gate (`< 1.0.6.0`), not an uninstall — because WPBT delivers it from firmware,
+  removing it from disk returns it on the next boot. Advisory life-cycle dates
+  are reported as five separately dated phases with no single "patched" boolean.
+- **Boot-chain revocation (`CVE-2022-21894` / BlackLotus) and Secure Boot
+  2011→2023 trust-chain currency (S10):** a user-mode tool cannot prove a
+  bootkit absent, so S3-07 audits the locally decidable question — whether the
+  opt-in `dbx` revocation of the Windows Production PCA 2011 signing chain is
+  applied — and never invokes `Set-SecureBootUEFI` or applies the revocation
+  automatically (it cannot be reverted while Secure Boot is on and can break PXE
+  or recovery media). S10 reads the Secure Boot servicing registry keys and
+  `System`/`TPM-WMI` event IDs (`1808`, `1801`, `1795`, `1802`, `1803`, `1032`,
+  `1797`) read-only with a BitLocker recovery-key escrow warning and UI
+  green-checkmark caveat; resetting Secure Boot keys to factory defaults after
+  2023 rotation can strip certificates the installed boot manager depends on and
+  is prohibited. Per Microsoft `KB5132953` (`R-0075`), following the October 19,
+  2026 expiration of Windows Production PCA 2011, unrotated devices continue
+  booting on frozen 2011 bootloaders with no future security patches, and custom
+  App Control for Business (WDAC) policies pinning PCA 2011 can block updated
+  binaries (`docs/COMPANION-ACTIONS.md` §12).
+- **BitLocker-first safety, TPM ownership, and vendor firmware interfaces (S4):**
+  S4 runs strictly read-only (`Mutating = $false`) in mandatory BitLocker-first
+  order: it inventories BitLocker volumes and protectors (`Get-BitLockerVolume`
+  with read-only `Win32_EncryptableVolume` CIM fallback, never calling
+  `GetKeyProtectorNumericalPassword`), immediately redacts plaintext 48-digit
+  `RecoveryPassword` strings and TPM `OwnerAuth` values to length-only markers,
+  distinguishes encrypted `ProtectionStatus = Off` (suspended / clear-key) drives
+  from `NOT-ENCRYPTED`, refuses to equate `Win32_Tpm` initial flags with
+  `TpmReady`, reuses `Get-DfciState` with the `G-009` DFCI non-unlock warning,
+  and probes HP/Lenovo/Dell BIOS WMI interfaces read-only with SMBIOS
+  degradation recording (`S3 X-4`). Every destructive companion action (TPM
+  clear, protector removal, DFCI unlock) remains human-only (`docs/COMPANION-ACTIONS.md`).
+- **App Control (WDAC) coverage of WPBT (S3-08) and WinRE recovery artifacts
+  (S3-09):** both Microsoft App Control defaults point the wrong way for
+  `wpbbin.exe` (option 0 UMCI is off by default; option 3 audit mode is on by
+  default), so a loaded policy proves nothing without checking both flags. For
+  WinRE, `reagentc /enable` *moves* `Winre.wim` onto the recovery partition, so
+  absence at `C:\Windows\System32\Recovery` is the healthy state on a registered
+  device; `ReAgent.xml` is reported as historical state only, and the PoC is
+  restricted by test to `reagentc /info` (never `/disable`).
+
+### Validation reality and VM-vs-physical split
 
 The sandbox is Linux. Windows PowerShell, DISM, WMI, UEFI variable access, VM,
 hardware, and boot behavior are all `NOT RUN` until a human attests to a run.
 Linux sandbox results do not establish Windows PowerShell, DISM, firmware, UEFI
 variable, hardware, or boot behavior.
+
+**VM vs. physical hardware (§11.6):** Device Link / Device Association paths
+require physical hardware with TPM 2.0 and Windows 11 24H2/25H2 (KB5120998 or
+later; GA with Windows 11 26H1 September 2026 update KB5124006). Virtual
+machines are **not supported** for Device Association — VM evidence covers
+logic, idempotency, and rollback (`L4-VM`), whereas firmware/Device Association
+validation (`L4-HW`) requires a physical device and signed human attestation.
 
 ### Legal
 

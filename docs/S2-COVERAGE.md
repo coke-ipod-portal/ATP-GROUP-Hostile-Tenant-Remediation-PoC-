@@ -6,8 +6,8 @@ disagree.
 
 ## Totals
 
-- Rows: **6**
-- Detected: **6**
+- Rows: **7**
+- Detected: **7**
 - No detector: **0** — each one a stated decision, not an
   omission. See the section below for why each is empty.
 - Executed on Windows: **0** — no S2 row has run on firmware.
@@ -19,6 +19,7 @@ disagree.
 | S2-03 | Autopilot OOBE network guard ({616e2ea6-...} / FORCED_NETWORK_FLAG / Autopilot_Marker) | logic | NONE | `test_first_byte_decides_and_a_zero_length_value_is_unknown` | L0 |
 | S2-04 | DFCI settings / identity / permission variables | logic | NONE (highest-consequence surface in the PoC) | `test_every_variable_carries_its_own_namespace` | L0 |
 | S10-01 | Secure Boot 2023 trust-chain servicing values (UEFICA2023Status, UEFICA2023Error, UEFICA2023ErrorEvent, WindowsUEFICA2023Capable, ConfidenceLevel, AvailableUpdates) | logic | NONE BY CONSTRUCTION - §2.4 forbids Secure Boot key-store writes; a test asserts no mutating cmdlet is reachable | `test_capable_never_drives_the_verdict` | L0 |
+| S10-02 | Secure Boot 2023 event-log signals (System / TPM-WMI: 1808, 1801, 1795, 1802, 1803, 1032, 1797) and BitLocker interaction warning | logic | NONE BY CONSTRUCTION - §2.4 forbids Secure Boot key-store writes and §8 S10/S4 forbids automated BitLocker suspension; read-only audit only | `test_s10_exit_clause_is_satisfied_across_all_four_conjuncts` | L0 |
 | S2-05 | Secure Boot key store: PK, KEK {8BE4DF61-...}, db, dbx {D719B2CB-...} | logic | NONE BY CONSTRUCTION (a key-store write bricks the device; rotation is OEM/vendor physical work) | `test_key_store_spans_two_namespaces_not_one` | L0 |
 
 ## §8 S2 EXIT audit (turn 42)

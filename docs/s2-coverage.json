@@ -48,6 +48,15 @@
    "note": "READ-ONLY AUDIT, and the contract's S10 text needed two corrections (R-0037). It presents the four servicing values as interchangeable, but Microsoft disqualifies WindowsUEFICA2023Capable from status use - and branching on it produces a false NEGATIVE, because value 1 means the certificate IS in the DB while Status may still read NotStarted. Second: UEFICA2023Status is a REG_SZ with exactly three values and NO failure member - on failure it stays InProgress with a non-zero UEFICA2023Error, so a detector looking for a 'Failed' status never matches and reports a blocked device as 'in progress, wait'. Both are pinned by mutation (12/12). Absent values and unreadable keys resolve to UNKNOWN, never to a green verdict: VMs and Secure-Boot-disabled devices lack these keys legitimately."
   },
   {
+   "id": "S10-02",
+   "artifact": "Secure Boot 2023 event-log signals (System / TPM-WMI: 1808, 1801, 1795, 1802, 1803, 1032, 1797) and BitLocker interaction warning",
+   "detector": "Get-SecureBootEventLogState + Resolve-SecureBootEventSignals: read-only Get-WinEvent collector + pure chronological reducer across all 7 KB5016061 event IDs (6 states: APPLIED, NOT-YET-APPLIED, BLOCKED-BITLOCKER, BLOCKED-FIRMWARE-OR-PREREQ, NO-EVENTS, UNKNOWN), plus mandatory BitLocker recovery-key escrow warning and Windows Security green-checkmark caveat",
+   "remediation": "NONE BY CONSTRUCTION - §2.4 forbids Secure Boot key-store writes and §8 S10/S4 forbids automated BitLocker suspension; read-only audit only",
+   "evidence": "L0",
+   "test": "tests/test_device_link.py::SecureBootEventSignalTest::test_s10_exit_clause_is_satisfied_across_all_four_conjuncts",
+   "note": "S10 EXIT closure (turn 55, L4-01; R-0060, R-0061). Three traps caught from primary Microsoft KB5016061 before coding: (1) Event source is TPM-WMI, NOT Microsoft-Windows-TPM-WMI (filtering on the wrong provider silently returns zero events). (2) Event 1801 is logged at Level Error during normal staging and remains in the System log after 1808 completes, so strictly-older 1801/error events are classified as HistoricalErrors rather than active failures, while a newer 1032/1797/1795/1802/1803 at or after 1808 stays active. (3) Get-WinEvent -ErrorAction Stop throws NoMatchingEventsFound on a readable empty log, which maps to NO-EVENTS; all other errors map to UNKNOWN (never SilentlyContinue). Event 1032 escalates the BitLocker recovery-key escrow warning without ever calling Manage-bde or Suspend-BitLocker."
+  },
+  {
    "id": "S2-05",
    "artifact": "Secure Boot key store: PK, KEK {8BE4DF61-...}, db, dbx {D719B2CB-...}",
    "detector": "Get-SecureBootKeyStoreState reads FOUR firmware variables across TWO namespaces (PK/KEK in the EFI global GUID, db/dbx in EFI_IMAGE_SECURITY_DATABASE_GUID) and reports per-variable Presence / Length / SHA-256 plus a key-store verdict and an explicitly UNKNOWN revocation-currency field. Never parses or prints a signature list; never writes",

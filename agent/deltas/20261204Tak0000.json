@@ -1,0 +1,55 @@
+{
+  "turn": "2026-12-04Tak0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0137",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0071", "R-0072"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S6", "S7", "S8"],
+        "severity": "HIGH",
+        "sig": "static synthetic JWT literals in test files trip G-005/V-080 secret-matrix scans, and split condition-vs-verdict assertions let fail-closed branch mutations survive",
+        "trigger": "Writing S6 redaction negative tests and PoC branch assertions for Get-S6BaselineFromJournal / Compare-PostRebootEvidence.",
+        "wrong_assumption": "Hardcoding a fake JWT string in a test file is harmless for a redaction test, and asserting an if-condition and verdict string separately pins the branch.",
+        "root_cause": "RealRepoCleanTest (V-080 / G-005) scans all repo files including tests/ for JWT-shaped literals, and asserting if (-not $BaselineChainValid) separately from $verdict = 'BASELINE-CHAIN-INVALID' allowed replacing the verdict guard with if ($false) while the earlier indicator check still matched.",
+        "correction": "Construct synthetic JWT fixtures dynamically at runtime via base64.urlsafe_b64encode in tests, and pin fail-closed condition+verdict pairs contiguously in mutation-tested PoC assertions.",
+        "oracle": "python3 -m unittest tests.test_s6_watch.S6ExitFixtureHarnessTest tests.test_secret_matrix.RealRepoCleanTest",
+        "guard": "G-111 (tests/test_s6_watch.py::S6ExitFixtureHarnessTest::test_s6_baseline_journal_redacts_synthetic_jwt_and_prt_material)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0138",
+        "kind": "CONSTRAINT",
+        "status": "ACTIVE",
+        "src": ["R-0071", "R-0072"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S6", "S7"],
+        "severity": "HIGH",
+        "sig": "S6 post-reboot verification must verify prior S7 baseline journal hash-chain fail-closed (BASELINE-CHAIN-INVALID), cover cert/policy/NGC/PRT/device-code recurrence channels, and prove byte-identical watch-task install/remove symmetry on a disposable fixture",
+        "trigger": "Closing §8 S6 EXIT with Get-S6BaselineFromJournal, Test-WatchTaskSymmetry, and disposable fixture verification.",
+        "wrong_assumption": "Reading a prior S7 journal timestamp without verifying its hash chain or checking only enrollment GUIDs/Event 75 is enough for S6 EXIT.",
+        "root_cause": "A tampered baseline journal can forge a clean post-reboot comparison, and hostile tenants can re-establish persistence via re-provisioned MDM certs, policy providers, NGC/WHfB keys, PRT issuance, or device-code auth even if classic enrollment count is unchanged.",
+        "correction": "Verify prior baseline journals via Test-JournalChain before trusting BaselineUtc (refusing as BASELINE-CHAIN-INVALID on chain failure), check all S6 recurrence channels in Compare-PostRebootEvidence, and verify watch-task install/remove symmetry via Test-WatchTaskSymmetry and a byte-identical disposable Fixture round-trip.",
+        "oracle": "python3 -m unittest tests.test_s6_watch.S6ExitFixtureHarnessTest",
+        "guard": "G-112 (tests/test_s6_watch.py::S6ExitFixtureHarnessTest)"
+      }
+    }
+  ]
+}

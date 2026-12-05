@@ -115,7 +115,7 @@ def apply_op(entries: list[dict], op: dict, turn: str) -> bool:
         return True
 
     pid = op.get("pid")
-    if kind in ("BUMP", "CONTEST", "RETIRE") and pid not in by_pid:
+    if kind in ("BUMP", "CONTEST", "RETIRE", "REACTIVATE") and pid not in by_pid:
         raise Refusal(f"{kind}: unknown pid {pid}")
 
     if kind == "BUMP":
@@ -168,7 +168,53 @@ def apply_op(entries: list[dict], op: dict, turn: str) -> bool:
         _mark(entry, turn)
         return True
 
+    if kind == "STABILIZE":
+        # §6.5: ACTIVE -> STABLE once guarded and green >=3 consecutive laps.
+        # Supports single `pid` or batch `pids` so compaction deltas stay small (<=8 KB).
+        targets = op.get("pids") if isinstance(op.get("pids"), list) else ([pid] if pid else [])
+        if not targets:
+            raise Refusal("STABILIZE: requires pid or non-empty pids list")
+        if not op.get("reason"):
+            raise Refusal("STABILIZE: reason required")
+        changed_any = False
+        for tpid in targets:
+            if tpid not in by_pid:
+                raise Refusal(f"STABILIZE: unknown pid {tpid}")
+            entry = by_pid[tpid]
+            if _already(entry, turn):
+                continue
+            if entry.get("status") != "ACTIVE":
+                raise Refusal(f"STABILIZE {tpid}: status is {entry.get('status')!r}, expected 'ACTIVE'")
+            guard = str(entry.get("guard", "")).strip()
+            if not guard or guard.startswith("pending:"):
+                raise Refusal(f"STABILIZE {tpid}: entry without an active guard cannot be stabilized (§6.5)")
+            entry["status"] = "STABLE"
+            entry["stable_reason"] = op["reason"]
+            _mark(entry, turn)
+            changed_any = True
+        return changed_any
+
+    if kind == "REACTIVATE":
+        # §6.5: a STABLE entry whose guard regresses returns to ACTIVE.
+        entry = by_pid[pid]
+        if _already(entry, turn):
+            return False
+        if entry.get("status") != "STABLE":
+            raise Refusal(f"REACTIVATE {pid}: status is {entry.get('status')!r}, expected 'STABLE'")
+        if not op.get("reason"):
+            raise Refusal(f"REACTIVATE {pid}: reason required")
+        entry["status"] = "ACTIVE"
+        entry["reactivated_reason"] = op["reason"]
+        _mark(entry, turn)
+        return True
+
     raise Refusal(f"unknown op {kind!r}")
+
+
+def active_bytes(entries: list[dict]) -> int:
+    """Return canonical UTF-8 byte footprint of ACTIVE entries (§5 64 KB cap)."""
+    active = [e for e in entries if e.get("status") == "ACTIVE"]
+    return len(dump(active).encode("utf-8"))
 
 
 def check_no_removals(before: list[dict], after: list[dict]) -> None:

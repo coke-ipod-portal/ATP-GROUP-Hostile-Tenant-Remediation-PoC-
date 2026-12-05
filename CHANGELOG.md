@@ -8,7 +8,359 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
-### Added
+### Added (turn 66 — Lap 6 `L6-02` S8 / Playbook `STABLE` Lifecycle Compaction per §6.5 & §5.3)
+- **§6.5 `STABLE` lifecycle ops (`tools/playbook.py`, `tools/validate.py`).**
+  Added fail-closed `STABILIZE` (supporting single `pid` or batch `pids`,
+  refusing missing `reason`, non-`ACTIVE` entries, and empty/`pending:` guards),
+  `REACTIVATE` (`STABLE -> ACTIVE` on guard regression), and canonical
+  `active_bytes(entries)` to `tools/playbook.py`. Extended `V-110` in
+  `tools/validate.py` to include the §6.5 lifecycle statuses `STABLE` and
+  `REJECTED` (aligning `V-110` with `V-075` and `tools/state.py::retrieve`).
+- **Compaction delta & §5 64 KB `ACTIVE` cap enforcement
+  (`agent/deltas/20261204Tao0000.json`, `tests/test_playbook.py`).** Merged
+  deterministic delta `20261204Tao0000.json` (4,116 bytes <= 8 KB cap;
+  idempotent on replay from empty) stabilizing 112 guarded Lap 1–3 entries to
+  `STABLE` and adding `PB-0143`, reducing the live `ACTIVE` footprint by 80.3%
+  from 141 entries / 219.8 KB down to **30 `ACTIVE` entries / 43.4 KB** (well
+  under the §5 64 KB cap) with **0 entries deleted** and all 118 guards active.
+  Added `StableCompactionTest` (+10 tests -> **761 tests OK**, **8/8 mutation
+  kill rate**) registered as `G-117` in `agent/GUARDS.json`; logged turn 66 in
+  `agent/TURNLOG.jsonl` (`drift: 0`); updated `MAINTENANCE.md`, `HANDOFF.md`,
+  and mechanically regenerated `validation/records.json`.
+
+### Added (turn 65 — Lap 6 `L6-01` S7 / §8 S7 EXIT READY & Turn-65 §6.10 Calibration: installation binding & multi-store rollback symmetry)
+- **Fail-closed 4-axis installation binding (`Invoke-AdversarialTenantIR.ps1`,
+  `tools/journal.py`).** Added `Test-JournalInstallationBinding` (single return
+  shape, fail-closed on missing header or mismatched `machine`, `tool`,
+  `tool_version`, or `tenant_id`) and wired it into `Rollback`/`Resume` mode
+  immediately after `Test-JournalChain` and before `Invoke-JournalReverse`,
+  failing closed with `REFUSED` + `exit 4` against foreign journals. Added
+  mirror functions `verify_installation_binding` and `reverse_journal_bound` in
+  `tools/journal.py` verifying chain integrity and installation binding before
+  reversing any fixture mutation.
+- **§8 S7 EXIT test harness (`tests/test_s7_rollback.py`).** Added 16 tests
+  (-> 751 tests OK, 8/8 mutation kill rate) covering foreign-machine,
+  foreign-tenant, missing-`-ConfirmTenantId`, foreign-tool/build, broken-chain,
+  and missing-header fail-closed refusal (zero fixture mutation), multi-store
+  (`registry` + `file` + `NRPT` + `watch-task`) newest-first byte-identical
+  rollback symmetry including repeated writes to the same target, mixed
+  reversible/irreversible/secret-hash-only refusal by name, `-WhatIf`
+  reversible vs irreversible separation, and contiguous PoC fail-closed branch
+  pinning.
+- **Turn-65 §6.10 calibration & substrate.** Verified `PB-0024` falsifiability
+  by mutating `prior_value` out of the PoC and confirming `tests.test_rollback`
+  catches the violation (`BUMP helpful` on `PB-0024`). Merged delta
+  `agent/deltas/20261204Tan0000.json` (`PB-0142` + `PB-0024` helpful bump ->
+  142 entries, idempotent); registered `G-116` (117 guards all PASSING); logged
+  turn 65 in `agent/TURNLOG.jsonl` (67 entries, `drift: 0`); updated
+  `MAINTENANCE.md`, `HANDOFF.md`, and mechanically regenerated
+  `validation/records.json`.
+
+### Added (turn 64 — S9 Lap 5 wrap & Lap 6 rollover: archive, `README.md` `KB5132953` sync, Lap 6 backlog & `G-115` parity guard)
+- **Lap 5 archive & DRIFT rollover (`archive/MAINTENANCE-lap-5.md`,
+  `archive/MAINTENANCE-lap-5-turn59-63-drift-roll.md`, `MAINTENANCE.md`,
+  `HANDOFF.md`).** Archived Lap 5 (`L5-01`–`L5-04`, turns 59–63) and rolled
+  turns 59–63 DRIFT to keep `MAINTENANCE.md` compact (183/250 lines); seeded
+  Lap 6 backlog (`L6-01` S7 EXIT & store-rollback symmetry, `L6-02` S8 playbook
+  `STABLE` compaction & Turn-65 §6.10 calibration, `L6-03` Linux CI &
+  machine-derived SITREP, `L6-04` Lap 6 R-Cycle 30-day cohort rotation, `L6-05`
+  human-only lab attestation & `Q-4`); advanced cursor to `S7 / Lap 6`.
+- **Documentation parity (`README.md`).** Synced S10 Secure Boot prose with
+  Microsoft `KB5132953` (`R-0075`): post-2026-10-19 PCA 2011 expiration freezes
+  2011 Windows Boot Manager binaries with no future security patches and creates
+  a custom-WDAC PCA 2011 pinning hazard (`docs/COMPANION-ACTIONS.md` §12).
+- **Executable S9 wrap guard (`tests/test_state.py::Lap5WrapParityTest`).**
+  Added 6 tests (-> 735 tests OK, 6/6 mutation kill rate) pinning archive file
+  existence, zero unguarded `ACTIVE` playbook entries, 0-stub / `lab_attestation
+  = null` parity between `MAINTENANCE.md` and `validation/records.json`,
+  `README.md` `KB5132953` + S5/S6 `EXIT READY` parity, and Lap 6 seeding in
+  `MAINTENANCE.md` / `HANDOFF.md`.
+- **Substrate & ledgers.** Merged delta `agent/deltas/20261204Tam0000.json`
+  (`PB-0141` -> 141 playbook entries, idempotent); registered `G-115` (116
+  guards all PASSING); appended turn 64 to `agent/TURNLOG.jsonl` (66 entries,
+  `drift: 0`); mechanically regenerated `validation/records.json`.
+
+### Added (turn 63 — Lap 5 `L5-04` R-Cycle & Expiry Rotation: proactive `R-0007`/`R-0037` rotation & §7.4 `KB5132953` / `CVE-2026-97631` watchlist)
+- **Lap 5 R-Cycle L2 research claims (`agent/RESEARCH.jsonl`).** Within the §7.2
+  5-call web budget, proactively superseded imminent-expiry claims (`2026-12-18`)
+  while preserving append-only ledger history: `R-0073` (`L2`, supersedes
+  `R-0007`, expires `2027-03-04` — re-verified `microsoft.com/devicelogin` path
+  vs `login.microsoftonline.com` token endpoint and Microsoft Entra unilateral
+  Conditional Access Device Code Flow block, confirming `BR-003` stays
+  `WITHDRAWN`) and `R-0074` (`L2`, supersedes `R-0037`, expires `2027-03-04` —
+  re-verified 3-value `UEFICA2023Status` enum, read-only `WindowsUEFICA2023Capable`
+  and `AvailableUpdatesPolicy`, and `AvailableUpdates = 0x5944` step bitmask &
+  event IDs). Added `R-0075` (`L2`, expires `2027-01-03`) for the §7.4 watchlist
+  rotation (checked: Windows servicing/Secure Boot trust-chain & firmware/UEFI
+  advisories; skipped: Entra/Intune & S5 denylist already verified turns 58–61):
+  records Microsoft `KB5132953` (2026-10-22) post-2026-10-19 PCA 2011 expiration
+  (frozen 2011 Windows Boot Manager binaries with no future security patches,
+  cessation of PCA 2011 signing, and WDAC/App Control PCA 2011 pinning hazard)
+  plus `CVE-2026-97631` Dec 2026 status (`edk2-stable202611` 2026-11-23,
+  Project Mu backports, HPE/Supermicro/RHEL shipping, NOT in CISA KEV 2026.11.30,
+  confirming local `PatchState = UNKNOWN`).
+- **Companion guidance (`docs/COMPANION-ACTIONS.md`).** Added §12 documenting
+  post-October-2026 `KB5132953` PCA 2011 expiration, frozen 2011 bootloaders,
+  WDAC PCA 2011 pinning audit guidance, and `R-0073`/`R-0074`/`R-0075` citations.
+- **Executable currency guards (`tests/test_research_currency.py`).** Added
+  `unrotated_expiring_claims` helper and `Lap5RCycleCurrencyTest` (+8 tests ->
+  729 OK, 6/6 mutation kill rate) pinning zero unrotated imminent <=14d claims,
+  `R-0073`/`R-0074`/`R-0075` L2 provenance & <=25w quotes, and
+  `docs/COMPANION-ACTIONS.md` §12 parity.
+- **Substrate & ledgers.** Merged delta `agent/deltas/20261204Tal0000.json`
+  (`PB-0139`, `PB-0140` -> 140 playbook entries, idempotent); registered
+  `G-113`, `G-114` (115 guards all PASSING); logged turn 63 in
+  `agent/TURNLOG.jsonl` (65 entries, `drift: 0`); updated `MAINTENANCE.md`,
+  `HANDOFF.md`, and mechanically regenerated `validation/records.json`.
+
+### Added (turn 62 — Lap 5 `L5-03` S6-02 / §8 S6 EXIT READY: hash-chained baseline diff, watch symmetry & recurrence fixture harness)
+- **S6 hash-chained baseline diff, full recurrence channels & watch-task symmetry
+  (`Invoke-AdversarialTenantIR.ps1`, `README.md`).** Expanded
+  `Compare-PostRebootEvidence` with `BaselineChainValid` (fail-closed
+  `BASELINE-CHAIN-INVALID` when prior S7 journal fails hash-chain check) plus
+  re-provisioned MDM certs, re-applied policy providers, NGC/WHfB key
+  re-creation, post-reboot PRT issuance, and device-code auth success vs
+  blocked channels; added `Get-S6BaselineFromJournal` (verifies `Test-JournalChain`
+  before trusting baseline timestamps/counts) and `Test-WatchTaskSymmetry`
+  (proves bounded `1..168h`, `-WhatIf` + confirmation, non-irreversible, and
+  single-command `Unregister-ScheduledTask` without `;` chaining); wired both
+  into `'S6' {` with `REFUSED` status on `BASELINE-CHAIN-INVALID`; updated
+  `README.md` S6 row to `§8 S6 EXIT READY (L0 on Linux)` (`G-106`).
+- **Disposable fixture harness & guards (`tests/test_s6_watch.py`,
+  `agent/deltas/20261204Tak0000.json`, `agent/GUARDS.json`).** Added
+  `S6ExitFixtureHarnessTest` (+14 tests -> **721** total, **8/8 mutation kill
+  rate**) exercising real `tools/journal.py` `Fixture`/`Journal` rounds for
+  byte-identical watch install/remove symmetry, `-WhatIf` non-mutation, valid
+  vs tampered baseline journal hash chains, all S6 recurrence channels, and
+  runtime-generated JWT redaction (`G-005`); merged `PB-0137`–`PB-0138` (138
+  entries) and registered `G-111`–`G-112` (113 guards PASSING).
+
+### Added (turn 61 — Lap 5 `L5-02` S6-01 read-only post-reboot evidence, rogue-device matcher & bounded watch plan)
+- **Research claims (`agent/RESEARCH.jsonl`, `R-0071`–`R-0072`).** Added two
+  `L2` claims: `R-0071` (corroborated Huntress Dec 3 2026 + Palo Alto Unit 42
+  May 22 2026 rogue Entra ID device registration fingerprints: ROADtools
+  default build `10.0.19041.928` with no hardware IDs, `GraphSpy-Device`,
+  `^Device-`, `python-requests`, plus volatile campaign names kept out of
+  hardcoded constants) and `R-0072` (Microsoft Learn MDM Diagnostics Event IDs
+  `75`/`76` under `Microsoft-Windows-DeviceManagement-Enterprise-Diagnostics-Provider/Admin`
+  and `ScheduledTasks` single-command `Unregister-ScheduledTask` removal
+  symmetry).
+- **Read-only S6 post-reboot evidence & bounded watch plan
+  (`Invoke-AdversarialTenantIR.ps1`, `README.md`, `tests/test_s6_watch.py`).**
+  Flipped `S6` in `$script:PhaseRegistry` to `Implemented = $true` and
+  `Mutating = $false` (**0 stub phases remaining** across `S1..S10`), synced
+  `README.md` S5/S6 rows (`G-106`), added `Compare-PostRebootEvidence` (5
+  states requiring `Win32_OperatingSystem.LastBootUpTime > BaselineUtc` for
+  `STABLE-POST-REBOOT`), `Test-RogueDeviceFingerprint` (L2 structural/tool
+  patterns + `-ExtraPatterns` for volatile campaign regexes),
+  `Get-WatchTaskPlan` (opt-in bounded 72h plan with `-WhatIf` & single-command
+  `Unregister-ScheduledTask` symmetry), and `Get-PostRebootWatchState` wired
+  after `'S4' {` in `Invoke-Phase` with `post-reboot-watch-audit` journaling.
+- **Guards & playbook (`tests/test_s6_watch.py`, `agent/deltas/20261204Taj0000.json`,
+  `agent/GUARDS.json`).** Added `S6PostRebootWatchTest` (+15 tests -> **707**
+  total, **8/8 mutation kill rate**), `PB-0135`–`PB-0136` (136 entries), and
+  `G-109`–`G-110` (111 guards PASSING).
+
+### Added (turn 60 — Lap 5 `L5-01` S5 encrypted-DNS DoH/DoT/DoQ bypass prevention, Entra DRS + `*.manage.microsoft.com` containment & turn-60 §6.10 calibration)
+- **Research claims (`agent/RESEARCH.jsonl`, `R-0069`–`R-0070`).** Added two
+  `L2` claims: `R-0069` (Windows DNS Client `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient!DoHPolicy`
+  `Prohibit=1` / `Allow=2` / `Require=3` from Microsoft Learn `ADMX_DnsClient`
+  CSP & Windows 11 policy settings, banning `Require encryption` which breaks
+  non-DoH resolvers; DoT/DoQ on `TCP/UDP 853`, DoH on `TCP 443`) and `R-0070`
+  (Microsoft Edge & Google Chrome mandatory `DnsOverHttpsMode = off` policy).
+- **Intune wildcard pair & Entra DRS NRPT rules (`data/block-rules.json`,
+  `docs/RUNBOOK-LAB.md`).** Added four `L2`-backed emittable NRPT rules
+  (`BR-005` `*.manage.microsoft.com` closing the `PB-0033` second `R-0006`
+  Intune wildcard gap alongside `BR-004`, plus `BR-006`
+  `enterpriseregistration.windows.net`, `BR-007`
+  `certauth.enterpriseregistration.windows.net`, and `BR-008`
+  `device.login.microsoftonline.com` from `R-0068`), each with full collateral
+  budgets (`allowed` + `blocked`) and single-command `Remove-DnsClientNrptRule`
+  rollback; kept `BR-002`/`BR-003` `WITHDRAWN`; updated `docs/RUNBOOK-LAB.md`
+  (`V-102` PASS).
+- **Encrypted-DNS (DoH/DoT/DoQ) audit & reversible containment plan
+  (`Invoke-AdversarialTenantIR.ps1`, `tests/test_emit.py`).** Added read-only
+  `Resolve-EncryptedDnsPosture` / `Get-EncryptedDnsPosture` (5 states including
+  `REQUIRE-ENCRYPTION-HAZARD`, `UNKNOWN`, `HARDENED`, `PARTIAL`, `BYPASS-OPEN`)
+  and reversible `Get-EncryptedDnsContainmentPlan` (`EDNS-01`..`EDNS-05`: OS
+  `DoHPolicy=1` Prohibit — never `3`/Require, Edge/Chrome `DnsOverHttpsMode=off`,
+  outbound `TCP/UDP 853` blocks `AntiTenant-DoT-TCP853` / `AntiTenant-DoQ-UDP853`
+  with `Remove-NetFirewallRule` rollback, plus Defender TLS-SNI & TCP 443
+  residual-risk notes) wired into `'S5' {`; added
+  `EncryptedDnsAndDrsContainmentTest` (+12 tests -> 692 total, 8/8 mutation)
+  including Turn 60 `§6.10` anti-folklore calibration of `PB-0030` & `PB-0033`;
+  merged `agent/deltas/20261204Tai0000.json` (`PB-0133`/`PB-0134`, `BUMP helpful`
+  `PB-0030`/`PB-0033`, 134 playbook entries) and registered `G-107`/`G-108`
+  (109/109 guards PASSING).
+
+### Added (turn 59 — S9 Lap 4 wrap, `README.md` parity guard & Lap 5 rollover)
+- **Documentation & surface-status sync (`README.md`, `MAINTENANCE.md`,
+  `HANDOFF.md`, `archive/MAINTENANCE-lap-4.md`,
+  `archive/MAINTENANCE-lap-4-turn54-58-drift-roll.md`).** Synchronized
+  `README.md` with Lap 4 outcomes (`S10` EXIT MET `S10-01`/`S10-02`, `S4`
+  `Implemented = $true` & §8 S4 EXIT MET BitLocker-first / TPM / DFCI / OEM WMI
+  read-only audits, `S5` `R-0068` currency & Lap 5 queue, `S6` Lap 5 queue)
+  while preserving verbatim Alex Eska attribution, GPLv3 legal notice, Linux
+  sandbox caveat, zero-outbound-calls guarantee, and DFCI lock-out hazard.
+  Archived Lap 4 outcomes and turns 54–58 DRIFT logs; compacted `MAINTENANCE.md`
+  to ~163/250 lines and seeded Lap 5 (`L5-01`..`L5-05`: S5 DoH/DoT/DoQ + DRS
+  containment, S6 read-only watch & post-reboot evidence, S6 EXIT, `R-0007`/
+  `R-0037` pre-`2026-12-18` rotation & turn-60 calibration, human hardware lab).
+- **Executable README parity guard (`tests/test_state.py`,
+  `agent/deltas/20261204Tah0000.json`, `agent/GUARDS.json`).** Added
+  `ReadmeSurfaceParityTest` (+5 tests -> 680 total, 5/5 mutation kill rate)
+  pinning every PoC `$script:PhaseRegistry` entry to its `README.md` surface
+  status row (failing if any `Implemented = $true` phase is described as a stub
+  or any `Implemented = $false` phase claims `EXIT MET`) plus verbatim
+  attribution, GPLv3, Linux caveat, zero-outbound, and DFCI hazard notices;
+  merged `PB-0132` (plus `BUMP` `helpful` on `PB-0122`, 132 playbook entries)
+  and registered `G-106` (107/107 guards PASSING).
+
+### Added (turn 58 — Lap 4 R-Cycle `L4-04`: `R-0004` supersession, `AADSTS530036` L2, S5 denylist currency & guards)
+- **Research rotation & primary-source verification (`agent/RESEARCH.jsonl`,
+  `R-0066`–`R-0068`).** Rotated §7.4 watchlist across Entra/Intune management-plane
+  abuse, DRS/device-code, and S5 denylist currency (skipping firmware/UEFI and
+  Secure Boot servicing, checked turns 55–57):
+  - **`R-0066` (`L2`, supersedes expired `R-0004`):** Verified
+    `isMdmEnrollmentDuringRegistrationDisabled` on Microsoft Graph `/beta`
+    `microsoft.graph.mobileDeviceManagementPolicy` (`PATCH /policies/mobileDeviceManagementPolicies/{id}`,
+    `Policy.ReadWrite.MobilityManagement`, `Cloud Device Administrator`);
+    confirmed benign-tenant-only control.
+  - **`R-0067` (`L2`, promotes `AADSTS530036` from L1):** Verified Microsoft
+    Entra ID Conditional Access authentication-flows protocol tracking:
+    `AADSTS530036` is a cloud-side refresh-token invalidation error when an
+    all-applications CA authentication-flows policy matches a protocol-tracked
+    session (`Original transfer method` in sign-in logs), and applies to Device
+    Registration Service (`01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9`) from Sept 2024.
+  - **`R-0068` (`L2`, S5 denylist currency):** Re-verified Intune/Entra endpoints
+    from Microsoft Learn (2026-08-21): confirmed legacy Office 365 Endpoint
+    PowerShell scripts are inaccurate for Intune, confirmed `BR-001`
+    (`login.microsoftonline.com`) and `BR-004` (`*.dm.microsoft.com`, plus
+    `*.manage.microsoft.com`), and recorded Endpoint Set ID 59
+    (`enterpriseregistration.windows.net`, `certauth.enterpriseregistration.windows.net`)
+    and `device.login.microsoftonline.com` for future S5 DRS containment.
+- **Companion-action boundary & executable currency guards (`docs/COMPANION-ACTIONS.md`,
+  `tests/test_research_currency.py`, `agent/deltas/20261204Tag0000.json`,
+  `agent/GUARDS.json`).** Documented `AADSTS530036` strictly as a cloud-side
+  Conditional Access signal (never produced by local DNS/NRPT) and recorded the
+  2026-12-04 endpoint re-verification; added `ResearchCurrencyAndSupersessionTest`
+  (+9 tests -> 675 total, 5/5 mutation kill rate) pinning `VALID`/unexpired/`L2+`
+  provenance on every emittable S5 block rule and supersession of all `EXPIRED`
+  claims; merged `PB-0130`/`PB-0131` (131 playbook entries) and registered
+  `G-104`/`G-105` (106/106 guards PASSING).
+
+### Added (turn 57 — S4-02 TPM ownership/state + DFCI BIOS lock & vendor firmware interface audit, §8 S4 EXIT MET)
+- **S4-02 TPM ownership & state read-only audit (`Invoke-AdversarialTenantIR.ps1`,
+  R-0064).** Added sourced constants (`$script:TpmCimNamespace`, `$script:TpmCimClass`,
+  `$script:TpmOwnerAuthRedactionLabel`), pure reducer `Resolve-TpmOwnershipState`
+  (5 verdicts: `UNKNOWN`, `ABSENT`, `LOCKED-OUT`, `OWNED-AND-READY`,
+  `PRESENT-NOT-READY`), and strictly read-only collector `Get-TpmOwnershipState`
+  (`Get-Tpm` primary + `Root\CIMV2\Security\MicrosoftTpm` / `Win32_Tpm` CIM
+  fallback). Immediately strips `OwnerAuth` to its integer length at collection
+  (`«REDACTED:TpmOwnerAuth:<len>»`), refuses to claim `OWNED-AND-READY` on
+  `Win32_Tpm`-only fallback (which omits `TpmReady` and `LockedOut`), and
+  escalates `TpmClearHazard` for every non-`NOT-ENCRYPTED` BitLocker host verdict.
+- **S4-02 BIOS auth / DFCI menu lock, OEM WMI interfaces & SMBIOS hardware IDs
+  (`Invoke-AdversarialTenantIR.ps1`, R-0036, R-0065).** Added sourced OEM BIOS
+  WMI table `$script:VendorBiosWmiInterfaces` (HP `root\hp\instrumentedBIOS`,
+  Lenovo `root\wmi`, Dell `root\dcim\sysman\biosattributes` & `root\dcim\sysman`),
+  pure reducer `Resolve-FirmwareInterfaceState`, and read-only collector
+  `Get-FirmwareInterfaceState` reusing `Get-DfciState` (with `G-009` DFCI
+  non-unlock guidance) and recording explicit `SmbiosAvailable = $false` +
+  `ProbeErrors` degradation on both `Win32_BIOS` catch and empty-result paths
+  (`S3 X-4` / `V-115` parity). Wired both audits into `'S4'` strictly after the
+  BitLocker-first audit (`tpm-ownership-audit` and `firmware-interface-dfci-audit`
+  read-only journal entries), completing **§8 S4 EXIT** (read-only, L0 on Linux).
+- **Tests, playbook, and guards (`tests/test_s4_hardware_safety.py`,
+  `agent/deltas/20261204Taf0000.json`, `agent/GUARDS.json`).** Added
+  `S4HardwareSafetyAuditTest` (+15 tests -> 666 total, 8/8 mutation kill rate),
+  merged `PB-0128`/`PB-0129` (129 playbook entries, 0 problems), and registered
+  `G-102`/`G-103` (104/104 guards PASSING).
+
+### Added (turn 56 — S4-01 BitLocker-first read-only protector inventory & safety audit)
+- **S4-01 BitLocker-first read-only audit (`Invoke-AdversarialTenantIR.ps1`,
+  R-0062, R-0063).** Implemented pure reducer `Resolve-BitLockerSafetyState` and
+  read-only collector `Get-BitLockerSafetyState` (primary `Get-BitLockerVolume`,
+  read-only CIM fallback `Root\CIMV2\Security\MicrosoftVolumeEncryption` /
+  `Win32_EncryptableVolume` without ever invoking `GetKeyProtectorNumericalPassword`
+  or `wmic`), registered `S4` as `Implemented = $true`, `Mutating = $false`,
+  `Firmware = $true`, and wired `'S4'` into `Invoke-Phase` with a read-only
+  `bitlocker-protector-audit` journal entry (`irreversible = $false`).
+- **Redaction & three BitLocker safety traps closed (`§2.4`, `§17.2`, `G-005`).**
+  Immediately reduces any plaintext 48-digit `RecoveryPassword` on `KeyProtector`
+  objects to `«REDACTED:BitLockerRecoveryPassword:<len>»`; classifies encrypted
+  `ProtectionStatus = Off` volumes (Suspended / Waiting for Activation clear key)
+  as `ENCRYPTED-PROTECTION-OFF-OR-SUSPENDED` instead of `NOT-ENCRYPTED`; and
+  distinguishes `TPM-BOUND-NO-RECOVERY-PROTECTOR` from `TPM-BOUND-ESCROW-UNVERIFIED`
+  with an escalated firmware-change lockout warning and offline escrow checklist.
+- **Tests, playbook, and guards (`tests/test_bitlocker_safety.py`,
+  `agent/deltas/20261204Tae0000.json`, `agent/GUARDS.json`).** Added
+  `BitLockerSafetyAuditTest` (+18 tests → 651 total, 8/8 mutation kill rate,
+  including synthetic 48-digit negative redaction test), `PB-0126`/`PB-0127` (127
+  playbook entries), and `G-100`/`G-101` (102 guards PASSING). All PoC runtime
+  behavior remains `L0` / `NOT RUN` on Linux.
+
+### Added (turn 55 — S10-02 Secure Boot event-log signal audit, BitLocker warning, §8 S10 EXIT)
+- **S10-02 read-only Secure Boot event-log signal audit (`Invoke-AdversarialTenantIR.ps1`,
+  R-0060, R-0061).** Added pure chronological reducer `Resolve-SecureBootEventSignals`
+  and read-only `Get-WinEvent` collector `Get-SecureBootEventLogState` covering all
+  seven Microsoft KB5016061 event IDs (`1808`, `1801`, `1795`, `1802`, `1803`, `1032`,
+  `1797`) under `System` / `TPM-WMI` (explicitly NOT `Microsoft-Windows-TPM-WMI`).
+  Earlier Level=Error `1801`/error events strictly older than the newest `1808` are
+  classified as `HistoricalErrors`, while any post-`1808` blocker stays active;
+  `NoMatchingEventsFound*` maps to `NO-EVENTS` while all other errors map to `UNKNOWN`
+  (never `-ErrorAction SilentlyContinue`).
+- **BitLocker interaction warning & S10 EXIT (`Invoke-AdversarialTenantIR.ps1`,
+  `docs/s2-coverage.json`, `docs/S2-COVERAGE.md`).** Phase `'S10'` now renders
+  event-log signals, prints the mandatory BitLocker recovery-key escrow warning
+  (escalated on Event `1032`) and Windows Security green-checkmark caveat, and writes
+  a read-only `secure-boot-event-log-audit` journal entry (`irreversible = $false`)
+  with zero BitLocker or Secure Boot write paths. Added `S10-02` to
+  `docs/s2-coverage.json` and regenerated `docs/S2-COVERAGE.md` (7 rows, V-112 PASS).
+- **Tests, playbook, and guards (`tests/test_device_link.py`, `agent/deltas/20261204Tad0000.json`,
+  `agent/GUARDS.json`).** Added `SecureBootEventSignalTest` (+16 tests → 633 total,
+  8/8 mutation kill rate), `PB-0124` and `PB-0125` (125 playbook entries), and
+  `G-098` and `G-099` (100 guards PASSING), meeting §8 S10 EXIT (all PoC runtime
+  behavior remains `L0` / `NOT RUN` on Linux).
+
+### Added (turn 54 — S9 doc sync, V-109 parity hardening, Lap 3 → Lap 4 rollover)
+- **V-109 (`tools/validate.py::verify_records`) hardened against silent skips and
+  stale metadata (PB-0122, G-096).** Previously, `V-109` matched `test_suite`
+  with a string regex (`(\d+)\s+tests`), which silently returned `None` once
+  `test_suite` became `{"count": N, "result": "OK"}`; meanwhile `po_c_bytes`,
+  `state_tool_sha256`, `runbook_sha256`, and `implementation.{implemented,stub}_phases`
+  went unchecked across 50+ turns while `validation/records.json` still claimed
+  only `S7` was implemented. `V-109` now checks all recorded file digests,
+  `po_c_bytes`/`po_c_lines`, structured `test_suite.count`, `guards` map parity,
+  and live PoC `$script:Phases` `Implemented = $true/$false` parity. `V-111` now
+  pairs `runbook_sha256` with `docs/RUNBOOK-LAB.md` instead of `HANDOFF.md`.
+- **`tests/test_state.py::RecordsParityTest` (5 tests)** pins `V-109` against
+  disposable temporary copies for dict `test_suite.count` mismatch, stale
+  `implemented_phases`, stale `po_c_bytes`/tool digest, clean baseline, and
+  `_poc_phase_registry` `$true`/`$false`/comment parsing (suite 612 → 617).
+- **Documentation synchronized & Lap 3 rolled to Lap 4 (§8 S9):**
+  - `README.md` updated with surface-status documentation map (linking
+    `docs/S1-COVERAGE.md`, `docs/S2-COVERAGE.md`, `docs/S3-COVERAGE.md`,
+    `docs/RUNBOOK-LAB.md`, `docs/COMPANION-ACTIONS.md`), explicit DFCI lock-out
+    hazard, S3-03..S3-09 & S10 audit summaries, and §11.6 VM-vs-physical
+    validation split (legal & author notices preserved verbatim).
+  - `MAINTENANCE.md` compacted (250 → ~155 lines) with Lap 3 wrap archived to
+    `archive/MAINTENANCE-lap-3.md` and turns 48, 50–52 DRIFT rolled to
+    `archive/MAINTENANCE-lap-3-turn51-53-drift-roll.md`; `IMPLEMENTED-VS-CLAIMED`
+    and `LAB-READINESS` corrected to match live PoC phases (`S1, S2, S3, S10,
+    S5, S7` implemented; `S4, S6` stubbed; all Windows execution still L0);
+    Lap 4 backlog seeded (`L4-01`..`L4-05`, cursor `S10 / Lap 4`).
+  - `HANDOFF.md` updated for the live post-merge session branch
+    `arena/bc40e0f6-atp-group-hostile-tenant-remed` (`head: 3ce718d`), clearing
+    the post-merge `V-108` failure (PB-0123, G-097).
+  - `validation/records.json` re-derived mechanically from live hashes, sizes,
+    counts, phase registry, and guard inventory.
+- Playbook entries PB-0122, PB-0123; guards G-096, G-097.
+
+### Deliberately not added (turn 54)
+- No S10, S4, or S6 PoC feature code (per `HANDOFF.md` single-task discipline:
+  S9 doc sync and lap rollover only; `Invoke-AdversarialTenantIR.ps1` raw-byte
+  SHA-256 unchanged).
 
 ### Added (turn 53 — §8 S3 EXIT audited clause by clause, and MET)
 - **`tools/s3_exit.py`** — the EXIT sentence is a conjunction, so it is decided

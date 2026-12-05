@@ -1,0 +1,55 @@
+{
+  "turn": "2026-12-04Tae0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0126",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0062", "R-0063"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S4"],
+        "severity": "HIGH",
+        "sig": "Get-BitLockerVolume exposes plaintext 48-digit RecoveryPassword and ProtectionStatus Off includes encrypted suspended or clear-key drives",
+        "trigger": "Auditing BitLocker volume status or KeyProtector objects via Get-BitLockerVolume or Win32_EncryptableVolume.",
+        "wrong_assumption": "Serializing KeyProtector metadata is safe and ProtectionStatus Off means the volume is unencrypted.",
+        "root_cause": "Get-BitLockerVolume includes the plaintext 48-digit RecoveryPassword string on RecoveryPassword KeyProtector objects, leaking recovery keys if printed or journaled (§2.4/§17.2). Meanwhile ProtectionStatus Off (0) applies to FullyDecrypted, Suspended, AND Waiting-for-Activation (clear protector key) volumes, so checking ProtectionStatus alone misclassifies encrypted volumes as unencrypted; and a local RecoveryPassword protector does not prove lawful-owner escrow when a hostile Entra tenant may hold the only backup.",
+        "correction": "Immediately reduce RecoveryPassword to a «REDACTED:BitLockerRecoveryPassword:<len>» marker at collection time (and never call GetKeyProtectorNumericalPassword on the CIM fallback), require VolumeStatus=FullyDecrypted + ProtectionStatus=Off + 0% for NOT-ENCRYPTED, and warn before any firmware/TPM change when TPM-bound volumes exist or state is UNKNOWN.",
+        "oracle": "python3 -m unittest tests.test_bitlocker_safety",
+        "guard": "G-100 (tests/test_bitlocker_safety.py::BitLockerSafetyAuditTest)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0127",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": [],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S4", "S8"],
+        "severity": "HIGH",
+        "sig": "hash character inside a PowerShell string literal truncates the line in naive comment strippers and inverts quote parity across the rest of the file",
+        "trigger": "Placing a literal '#' (such as '§17.3 #9') inside a single-quoted PowerShell string while downstream source-scanning tests run line-based '#' stripping before regex string removal.",
+        "wrong_assumption": "A '#' inside a single-quoted PowerShell string is invisible to static source guards.",
+        "root_cause": "Line-based comment strippers that split on '#' without lexing single/double-quoted strings chop off the closing quote of that line, inverting every subsequent single-quoted string match in regex-based guards (causing unrelated downstream tests like WinReArtifactStateTest to scan inside string prose as executable code).",
+        "correction": "Use a character-level state-machine stripper (_strip_comments_and_strings) in all new source-scanning guards, and avoid bare '#' inside single-quoted PowerShell prose strings scanned by legacy guards.",
+        "oracle": "python3 -m unittest discover -s tests",
+        "guard": "G-101 (tests/test_bitlocker_safety.py::BitLockerSafetyAuditTest::test_collector_and_s4_are_read_only_with_zero_bitlocker_or_tpm_mutations)"
+      }
+    }
+  ]
+}

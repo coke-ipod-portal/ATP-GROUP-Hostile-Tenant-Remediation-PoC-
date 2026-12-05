@@ -740,6 +740,160 @@
       "status": "PASSING",
       "clause": "§8 S3 EXIT",
       "where": "tools/validate.py::check_s3_exit_clause (V-115) - recomputes the EXIT verdict from the code and fails if docs/s3-coverage.json disagrees in either direction"
+    },
+    {
+      "id": "G-096",
+      "pid": "PB-0122",
+      "status": "PASSING",
+      "clause": "§4.6, §11, S9",
+      "where": "tests/test_state.py::RecordsParityTest (5 tests) + tools/validate.py::verify_records (V-109) - verifies dict/string test_suite count, po_c_bytes/lines, all recorded tool/runbook SHA-256s, guards map, and implementation.{implemented,stub}_phases against live PoC"
+    },
+    {
+      "id": "G-097",
+      "pid": "PB-0123",
+      "status": "PASSING",
+      "clause": "§5.4, S9",
+      "where": "tools/validate.py::check_handoff_is_current (V-108) - rejects non-ancestor or stale HANDOFF.md head SHA after PR merge"
+    },
+    {
+      "id": "G-098",
+      "pid": "PB-0124",
+      "status": "PASSING",
+      "clause": "§8 S10, §4.4",
+      "where": "tests/test_device_link.py::SecureBootEventSignalTest (16 tests, 8/8 mutation) - pins TPM-WMI provider, all 7 KB5016061 event IDs, chronological 1801->1808 precedence, and all 6 signal verdict fixtures"
+    },
+    {
+      "id": "G-099",
+      "pid": "PB-0125",
+      "status": "PASSING",
+      "clause": "§8 S10, §2.4, S4",
+      "where": "tests/test_device_link.py::SecureBootEventSignalTest::test_no_matching_events_is_distinguished_from_unreadable_log + test_collector_and_s10_are_read_only_with_zero_bitlocker_or_uefi_mutations - separates NoMatchingEventsFound from unreadable logs and forbids BitLocker/UEFI mutations in S10"
+    },
+    {
+      "id": "G-100",
+      "pid": "PB-0126",
+      "status": "PASSING",
+      "clause": "§8 S4, §2.4, §17.2, G-005",
+      "where": "tests/test_bitlocker_safety.py::BitLockerSafetyAuditTest (18 tests, 8/8 mutation) - pins 6 BitLocker host states, ProtectionStatus=Off clear-key/suspended trap, 48-digit RecoveryPassword redaction, CIM fallback without GetKeyProtectorNumericalPassword, and firmware-change risk warning"
+    },
+    {
+      "id": "G-101",
+      "pid": "PB-0127",
+      "status": "PASSING",
+      "clause": "§8 S4, S8",
+      "where": "tests/test_bitlocker_safety.py::BitLockerSafetyAuditTest::test_collector_and_s4_are_read_only_with_zero_bitlocker_or_tpm_mutations - uses character-level quote-aware comment/string stripping to verify strict read-only cmdlets in S4"
+    },
+    {
+      "id": "G-102",
+      "pid": "PB-0128",
+      "status": "PASSING",
+      "clause": "§8 S4, §8 S3 X-4",
+      "where": "tests/test_s4_hardware_safety.py::S4HardwareSafetyAuditTest::test_smbios_collector_records_degradation_on_throw_and_empty_result - pins SmbiosAvailable=$false + ProbeErrors on both catch and empty-result Win32_BIOS paths (S3 X-4 / V-115 parity)"
+    },
+    {
+      "id": "G-103",
+      "pid": "PB-0129",
+      "status": "PASSING",
+      "clause": "§8 S4, §8 S2, §2.4, §17.2, G-005, G-009",
+      "where": "tests/test_s4_hardware_safety.py::S4HardwareSafetyAuditTest (15 tests, 8/8 mutation) - pins 5 TPM verdicts, OwnerAuth length-only redaction, Win32_Tpm TpmReady fail-closed honesty, TPM-clear BitLocker hazard, DFCI BIOS lock guidance, HP/Lenovo/Dell BIOS WMI probes, BitLocker-first S4 ordering, and strict read-only cmdlets"
+    },
+    {
+      "id": "G-104",
+      "pid": "PB-0130",
+      "status": "PASSING",
+      "clause": "§8 S5, §7.4, §16.6",
+      "where": "tests/test_research_currency.py::ResearchCurrencyAndSupersessionTest::test_companion_actions_documents_aadsts530036_as_cloud_only_not_local_dns - pins AADSTS530036 L2 protocol-tracking semantics and cloud-only companion boundary in docs/COMPANION-ACTIONS.md"
+    },
+    {
+      "id": "G-105",
+      "pid": "PB-0131",
+      "status": "PASSING",
+      "clause": "§7.4, §8 S5, §4.3",
+      "where": "tests/test_research_currency.py::ResearchCurrencyAndSupersessionTest (9 tests, 5/5 mutation) - pins VALID/unexpired/L2+ provenance on every emittable S5 block rule, supersession of EXPIRED claims (R-0004 -> R-0066), L2 source/quote caps, and 30-day expiry window detection"
+    },
+    {
+      "id": "G-106",
+      "pid": "PB-0132",
+      "status": "PASSING",
+      "clause": "§8 S9, §9.1, §11.1",
+      "where": "tests/test_state.py::ReadmeSurfaceParityTest (5 tests, 5/5 mutation) - pins README.md surface-status table parity with $script:PhaseRegistry plus verbatim Alex Eska attribution, GPLv3 notice, Linux caveat, zero-outbound-calls claim, and DFCI hazard"
+    },
+    {
+      "id": "G-107",
+      "pid": "PB-0133",
+      "status": "PASSING",
+      "clause": "§8 S5, §17.4",
+      "where": "tests/test_emit.py::EncryptedDnsAndDrsContainmentTest (12 tests, 8/8 mutation) - pins read-only OS/Edge/Chrome DoH & TCP/UDP 853 audit, REQUIRE-ENCRYPTION-HAZARD detection, Prohibit=1 / off / 853 rollback plan, and ban on DoHPolicy=3 / Require encryption"
+    },
+    {
+      "id": "G-108",
+      "pid": "PB-0134",
+      "status": "PASSING",
+      "clause": "§8 S5, §6.10",
+      "where": "tests/test_emit.py::EncryptedDnsAndDrsContainmentTest::test_intune_wildcard_pair_and_drs_endpoints_are_emittable - pins L2-backed NRPT containment for both Intune wildcards (BR-004/BR-005) and Entra DRS endpoints (BR-006/BR-007/BR-008) plus PB-0030/PB-0033 §6.10 calibration"
+    },
+    {
+      "id": "G-109",
+      "pid": "PB-0135",
+      "status": "PASSING",
+      "clause": "§8 S6, §7.4",
+      "where": "tests/test_s6_watch.py::S6PostRebootWatchTest::test_poc_rogue_device_matcher_does_not_ship_volatile_or_uncorroborated_names - pins L2 structural/tool-default S6 rogue-device patterns (R-0071) and -ExtraPatterns boundary without breaking RogueDeviceArtifactTest"
+    },
+    {
+      "id": "G-110",
+      "pid": "PB-0136",
+      "status": "PASSING",
+      "clause": "§8 S6, §17.4",
+      "where": "tests/test_s6_watch.py::S6PostRebootWatchTest (15 tests, 8/8 mutation) - pins Compare-PostRebootEvidence 5 states & reboot proof, MDM Event 75/76 + CIM boot-time probe, opt-in bounded watch-task plan with single-command Unregister-ScheduledTask symmetry (R-0072), and read-only Audit safety"
+    },
+    {
+      "id": "G-111",
+      "pid": "PB-0137",
+      "status": "PASSING",
+      "clause": "§17.2, G-005, §6.10",
+      "where": "tests/test_s6_watch.py::S6ExitFixtureHarnessTest::test_s6_baseline_journal_redacts_synthetic_jwt_and_prt_material - pins runtime-constructed JWT redaction without tripping V-080/RealRepoCleanTest and contiguous fail-closed condition+verdict assertions"
+    },
+    {
+      "id": "G-112",
+      "pid": "PB-0138",
+      "status": "PASSING",
+      "clause": "§8 S6 EXIT, §8 S7",
+      "where": "tests/test_s6_watch.py::S6ExitFixtureHarnessTest (14 tests, 8/8 mutation) - pins Get-S6BaselineFromJournal fail-closed hash-chain check, all S6 recurrence channels (certs/policies/NGC/PRT/device-code), Test-WatchTaskSymmetry, and byte-identical disposable watch install/remove round-trip"
+    },
+    {
+      "id": "G-113",
+      "pid": "PB-0139",
+      "status": "PASSING",
+      "clause": "§7.3, §4.4",
+      "where": "tests/test_research_currency.py::Lap5RCycleCurrencyTest (test_zero_unrotated_imminent_14_day_expiries, test_r0073_*, test_r0074_*) - pins proactive append-only L2 superseding rotation for all claims within 14d of expiry (R-0073 -> R-0007, R-0074 -> R-0037)"
+    },
+    {
+      "id": "G-114",
+      "pid": "PB-0140",
+      "status": "PASSING",
+      "clause": "§7.4, §8 S10, §8 S3",
+      "where": "tests/test_research_currency.py::Lap5RCycleCurrencyTest (test_r0075_*, test_companion_actions_documents_kb5132953_*, 6/6 mutation) - pins KB5132953 post-Oct-2026 PCA 2011 frozen bootloader & WDAC pinning documentation plus CVE-2026-97631 edk2-stable202611 / non-KEV PatchState UNKNOWN currency"
+    },
+    {
+      "id": "G-115",
+      "pid": "PB-0141",
+      "status": "PASSING",
+      "clause": "§8 S9, §5, §16.2",
+      "where": "tests/test_state.py::Lap5WrapParityTest (6 tests, 6/6 mutation) - pins MAINTENANCE.md archive file existence, 0 unguarded ACTIVE playbook entries, 0-stub & null lab_attestation records parity, README.md KB5132953 & S5/S6 EXIT READY parity, and Lap 6 seeding"
+    },
+    {
+      "id": "G-116",
+      "pid": "PB-0142",
+      "status": "PASSING",
+      "clause": "§8 S7 EXIT, G-006, G-007, G-008",
+      "where": "tests/test_s7_rollback.py (16 tests, 8/8 mutation) - pins Test-JournalInstallationBinding / verify_installation_binding fail-closed foreign-journal refusal (machine/tool/version/tenant), multi-store newest-first byte-identical rollback symmetry, mixed irreversible/secret refusal, and contiguous PoC Rollback/Resume REFUSED + exit 4 guards"
+    },
+    {
+      "id": "G-117",
+      "pid": "PB-0143",
+      "status": "PASSING",
+      "clause": "§6.5 / §5.3 / L6-02 — STABILIZE/REACTIVATE fail-closed lifecycle, retrieve exclusion of STABLE, and <=64 KB ACTIVE footprint without deleting entries",
+      "where": "tests/test_playbook.py::StableCompactionTest"
     }
   ],
   "version": 1

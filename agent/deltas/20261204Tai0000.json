@@ -1,0 +1,67 @@
+{
+  "turn": "2026-12-04Tai0000",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0133",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0069", "R-0070"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S5"],
+        "severity": "HIGH",
+        "sig": "configuring DoHPolicy=3 (Require encryption) or browser DnsOverHttpsMode=secure breaks non-DoH DNS resolution, AD/domain, and CRL checks instead of containing hostile endpoints",
+        "trigger": "Implementing S5 encrypted-DNS (DoH/DoT/DoQ) bypass prevention policies in Invoke-AdversarialTenantIR.ps1.",
+        "wrong_assumption": "Stricter encrypted-DNS settings such as Require DoH (3) or browser secure mode harden containment.",
+        "root_cause": "Windows DNS Client DoHPolicy=3 (Require DoH) and browser DnsOverHttpsMode=secure fail all name resolution when configured resolvers are not DoH-capable, breaking AD/domain, CRL/OCSP, and local recovery tools; meanwhile DoH rides on TCP 443 and bypasses local NRPT unless prohibited.",
+        "correction": "Audit OS DoHPolicy (HKLM:\\SOFTWARE\\Policies\\Microsoft\\Windows NT\\DNSClient), Edge/Chrome DnsOverHttpsMode, and outbound TCP/UDP 853 rules read-only; flag DoHPolicy=3 or browser secure mode as REQUIRE-ENCRYPTION-HAZARD; plan only DoHPolicy=1 (Prohibit), browser DnsOverHttpsMode=off, and reversible outbound TCP/UDP 853 blocks.",
+        "oracle": "python3 -m unittest tests.test_emit.EncryptedDnsAndDrsContainmentTest",
+        "guard": "G-107 (tests/test_emit.py::EncryptedDnsAndDrsContainmentTest)"
+      }
+    },
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0134",
+        "kind": "TRAP",
+        "status": "ACTIVE",
+        "src": ["R-0006", "R-0068"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null,
+        "scope": ["S5"],
+        "severity": "HIGH",
+        "sig": "blocking only *.dm.microsoft.com leaves the sibling Intune wildcard *.manage.microsoft.com and Entra DRS Endpoint Set ID 59 endpoints uncontained",
+        "trigger": "Calibrating PB-0033 and expanding data/block-rules.json S5 NRPT containment rules using R-0068.",
+        "wrong_assumption": "Withdrawing narrow BR-002 and adding BR-004 (*.dm.microsoft.com) was sufficient to contain Intune MDM and Entra device registration.",
+        "root_cause": "R-0006 and R-0068 document BOTH *.dm.microsoft.com and *.manage.microsoft.com under Endpoint Set ID 163, plus Endpoint Set ID 59 (enterpriseregistration.windows.net, certauth.enterpriseregistration.windows.net) and device.login.microsoftonline.com for Entra DRS device registration.",
+        "correction": "Keep BR-002 withdrawn and ship emittable L2-backed NRPT rules for BR-005 (*.manage.microsoft.com), BR-006 (enterpriseregistration.windows.net), BR-007 (certauth.enterpriseregistration.windows.net), and BR-008 (device.login.microsoftonline.com) with full collateral budgets and runbook parity.",
+        "oracle": "python3 -m unittest tests.test_emit.EncryptedDnsAndDrsContainmentTest tests.test_block_rules",
+        "guard": "G-108 (tests/test_emit.py::EncryptedDnsAndDrsContainmentTest::test_intune_wildcard_pair_and_drs_endpoints_are_emittable)"
+      }
+    },
+    {
+      "op": "BUMP",
+      "pid": "PB-0030",
+      "field": "helpful",
+      "note": "Turn 60 §6.10 calibration confirmed citation_problems still falsifies unrelated VALID citations."
+    },
+    {
+      "op": "BUMP",
+      "pid": "PB-0033",
+      "field": "helpful",
+      "note": "Turn 60 §6.10 calibration revealed *.manage.microsoft.com was still missing alongside BR-004 and closed it via BR-005."
+    }
+  ]
+}
