@@ -887,6 +887,13 @@
       "status": "PASSING",
       "clause": "§8 S7 EXIT, G-006, G-007, G-008",
       "where": "tests/test_s7_rollback.py (16 tests, 8/8 mutation) - pins Test-JournalInstallationBinding / verify_installation_binding fail-closed foreign-journal refusal (machine/tool/version/tenant), multi-store newest-first byte-identical rollback symmetry, mixed irreversible/secret refusal, and contiguous PoC Rollback/Resume REFUSED + exit 4 guards"
+    },
+    {
+      "id": "G-117",
+      "pid": "PB-0143",
+      "status": "PASSING",
+      "clause": "§6.5 / §5.3 / L6-02 — STABILIZE/REACTIVATE fail-closed lifecycle, retrieve exclusion of STABLE, and <=64 KB ACTIVE footprint without deleting entries",
+      "where": "tests/test_playbook.py::StableCompactionTest"
     }
   ],
   "version": 1

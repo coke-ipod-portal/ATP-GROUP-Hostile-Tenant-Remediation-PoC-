@@ -8,6 +8,26 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 66 — Lap 6 `L6-02` S8 / Playbook `STABLE` Lifecycle Compaction per §6.5 & §5.3)
+- **§6.5 `STABLE` lifecycle ops (`tools/playbook.py`, `tools/validate.py`).**
+  Added fail-closed `STABILIZE` (supporting single `pid` or batch `pids`,
+  refusing missing `reason`, non-`ACTIVE` entries, and empty/`pending:` guards),
+  `REACTIVATE` (`STABLE -> ACTIVE` on guard regression), and canonical
+  `active_bytes(entries)` to `tools/playbook.py`. Extended `V-110` in
+  `tools/validate.py` to include the §6.5 lifecycle statuses `STABLE` and
+  `REJECTED` (aligning `V-110` with `V-075` and `tools/state.py::retrieve`).
+- **Compaction delta & §5 64 KB `ACTIVE` cap enforcement
+  (`agent/deltas/20261204Tao0000.json`, `tests/test_playbook.py`).** Merged
+  deterministic delta `20261204Tao0000.json` (4,116 bytes <= 8 KB cap;
+  idempotent on replay from empty) stabilizing 112 guarded Lap 1–3 entries to
+  `STABLE` and adding `PB-0143`, reducing the live `ACTIVE` footprint by 80.3%
+  from 141 entries / 219.8 KB down to **30 `ACTIVE` entries / 43.4 KB** (well
+  under the §5 64 KB cap) with **0 entries deleted** and all 118 guards active.
+  Added `StableCompactionTest` (+10 tests -> **761 tests OK**, **8/8 mutation
+  kill rate**) registered as `G-117` in `agent/GUARDS.json`; logged turn 66 in
+  `agent/TURNLOG.jsonl` (`drift: 0`); updated `MAINTENANCE.md`, `HANDOFF.md`,
+  and mechanically regenerated `validation/records.json`.
+
 ### Added (turn 65 — Lap 6 `L6-01` S7 / §8 S7 EXIT READY & Turn-65 §6.10 Calibration: installation binding & multi-store rollback symmetry)
 - **Fail-closed 4-axis installation binding (`Invoke-AdversarialTenantIR.ps1`,
   `tools/journal.py`).** Added `Test-JournalInstallationBinding` (single return

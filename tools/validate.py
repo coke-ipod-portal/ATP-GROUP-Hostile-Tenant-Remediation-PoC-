@@ -1860,7 +1860,7 @@ def check_playbook_status(report: Report) -> None:
     if not pb.exists():
         report.add(Result("V-110", "§6.2", "NOT RUN", "playbook absent"))
         return
-    allowed = {"ACTIVE", "ADVISORY", "CONTESTED", "SUPERSEDED", "RETIRED"}
+    allowed = {"ACTIVE", "ADVISORY", "STABLE", "CONTESTED", "SUPERSEDED", "REJECTED", "RETIRED"}
     bad, total = [], 0
     for line in pb.read_text(encoding="utf-8").splitlines():
         if not line.strip():

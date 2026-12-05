@@ -19,6 +19,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
 
 import playbook  # noqa: E402
+import state  # noqa: E402
 
 BASE_ENTRY = {
     "pid": "PB-9001",
@@ -220,6 +221,179 @@ class RealRepoTest(unittest.TestCase):
 
     def test_live_playbook_schema_is_clean(self):
         self.assertEqual(playbook.main(["verify", "--root", str(ROOT)]), 0)
+
+
+class StableCompactionTest(unittest.TestCase):
+    """G-117 / L6-02: §6.5 STABLE lifecycle compaction and §5 64 KB ACTIVE cap."""
+
+    def setUp(self) -> None:
+        self.tmp = tempfile.TemporaryDirectory()
+        self.root = Path(self.tmp.name)
+        (self.root / "agent").mkdir()
+        self.pb = self.root / "agent" / "PLAYBOOK.jsonl"
+        self.pb.write_text("", encoding="utf-8")
+
+    def tearDown(self) -> None:
+        self.tmp.cleanup()
+
+    def delta(self, ops, turn="T-1") -> Path:
+        p = self.root / f"delta-{turn}.json"
+        p.write_text(json.dumps({"turn": turn, "ops": ops}), encoding="utf-8")
+        return p
+
+    def run_delta(self, path) -> int:
+        return playbook.main(["apply", str(path), "--root", str(self.root)])
+
+    def entries(self):
+        return playbook.load_playbook(self.pb)
+
+    def _guarded_entry(self, pid: str = "PB-9101", sig: str = "sig9101") -> dict:
+        return dict(BASE_ENTRY, pid=pid, sig=sig, guard="G-999: tests/test_playbook.py")
+
+    def test_stabilize_single_and_batch_are_idempotent(self):
+        self.assertEqual(
+            self.run_delta(self.delta([
+                {"op": "ADD", "entry": self._guarded_entry("PB-9101", "sig9101")},
+                {"op": "ADD", "entry": self._guarded_entry("PB-9102", "sig9102")},
+                {"op": "ADD", "entry": self._guarded_entry("PB-9103", "sig9103")},
+            ])),
+            0,
+        )
+        d1 = self.delta([{"op": "STABILIZE", "pid": "PB-9101", "reason": "green 3 laps"}], turn="T-2")
+        d2 = self.delta([{"op": "STABILIZE", "pids": ["PB-9102", "PB-9103"], "reason": "green 3 laps"}], turn="T-3")
+        self.assertEqual(self.run_delta(d1), 0)
+        self.assertEqual(self.run_delta(d2), 0)
+        once = self.pb.read_bytes()
+        self.assertEqual(self.run_delta(d1), 0)
+        self.assertEqual(self.run_delta(d2), 0)
+        self.assertEqual(self.pb.read_bytes(), once, "STABILIZE replay must be byte-identical")
+        statuses = {e["pid"]: e["status"] for e in self.entries()}
+        self.assertEqual(statuses, {"PB-9101": "STABLE", "PB-9102": "STABLE", "PB-9103": "STABLE"})
+
+    def test_stabilize_refuses_unguarded_and_pending_guards_atomically(self):
+        self.assertEqual(
+            self.run_delta(self.delta([
+                {"op": "ADD", "entry": dict(BASE_ENTRY, pid="PB-9201", sig="sig9201", guard="")},
+                {"op": "ADD", "entry": dict(BASE_ENTRY, pid="PB-9202", sig="sig9202", guard="pending:G-999")},
+                {"op": "ADD", "entry": self._guarded_entry("PB-9203", "sig9203")},
+            ])),
+            0,
+        )
+        before = self.pb.read_bytes()
+        self.assertEqual(
+            self.run_delta(self.delta([{"op": "STABILIZE", "pid": "PB-9201", "reason": "x"}], turn="T-2")),
+            2,
+        )
+        self.assertEqual(
+            self.run_delta(self.delta([{"op": "STABILIZE", "pids": ["PB-9203", "PB-9202"], "reason": "x"}], turn="T-3")),
+            2,
+        )
+        self.assertEqual(self.pb.read_bytes(), before, "failed STABILIZE batch must write nothing")
+
+    def test_stabilize_refuses_non_active_and_missing_reason(self):
+        self.assertEqual(self.run_delta(self.delta([{"op": "ADD", "entry": self._guarded_entry("PB-9301", "sig9301")}])), 0)
+        self.assertEqual(self.run_delta(self.delta([{"op": "RETIRE", "pid": "PB-9301", "reason": "done"}], turn="T-2")), 0)
+        before = self.pb.read_bytes()
+        self.assertEqual(
+            self.run_delta(self.delta([{"op": "STABILIZE", "pid": "PB-9301", "reason": "x"}], turn="T-3")),
+            2,
+        )
+        self.assertEqual(self.pb.read_bytes(), before)
+        self.assertEqual(self.run_delta(self.delta([{"op": "ADD", "entry": self._guarded_entry("PB-9302", "sig9302")}], turn="T-4")), 0)
+        before2 = self.pb.read_bytes()
+        self.assertEqual(
+            self.run_delta(self.delta([{"op": "STABILIZE", "pid": "PB-9302", "reason": ""}], turn="T-5")),
+            2,
+        )
+        self.assertEqual(self.pb.read_bytes(), before2)
+
+    def test_reactivate_restores_stable_to_active_and_refuses_non_stable(self):
+        self.assertEqual(self.run_delta(self.delta([{"op": "ADD", "entry": self._guarded_entry("PB-9401", "sig9401")}])), 0)
+        # Refused while still ACTIVE
+        self.assertEqual(
+            self.run_delta(self.delta([{"op": "REACTIVATE", "pid": "PB-9401", "reason": "regressed"}], turn="T-2")),
+            2,
+        )
+        self.assertEqual(
+            self.run_delta(self.delta([{"op": "STABILIZE", "pid": "PB-9401", "reason": "green 3 laps"}], turn="T-3")),
+            0,
+        )
+        d_re = self.delta([{"op": "REACTIVATE", "pid": "PB-9401", "reason": "guard regressed"}], turn="T-4")
+        self.assertEqual(self.run_delta(d_re), 0)
+        once = self.pb.read_bytes()
+        self.assertEqual(self.run_delta(d_re), 0)
+        self.assertEqual(self.pb.read_bytes(), once, "REACTIVATE replay must be byte-identical")
+        self.assertEqual(self.entries()[0]["status"], "ACTIVE")
+
+    def test_retrieve_excludes_stable_and_reincludes_reactivated(self):
+        self.assertEqual(
+            self.run_delta(self.delta([
+                {"op": "ADD", "entry": self._guarded_entry("PB-9501", "sig9501")},
+                {"op": "ADD", "entry": self._guarded_entry("PB-9502", "sig9502")},
+            ])),
+            0,
+        )
+        self.assertEqual(
+            self.run_delta(self.delta([{"op": "STABILIZE", "pid": "PB-9501", "reason": "green 3 laps"}], turn="T-2")),
+            0,
+        )
+        retrieved = [e["pid"] for e in state.retrieve(self.entries(), "S8")]
+        self.assertNotIn("PB-9501", retrieved, "STABLE entry must be excluded from retrieval (§6.5)")
+        self.assertIn("PB-9502", retrieved)
+        self.assertEqual(
+            self.run_delta(self.delta([{"op": "REACTIVATE", "pid": "PB-9501", "reason": "guard failed"}], turn="T-3")),
+            0,
+        )
+        retrieved_after = [e["pid"] for e in state.retrieve(self.entries(), "S8")]
+        self.assertIn("PB-9501", retrieved_after, "REACTIVATEd entry must return to retrieval")
+
+    def test_active_bytes_drops_after_stabilize_without_deleting_entries(self):
+        self.assertEqual(
+            self.run_delta(self.delta([
+                {"op": "ADD", "entry": self._guarded_entry("PB-9601", "sig9601")},
+                {"op": "ADD", "entry": self._guarded_entry("PB-9602", "sig9602")},
+            ])),
+            0,
+        )
+        before_bytes = playbook.active_bytes(self.entries())
+        self.assertEqual(
+            self.run_delta(self.delta([{"op": "STABILIZE", "pid": "PB-9601", "reason": "green 3 laps"}], turn="T-2")),
+            0,
+        )
+        after_entries = self.entries()
+        self.assertEqual(len(after_entries), 2, "STABILIZE must never delete entries")
+        self.assertLess(playbook.active_bytes(after_entries), before_bytes)
+
+    def test_live_active_footprint_under_64kb_contract_cap(self):
+        live = playbook.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        ab = playbook.active_bytes(live)
+        self.assertLessEqual(ab, 65536, f"ACTIVE playbook {ab} bytes exceeds §5 64 KB cap (65536)")
+        self.assertGreater(ab, 0)
+
+    def test_live_stable_entries_all_carry_active_non_pending_guards(self):
+        live = playbook.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        stable = [e for e in live if e.get("status") == "STABLE"]
+        self.assertGreaterEqual(len(stable), 100, "L6-02 compaction must stabilize guarded Lap 1-3 entries")
+        bad = [
+            e["pid"] for e in stable
+            if not str(e.get("guard", "")).strip() or str(e.get("guard", "")).strip().startswith("pending:")
+        ]
+        self.assertEqual(bad, [], f"STABLE entries without active guard: {bad}")
+
+    def test_live_retrieval_excludes_all_stable_entries(self):
+        live = playbook.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        stable_pids = {e["pid"] for e in live if e.get("status") == "STABLE"}
+        for scope in (None, "S1", "S2", "S3", "S4", "S5", "S6", "S7", "S8", "S9"):
+            got = state.retrieve(live, scope)
+            leaked = [e["pid"] for e in got if e["pid"] in stable_pids]
+            self.assertEqual(leaked, [], f"scope={scope} leaked STABLE entries: {leaked}")
+
+    def test_live_playbook_preserves_full_history_no_deletions(self):
+        live = playbook.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        pids = {e["pid"] for e in live}
+        self.assertGreaterEqual(len(live), 143, "compaction must never delete historical playbook entries")
+        self.assertIn("PB-0001", pids)
+        self.assertIn("PB-0143", pids)
 
 
 if __name__ == "__main__":

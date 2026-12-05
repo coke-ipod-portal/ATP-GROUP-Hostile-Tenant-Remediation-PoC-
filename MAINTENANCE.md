@@ -10,12 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S8 / Lap 6** (**`L6-01` S7 EXIT READY (L1/L0) & Turn-65 §6.10
-  calibration DONE (turn 65)**; S9 Lap 5 wrap turn 64; Lap 5 `L5-01` S5 EXIT
-  READY turn 60, `L5-02`/`L5-03` S6 EXIT READY turns 61–62 [0 stubs], `L5-04`
-  Lap 5 R-Cycle turn 63; S1 EXIT MET turn 31; S2 EXIT READY turn 42; S3 EXIT
-  MET turn 53; S10 EXIT MET turn 55; S4 EXIT MET turn 57; next: **`L6-02` S8
-  playbook `STABLE` compaction & tests**).
+- cursor: **S8 / Lap 6** (**`L6-02` S8 Playbook `STABLE` Compaction DONE (turn
+  66)**; `L6-01` S7 EXIT READY & Turn-65 §6.10 calibration turn 65; S9 Lap 5
+  wrap turn 64; Lap 5 `L5-01` S5 EXIT READY turn 60, `L5-02`/`L5-03` S6 EXIT
+  READY turns 61–62 [0 stubs], `L5-04` Lap 5 R-Cycle turn 63; S1/S3/S10/S4/S9
+  EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L6-03` S8 Linux CI & `tools/sitrep.py`**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -57,20 +56,24 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     reversible vs irreversible `-WhatIf` split, and byte-identical multi-store
     newest-first disposable rollback symmetry verified in
     `tests/test_s7_rollback.py`, 8/8 mutation; Windows store writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 751 tests OK; 117 guards all
-    PASSING; `pwsh` and `tree-sitter-powershell` absent in sandbox).
+  - **S8**: Strong (`tools/validate.py` 55 checks; 761 tests OK; 118 guards all
+    PASSING; playbook `ACTIVE` compacted to 30 entries / 43.4 KB <= 64 KB cap
+    with 112 `STABLE` guarded entries; `pwsh` and `tree-sitter-powershell`
+    absent in sandbox).
   - **S9**: Synchronized & **EXIT MET** at turn 64 (Lap 5 wrap & Lap 6 rollover;
     `README.md` parity guarded by `G-106`, S9 wrap parity guarded by `G-115`).
-- last 3 completed: **`L6-01` S7 EXIT READY & Turn-65 §6.10 Calibration** (turn
-  65; added `Test-JournalInstallationBinding` wired into `Rollback`/`Resume`,
-  `verify_installation_binding` & `reverse_journal_bound` in `tools/journal.py`,
-  `tests/test_s7_rollback.py` +16 -> 751, 8/8 mutation; calibrated `PB-0024`;
+- last 3 completed: **`L6-02` S8 Playbook `STABLE` Compaction** (turn 66; added
+  fail-closed `STABILIZE`/`REACTIVATE`/`active_bytes` to `tools/playbook.py`,
+  added `STABLE`/`REJECTED` to `V-110` in `tools/validate.py`, compacted 112
+  guarded Lap 1–3 entries to `STABLE` reducing `ACTIVE` 219.8 KB -> 43.4 KB
+  [<= 64 KB cap, 0 deleted], `StableCompactionTest` +10 -> 761, 8/8 mutation;
+  `PB-0143`, `G-117`) · **`L6-01` S7 EXIT READY & Turn-65 §6.10 Calibration**
+  (turn 65; `Test-JournalInstallationBinding`, `verify_installation_binding`,
+  `tests/test_s7_rollback.py` +16 -> 751, 8/8 mutation; `PB-0024` calibrated;
   `PB-0142`, `G-116`) · **S9 Lap 5 Wrap & Lap 6 Rollover** (turn 64; archived
-  Lap 5 & rolled turns 59–63 DRIFT, synced `README.md` with `KB5132953`, seeded
-  Lap 6, `Lap5WrapParityTest` +6 -> 735, 6/6 mutation; `PB-0141`, `G-115`) ·
-  **`L5-04` Lap 5 R-Cycle & Expiry Rotation** (turn 63; `R-0073`/`R-0074`/
-  `R-0075`, +8 -> 729, 6/6 mutation; `PB-0139`/`PB-0140`, `G-113`/`G-114`).
-- open P1/P2: 0/4 · drift 0 (normal work).
+  Lap 5 & rolled DRIFT, synced `README.md` with `KB5132953`, `Lap5WrapParityTest`
+  +6 -> 735, 6/6 mutation; `PB-0141`, `G-115`).
+- open P1/P2: 0/3 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
@@ -83,11 +86,14 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   foreign-journal refusal, multi-store newest-first byte-identical rollback
   symmetry, mixed irreversible/secret refusal, and `-WhatIf` split; ran Turn-65
   §6.10 falsifiability calibration on `PB-0024`; `PB-0142`, `G-116`.
-- **L6-02 [P2 · S8 / Playbook `STABLE` Compaction]**: Add §6.5 `STABLE`
-  lifecycle support to `tools/playbook.py` (compacting guarded 3-lap-green
-  entries to reduce the 226 KB `ACTIVE` footprint toward the §5 64 KB cap
-  without deleting history), and add compaction/retrieval tests in
-  `tests/test_playbook.py`.
+- **L6-02 [DONE · turn 66 · S8 / Playbook `STABLE` Compaction]**: Added
+  fail-closed `STABILIZE` (single `pid` or batch `pids`, refusing empty/pending
+  guards or non-`ACTIVE`), `REACTIVATE`, and `active_bytes` to
+  `tools/playbook.py`; extended `V-110` in `tools/validate.py` with §6.5
+  `STABLE`/`REJECTED`; merged `agent/deltas/20261204Tao0000.json` stabilizing
+  112 guarded Lap 1–3 entries (reducing `ACTIVE` 219.8 KB -> 43.4 KB <= 64 KB
+  cap, 0 deleted); added `StableCompactionTest` (+10 -> 761, 8/8 mutation);
+  `PB-0143`, `G-117`.
 - **L6-03 [P2 · S8 / CI & Machine-Derived SITREP]**: Audit/add Linux CI workflow
   running `tools/state.py` + `tools/validate.py` with zero-step detection (§8 S8)
   and add `tools/sitrep.py` (§13.0) to machine-derive all 6 SITREP lines from
@@ -109,9 +115,10 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (142 entries
-  from 71 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
-  `tools/s{1,2,3}_coverage.py`, `tools/journal.py`.
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (143 entries
+  from 72 deltas: 30 `ACTIVE` [43.4 KB <= 64 KB], 112 `STABLE`, 1 `SUPERSEDED`,
+  idempotent), `tools/state.py`, `tools/s3_exit.py`, `tools/s{1,2,3}_coverage.py`,
+  `tools/journal.py`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
   sandbox; every PoC behavior claim is `L0` / `UNVERIFIED` until human-attested
   on Windows.
@@ -149,6 +156,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 66 (2026-12-04Tao0000, ADOPT / S8): **drift 0** — all components zero
+  (`L6-02` S8 Playbook `STABLE` Compaction: added fail-closed `STABILIZE`/
+  `REACTIVATE`/`active_bytes` to `tools/playbook.py`, added `STABLE`/`REJECTED`
+  to `V-110`, compacted 112 guarded Lap 1–3 entries reducing `ACTIVE` 219.8 KB
+  -> 43.4 KB <= 64 KB cap [0 deleted], `StableCompactionTest` +10 -> 761, 8/8
+  mutation; `PB-0143`, `G-117`)
 - turn 65 (2026-12-04Tan0000, ADOPT / S7): **drift 0** — all components zero
   (`L6-01` S7 EXIT READY & Turn-65 §6.10 calibration: added
   `Test-JournalInstallationBinding` wired into `Rollback`/`Resume`,
