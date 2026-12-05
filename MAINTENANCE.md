@@ -10,10 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S5 / Lap 5** (Lap 4 wrapped & rolled over at turn 59; S1 EXIT MET
-  turn 31; S2 EXIT READY turn 42; S3 EXIT MET turn 53; S10 EXIT MET turn 55;
-  S4 EXIT MET turn 57; Lap 4 R-Cycle DONE turn 58; S9 Lap 4 wrap & Lap 5
-  rollover turn 59; next: **`L5-01` S5 DoH/DoT/DoQ + DRS containment**).
+- cursor: **S6 / Lap 5** (`L5-01` S5 DoH/DoT/DoQ + DRS containment & turn-60
+  §6.10 calibration DONE; S1 EXIT MET turn 31; S2 EXIT READY turn 42; S3 EXIT
+  MET turn 53; S10 EXIT MET turn 55; S4 EXIT MET turn 57; Lap 4 R-Cycle DONE
+  turn 58; S9 Lap 4 wrap turn 59; **S5 EXIT READY (L0 on Linux)** turn 60;
+  next: **`L5-02` S6-01 read-only post-reboot evidence & re-enrollment watch**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -35,36 +36,48 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     guidance; S4-02 TPM ownership with `OwnerAuth` redaction & `Win32_Tpm`
     honesty, DFCI BIOS lock, HP/Lenovo/Dell BIOS WMI probes & SMBIOS `X-4`
     degradation; 8/8 mutation each).
-  - **S5**: NRPT layer 1 implemented (`BR-001`, `BR-004`; `BR-002`/`BR-003`
-    withdrawn; currency verified turn 58 `R-0067`/`R-0068`); DoH/DoT/DoQ + DRS
-    containment queued as `L5-01`; `docs/RUNBOOK-LAB.md` `NOT RUN` (L0).
+  - **S5**: **EXIT READY (L0 on Linux)** (turn 60; 6 emittable L2-backed NRPT
+    rules `BR-001`, `BR-004`, `BR-005` `*.manage.microsoft.com`, `BR-006`
+    `enterpriseregistration.windows.net`, `BR-007`
+    `certauth.enterpriseregistration.windows.net`, `BR-008`
+    `device.login.microsoftonline.com` + 2 withdrawn `BR-002`/`BR-003`;
+    read-only OS/Edge/Chrome DoH & TCP/UDP 853 audit + reversible `DoHPolicy=1`
+    / `off` / `853` containment plan banning `DoHPolicy=3` Require encryption,
+    `R-0068`/`R-0069`/`R-0070`; `docs/RUNBOOK-LAB.md` updated, `NOT RUN` L0).
   - **S6**: STUBBED (`Implemented = $false`), queued as `L5-02`/`L5-03` in Lap 5.
   - **S7**: Journal creation, hash chain, installation binding, reversible vs
     irreversible plan split implemented (L1); store-level rollback gated.
-  - **S8**: Strong (`tools/validate.py` 55 checks; 680 tests OK; 107 guards all
+  - **S8**: Strong (`tools/validate.py` 55 checks; 692 tests OK; 109 guards all
     PASSING; `pwsh` and `tree-sitter-powershell` absent in sandbox).
   - **S9**: Synchronized & **EXIT MET** at turn 59 (`README.md` parity guarded
     by `G-106`, Lap 4 archived, Lap 5 seeded).
-- last 3 completed: **S9 Lap 4 Wrap, `README.md` Parity Guard & Lap 5 Rollover**
-  (turn 59; `ReadmeSurfaceParityTest` +5 -> 680, 5/5 mutation; `PB-0132`,
-  `G-106`) · **Lap 4 R-Cycle (`L4-04`): `R-0004` Superseded (`R-0066`),
-  `AADSTS530036` L2 (`R-0067`), S5 Denylist Currency (`R-0068`)** (turn 58;
-  `G-104`/`G-105`, `PB-0130`/`PB-0131`) · **S4-02 TPM Ownership + DFCI BIOS
-  Lock & Vendor Firmware Interface Audit (§8 S4 EXIT MET)** (turn 57;
-  `R-0064`/`R-0065`, `G-102`/`G-103`, `PB-0128`/`PB-0129`).
-- open P1/P2: 0/5 · drift 0 (normal work).
+- last 3 completed: **`L5-01` S5 Encrypted-DNS (DoH/DoT/DoQ) Bypass Prevention
+  + Entra DRS & `*.manage.microsoft.com` Containment + Turn-60 §6.10 Calibration**
+  (turn 60; `R-0069`/`R-0070`, `BR-005`..`BR-008`, `EncryptedDnsAndDrsContainmentTest`
+  +12 -> 692, 8/8 mutation; `PB-0133`/`PB-0134`, `G-107`/`G-108`) · **S9 Lap 4
+  Wrap, `README.md` Parity Guard & Lap 5 Rollover** (turn 59;
+  `ReadmeSurfaceParityTest` +5 -> 680, 5/5 mutation; `PB-0132`, `G-106`) ·
+  **Lap 4 R-Cycle (`L4-04`): `R-0004` Superseded (`R-0066`), `AADSTS530036` L2
+  (`R-0067`), S5 Denylist Currency (`R-0068`)** (turn 58; `G-104`/`G-105`,
+  `PB-0130`/`PB-0131`).
+- open P1/P2: 0/4 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
 ## PLAN-THIS-LAP (Lap 5 — S5 DoH/DoT/DoQ + DRS → S6 Watch & Evidence → R-Cycle & Calibration)
-- **L5-01 [P2 · S5-01]**: Implement S5 encrypted-DNS bypass prevention
-  (`DohPolicySetting = 1` / `Prohibit` policy audit & opt-in plan, NEVER
-  "Require encryption"; TCP/UDP 853 DoT/DoQ block plan) and Entra DRS
-  containment rules (`enterpriseregistration.windows.net`,
-  `certauth.enterpriseregistration.windows.net`,
-  `device.login.microsoftonline.com` backed by `L2` `R-0068`) in
-  `data/block-rules.json` + `Invoke-AdversarialTenantIR.ps1` with unit/mutation
-  tests, collateral checks, and exact rollback symmetry.
+- **L5-01 [DONE · turn 60 · S5-01 / S5 EXIT READY]**: Added L2-backed NRPT
+  rules `BR-005` (`*.manage.microsoft.com`, closing `PB-0033`), `BR-006`
+  (`enterpriseregistration.windows.net`), `BR-007`
+  (`certauth.enterpriseregistration.windows.net`), and `BR-008`
+  (`device.login.microsoftonline.com`) in `data/block-rules.json`; implemented
+  read-only `Resolve-EncryptedDnsPosture` / `Get-EncryptedDnsPosture` +
+  reversible `Get-EncryptedDnsContainmentPlan` (`DoHPolicy=1` Prohibit, NEVER
+  `3` Require; Edge/Chrome `DnsOverHttpsMode=off`; outbound `TCP/UDP 853` with
+  `Remove-NetFirewallRule` rollback; Defender TLS-SNI & TCP 443 residual-risk
+  notes) wired into `'S5' {`; updated `docs/RUNBOOK-LAB.md`; executed turn-60
+  §6.10 calibration on `PB-0030` & `PB-0033`; `EncryptedDnsAndDrsContainmentTest`
+  (+12 tests -> 692, 8/8 mutation); `R-0069`/`R-0070`; `PB-0133`/`PB-0134`;
+  `G-107`/`G-108`.
 - **L5-02 [P2 · S6-01]**: Implement read-only S6 post-reboot evidence &
   re-enrollment watch audit (`Implemented = $true`, `Mutating = $false` in
   Audit; opt-in bounded scheduled-task watch plan with `-WhatIf` & single-command
@@ -96,8 +109,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: `S6` (persistent watch, post-reboot
   evidence). Store-level rollback in S7 and firmware mutation in S2 remain
   unimplemented/gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (132 entries
-  from 65 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (134 entries
+  from 66 deltas, idempotent), `tools/state.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
   sandbox; every PoC behavior claim is `L0` / `UNVERIFIED` until human-attested
@@ -136,6 +149,11 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 60 (2026-12-04Tai0000, ADOPT / S5): **drift 0** — all components zero
+  (`L5-01` S5 encrypted-DNS DoH/DoT/DoQ audit & reversible plan + `BR-005`..`BR-008`
+  Intune wildcard & Entra DRS rules + turn-60 §6.10 calibration of `PB-0030`/`PB-0033`;
+  `R-0069`/`R-0070`; `EncryptedDnsAndDrsContainmentTest` +12 -> 692, 8/8 mutation;
+  `PB-0133`/`PB-0134`; `G-107`/`G-108`)
 - turn 59 (2026-12-04Tah0000, ADOPT / S9): **drift 0** — all components zero
   (S9 Lap 4 wrap & Lap 5 rollover: synced `README.md` with S10/S4/R-Cycle,
   archived Lap 4 in `archive/MAINTENANCE-lap-4.md` & rolled turns 54–58 DRIFT,
@@ -148,10 +166,12 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 `archive/MAINTENANCE-lap-4-turn54-58-drift-roll.md`]
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **68 claims, 67 VALID, 1 EXPIRED** (`R-0004`, expired
+- `agent/RESEARCH.jsonl`: **70 claims, 69 VALID, 1 EXPIRED** (`R-0004`, expired
   2026-03-04, retained append-only and **superseded turn 58 by `L2` `R-0066`**;
-  0 unresolved expired claims). Next expiring within 30d: `R-0007`, `R-0037`
-  (`2026-12-18`, queued in `L5-04`).
+  0 unresolved expired claims). Turn 60 added `R-0069` (Windows DNS Client
+  `DoHPolicy` Prohibit=1 / Allow=2 / Require=3 & port 853) and `R-0070`
+  (Edge/Chrome `DnsOverHttpsMode=off`). Next expiring within 30d: `R-0007`,
+  `R-0037` (`2026-12-18`, queued in `L5-04`).
 - Standing weaknesses: `R-0012` MDM issuer CN literals rest on community
   write-ups + CSP structure (no Microsoft literal retrieved); `R-0013` confirms
   PRT is opaque locally so only cloud session revocation proves invalidation.

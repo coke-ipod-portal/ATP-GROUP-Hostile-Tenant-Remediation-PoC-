@@ -8,6 +8,38 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 60 — Lap 5 `L5-01` S5 encrypted-DNS DoH/DoT/DoQ bypass prevention, Entra DRS + `*.manage.microsoft.com` containment & turn-60 §6.10 calibration)
+- **Research claims (`agent/RESEARCH.jsonl`, `R-0069`–`R-0070`).** Added two
+  `L2` claims: `R-0069` (Windows DNS Client `HKLM\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient!DoHPolicy`
+  `Prohibit=1` / `Allow=2` / `Require=3` from Microsoft Learn `ADMX_DnsClient`
+  CSP & Windows 11 policy settings, banning `Require encryption` which breaks
+  non-DoH resolvers; DoT/DoQ on `TCP/UDP 853`, DoH on `TCP 443`) and `R-0070`
+  (Microsoft Edge & Google Chrome mandatory `DnsOverHttpsMode = off` policy).
+- **Intune wildcard pair & Entra DRS NRPT rules (`data/block-rules.json`,
+  `docs/RUNBOOK-LAB.md`).** Added four `L2`-backed emittable NRPT rules
+  (`BR-005` `*.manage.microsoft.com` closing the `PB-0033` second `R-0006`
+  Intune wildcard gap alongside `BR-004`, plus `BR-006`
+  `enterpriseregistration.windows.net`, `BR-007`
+  `certauth.enterpriseregistration.windows.net`, and `BR-008`
+  `device.login.microsoftonline.com` from `R-0068`), each with full collateral
+  budgets (`allowed` + `blocked`) and single-command `Remove-DnsClientNrptRule`
+  rollback; kept `BR-002`/`BR-003` `WITHDRAWN`; updated `docs/RUNBOOK-LAB.md`
+  (`V-102` PASS).
+- **Encrypted-DNS (DoH/DoT/DoQ) audit & reversible containment plan
+  (`Invoke-AdversarialTenantIR.ps1`, `tests/test_emit.py`).** Added read-only
+  `Resolve-EncryptedDnsPosture` / `Get-EncryptedDnsPosture` (5 states including
+  `REQUIRE-ENCRYPTION-HAZARD`, `UNKNOWN`, `HARDENED`, `PARTIAL`, `BYPASS-OPEN`)
+  and reversible `Get-EncryptedDnsContainmentPlan` (`EDNS-01`..`EDNS-05`: OS
+  `DoHPolicy=1` Prohibit — never `3`/Require, Edge/Chrome `DnsOverHttpsMode=off`,
+  outbound `TCP/UDP 853` blocks `AntiTenant-DoT-TCP853` / `AntiTenant-DoQ-UDP853`
+  with `Remove-NetFirewallRule` rollback, plus Defender TLS-SNI & TCP 443
+  residual-risk notes) wired into `'S5' {`; added
+  `EncryptedDnsAndDrsContainmentTest` (+12 tests -> 692 total, 8/8 mutation)
+  including Turn 60 `§6.10` anti-folklore calibration of `PB-0030` & `PB-0033`;
+  merged `agent/deltas/20261204Tai0000.json` (`PB-0133`/`PB-0134`, `BUMP helpful`
+  `PB-0030`/`PB-0033`, 134 playbook entries) and registered `G-107`/`G-108`
+  (109/109 guards PASSING).
+
 ### Added (turn 59 — S9 Lap 4 wrap, `README.md` parity guard & Lap 5 rollover)
 - **Documentation & surface-status sync (`README.md`, `MAINTENANCE.md`,
   `HANDOFF.md`, `archive/MAINTENANCE-lap-4.md`,

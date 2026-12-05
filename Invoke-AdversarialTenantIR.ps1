@@ -7232,6 +7232,227 @@ function Write-CollateralChecklist {
     Write-Output ''
 }
 
+# --- S5 encrypted-DNS (DoH/DoT/DoQ) bypass audit & reversible plan ----------
+$script:DnsClientPolicyKey        = 'HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient' # SRC: R-0069
+$script:DohPolicyValueName        = 'DoHPolicy' # SRC: R-0069
+$script:DohPolicyProhibit         = 1 # SRC: R-0069
+$script:DohPolicyAllow            = 2 # SRC: R-0069
+$script:DohPolicyRequire          = 3 # SRC: R-0069
+$script:EncryptedDnsPort          = 853 # SRC: R-0069
+$script:EdgePolicyKey             = 'HKLM:\SOFTWARE\Policies\Microsoft\Edge' # SRC: R-0070
+$script:ChromePolicyKey           = 'HKLM:\SOFTWARE\Policies\Google\Chrome' # SRC: R-0070
+$script:BrowserDohPolicyValueName = 'DnsOverHttpsMode' # SRC: R-0070
+
+function Resolve-EncryptedDnsPosture {
+    <#
+      Pure classifier for OS and browser encrypted-DNS (DoH/DoT/DoQ) posture.
+      Flags REQUIRE-ENCRYPTION-HAZARD if OS DoHPolicy=3 or browser mode=secure
+      because Require encryption breaks non-DoH resolvers, AD/domain, and CRLs.
+    #>
+    param(
+        [bool]$OsPolicyReadable = $false,
+        [AllowNull()][object]$OsDohPolicy = $null,
+        [AllowNull()][string]$EdgeDohMode = $null,
+        [AllowNull()][string]$ChromeDohMode = $null,
+        [bool]$FirewallReadable = $false,
+        [bool]$Tcp853Blocked = $false,
+        [bool]$Udp853Blocked = $false,
+        [string[]]$ReadErrors = @()
+    )
+
+    $edgeNorm   = if ([string]::IsNullOrWhiteSpace($EdgeDohMode))   { $null } else { $EdgeDohMode.Trim().ToLowerInvariant() }
+    $chromeNorm = if ([string]::IsNullOrWhiteSpace($ChromeDohMode)) { $null } else { $ChromeDohMode.Trim().ToLowerInvariant() }
+
+    $osInt = $null
+    if ($null -ne $OsDohPolicy) {
+        $parsed = 0
+        if ([int]::TryParse([string]$OsDohPolicy, [ref]$parsed)) { $osInt = $parsed }
+    }
+
+    $requireHazard = ($osInt -eq $script:DohPolicyRequire) -or ($edgeNorm -eq 'secure') -or ($chromeNorm -eq 'secure')
+    $osHardened    = ($osInt -eq $script:DohPolicyProhibit)
+    $edgeHardened  = ($edgeNorm -eq 'off')
+    $chromeHardened = ($chromeNorm -eq 'off')
+    $hardenedCount = @($osHardened, $edgeHardened, $chromeHardened, $Tcp853Blocked, $Udp853Blocked | Where-Object { $_ }).Count
+
+    $gaps = @()
+    if (-not $osHardened)     { $gaps += 'os-doh-not-prohibited' }
+    if (-not $edgeHardened)   { $gaps += 'edge-doh-not-off' }
+    if (-not $chromeHardened) { $gaps += 'chrome-doh-not-off' }
+    if (-not $Tcp853Blocked)  { $gaps += 'dot-tcp-853-not-blocked' }
+    if (-not $Udp853Blocked)  { $gaps += 'doq-udp-853-not-blocked' }
+
+    $verdict = 'BYPASS-OPEN'
+    $reason  = 'Encrypted DNS controls are not hardened; DoH/DoT/DoQ can bypass local NRPT rules.'
+    if ($requireHazard) {
+        $verdict = 'REQUIRE-ENCRYPTION-HAZARD'
+        $reason  = 'Require encryption (DoHPolicy=3 or browser secure mode) is set; this breaks non-DoH resolvers, AD/domain, and CRL checks and must never be set by containment.'
+    }
+    elseif (-not $OsPolicyReadable -and -not $FirewallReadable) {
+        $verdict = 'UNKNOWN'
+        $reason  = 'Neither DNS Client policy registry nor firewall rules were readable; encrypted-DNS bypass state is UNKNOWN.'
+    }
+    elseif ($hardenedCount -eq 5) {
+        $verdict = 'HARDENED'
+        $reason  = 'OS DoH prohibited (DoHPolicy=1), Edge and Chrome DoH disabled (off), and outbound TCP/UDP 853 blocked.'
+    }
+    elseif ($hardenedCount -gt 0) {
+        $verdict = 'PARTIAL'
+        $reason  = ('Partial encrypted-DNS hardening ({0}/5 controls); remaining gaps: {1}.' -f $hardenedCount, ($gaps -join ', '))
+    }
+
+    return [pscustomobject]@{
+        OsPolicyReadable = $OsPolicyReadable
+        OsDohPolicy      = $osInt
+        EdgeDohMode      = $edgeNorm
+        ChromeDohMode    = $chromeNorm
+        FirewallReadable = $FirewallReadable
+        Tcp853Blocked    = $Tcp853Blocked
+        Udp853Blocked    = $Udp853Blocked
+        RequireHazard    = $requireHazard
+        HardenedCount    = $hardenedCount
+        Gaps             = @($gaps)
+        Verdict          = $verdict
+        Reason           = $reason
+        ResidualRiskNote = 'DoH rides on TCP 443 and cannot be blocked by port; Defender network protection derives FQDN from the TLS handshake so DoH does not blind it; a determined local admin can re-enable encrypted DNS.'
+        ReadErrors       = @($ReadErrors)
+    }
+}
+
+function Get-EncryptedDnsPosture {
+    <#
+      Read-only probe for Windows OS DoH policy, Edge/Chrome DnsOverHttpsMode,
+      and outbound Windows Firewall TCP/UDP 853 block rules. Zero mutations.
+    #>
+    $readErrors = @()
+    $osReadable = $false
+    $osVal      = $null
+    $edgeVal    = $null
+    $chromeVal  = $null
+    $fwReadable = $false
+    $tcp853     = $false
+    $udp853     = $false
+
+    try {
+        $osReadable = $true
+        if (Test-Path -LiteralPath $script:DnsClientPolicyKey) {
+            $props = Get-ItemProperty -LiteralPath $script:DnsClientPolicyKey -ErrorAction Stop
+            if ($props.PSObject.Properties[$script:DohPolicyValueName]) {
+                $osVal = $props.($script:DohPolicyValueName)
+            }
+        }
+    } catch {
+        $osReadable = $false
+        $readErrors += ('dns-client-policy: ' + $_.Exception.Message)
+    }
+
+    foreach ($pair in @(
+        @{ Key = $script:EdgePolicyKey;   Target = 'edge' },
+        @{ Key = $script:ChromePolicyKey; Target = 'chrome' }
+    )) {
+        try {
+            if (Test-Path -LiteralPath $pair.Key) {
+                $bProps = Get-ItemProperty -LiteralPath $pair.Key -ErrorAction Stop
+                if ($bProps.PSObject.Properties[$script:BrowserDohPolicyValueName]) {
+                    $v = [string]$bProps.($script:BrowserDohPolicyValueName)
+                    if ($pair.Target -eq 'edge') { $edgeVal = $v } else { $chromeVal = $v }
+                }
+            }
+        } catch {
+            $readErrors += ($pair.Target + '-policy: ' + $_.Exception.Message)
+        }
+    }
+
+    if (Get-Command Get-NetFirewallRule -ErrorAction SilentlyContinue) {
+        try {
+            $fwReadable = $true
+            $outBlocks = @(Get-NetFirewallRule -Direction Outbound -Action Block -Enabled True -ErrorAction Stop)
+            foreach ($rule in $outBlocks) {
+                $pf = @(Get-NetFirewallPortFilter -AssociatedNetFirewallRule $rule -ErrorAction SilentlyContinue)
+                foreach ($f in $pf) {
+                    $ports = @($f.RemotePort) | ForEach-Object { [string]$_ }
+                    if ($ports -contains [string]$script:EncryptedDnsPort) {
+                        if ([string]$f.Protocol -eq 'TCP') { $tcp853 = $true }
+                        if ([string]$f.Protocol -eq 'UDP') { $udp853 = $true }
+                    }
+                }
+            }
+        } catch {
+            $fwReadable = $false
+            $readErrors += ('firewall-853: ' + $_.Exception.Message)
+        }
+    } else {
+        $readErrors += 'firewall-853: Get-NetFirewallRule cmdlet unavailable'
+    }
+
+    return Resolve-EncryptedDnsPosture `
+        -OsPolicyReadable $osReadable -OsDohPolicy $osVal `
+        -EdgeDohMode $edgeVal -ChromeDohMode $chromeVal `
+        -FirewallReadable $fwReadable -Tcp853Blocked $tcp853 -Udp853Blocked $udp853 `
+        -ReadErrors $readErrors
+}
+
+function Get-EncryptedDnsContainmentPlan {
+    <#
+      Produces an ordered, reversible hardening plan for OS DoH, browser DoH,
+      and DoT/DoQ (TCP/UDP 853). Never plans DoHPolicy=3 (Require encryption).
+    #>
+    param([Parameter(Mandatory)][object]$Posture)
+
+    $steps = @()
+    if ($Posture.OsDohPolicy -ne $script:DohPolicyProhibit) {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-01'
+            Target       = ($script:DnsClientPolicyKey + '!' + $script:DohPolicyValueName)
+            DesiredValue = $script:DohPolicyProhibit
+            Purpose      = 'Prohibit OS-level DoH (DoHPolicy=1; NEVER set 3/Require) so Windows DNS client honors NRPT.'
+            Rollback     = ("Remove-ItemProperty -LiteralPath '{0}' -Name '{1}' -ErrorAction SilentlyContinue" -f $script:DnsClientPolicyKey, $script:DohPolicyValueName)
+            Irreversible = $false
+        }
+    }
+    if ($Posture.EdgeDohMode -ne 'off') {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-02'
+            Target       = ($script:EdgePolicyKey + '!' + $script:BrowserDohPolicyValueName)
+            DesiredValue = 'off'
+            Purpose      = 'Disable Microsoft Edge built-in DoH so browser lookups cannot bypass OS NRPT rules.'
+            Rollback     = ("Remove-ItemProperty -LiteralPath '{0}' -Name '{1}' -ErrorAction SilentlyContinue" -f $script:EdgePolicyKey, $script:BrowserDohPolicyValueName)
+            Irreversible = $false
+        }
+    }
+    if ($Posture.ChromeDohMode -ne 'off') {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-03'
+            Target       = ($script:ChromePolicyKey + '!' + $script:BrowserDohPolicyValueName)
+            DesiredValue = 'off'
+            Purpose      = 'Disable Google Chrome built-in DoH so browser lookups cannot bypass OS NRPT rules.'
+            Rollback     = ("Remove-ItemProperty -LiteralPath '{0}' -Name '{1}' -ErrorAction SilentlyContinue" -f $script:ChromePolicyKey, $script:BrowserDohPolicyValueName)
+            Irreversible = $false
+        }
+    }
+    if (-not $Posture.Tcp853Blocked) {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-04'
+            Target       = 'Firewall:AntiTenant-DoT-TCP853 (Outbound TCP 853)'
+            DesiredValue = 'Block'
+            Purpose      = 'Block outbound DNS-over-TLS (TCP 853) except where a known-good local resolver requires it.'
+            Rollback     = "Remove-NetFirewallRule -Name 'AntiTenant-DoT-TCP853' -ErrorAction SilentlyContinue"
+            Irreversible = $false
+        }
+    }
+    if (-not $Posture.Udp853Blocked) {
+        $steps += [pscustomobject]@{
+            Id           = 'EDNS-05'
+            Target       = 'Firewall:AntiTenant-DoQ-UDP853 (Outbound UDP 853)'
+            DesiredValue = 'Block'
+            Purpose      = 'Block outbound DNS-over-QUIC (UDP 853) except where a known-good local resolver requires it.'
+            Rollback     = "Remove-NetFirewallRule -Name 'AntiTenant-DoQ-UDP853' -ErrorAction SilentlyContinue"
+            Irreversible = $false
+        }
+    }
+    return @($steps)
+}
+
 # -------------------------------------------------------------------- gates ---
 
 function Test-TenantBinding {
@@ -8383,6 +8604,20 @@ function Invoke-Phase {
             }
 
             $plan = Get-NrptPlan -Rules $rules.Emittable
+            $edns = Get-EncryptedDnsPosture
+            $ednsPlan = Get-EncryptedDnsContainmentPlan -Posture $edns
+
+            Write-Output ''
+            Write-Output '=== S5 ENCRYPTED-DNS (DoH/DoT/DoQ) BYPASS AUDIT & PLAN ==='
+            Write-Output ("  verdict      : {0}  ({1}/5 controls hardened)" -f $edns.Verdict, $edns.HardenedCount)
+            Write-Output ("  OS DoHPolicy : {0}  (1=Prohibit, 2=Allow, 3=Require-HAZARD)" -f $(if ($null -ne $edns.OsDohPolicy) { $edns.OsDohPolicy } else { '(unset)' }))
+            Write-Output ("  browser DoH  : Edge={0}  Chrome={1}" -f $(if ($edns.EdgeDohMode) { $edns.EdgeDohMode } else { '(unset)' }), $(if ($edns.ChromeDohMode) { $edns.ChromeDohMode } else { '(unset)' }))
+            Write-Output ("  port 853 fw  : TCP853Blocked={0}  UDP853Blocked={1}" -f $edns.Tcp853Blocked, $edns.Udp853Blocked)
+            Write-Output ("  {0}" -f $edns.Reason)
+            Write-Output ("  RESIDUAL RISK: {0}" -f $edns.ResidualRiskNote)
+            foreach ($step in @($ednsPlan)) {
+                Write-Output ("  plan {0} -> {1} = {2}  (rollback: {3})" -f $step.Id, $step.Target, $step.DesiredValue, $step.Rollback)
+            }
 
             # -WhatIf / PlanOnly: enumerate and stop. No write, no journal entry
             # claiming a mutation. G-006 applies to this phase like any other.
@@ -8391,9 +8626,18 @@ function Invoke-Phase {
                     Write-Output ("  would {0,-9} {1}  ({2})" -f $p.Action, $p.Namespace, $p.Name)
                 }
                 Write-CollateralChecklist -Plan $plan
-                Write-Status -Status 'OK' -PhaseId 'S5' -Message ("plan only - {0} rule(s) would be applied, nothing was changed" -f @($plan).Count)
+                Write-Status -Status 'OK' -PhaseId 'S5' -Message ("plan only - {0} NRPT rule(s) + {1} encrypted-DNS step(s) planned, nothing was changed" -f @($plan).Count, @($ednsPlan).Count)
                 return
             }
+
+            Add-JournalEntry -Journal $Journal -Entry @{
+                phase = 'S5'; action = 'encrypted-dns-posture-audit'; target = $script:DnsClientPolicyKey; irreversible = $false
+                value_sha256 = $null; value_length = $null
+                prior_value = ('verdict={0};os={1};edge={2};chrome={3};tcp853={4};udp853={5}' -f $edns.Verdict, $edns.OsDohPolicy, $edns.EdgeDohMode, $edns.ChromeDohMode, $edns.Tcp853Blocked, $edns.Udp853Blocked)
+                prior_value_kind = 'encrypted-dns-posture'; prior_value_restorable = $false
+                sig_status = 'NOT-APPLICABLE'; error_code = $null
+                note = ('planned-steps={0}' -f @($ednsPlan).Count)
+            } | Out-Null
 
             foreach ($p in $plan) {
                 # No ShouldProcess here. Invoke-Phase does not declare

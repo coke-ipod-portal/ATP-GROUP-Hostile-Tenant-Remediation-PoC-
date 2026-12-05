@@ -66,14 +66,28 @@ Current rule set (`data/block-rules.json`, version 1):
 
 | Rule | Namespace | Emittable | Notes |
 |---|---|---|---|
-| BR-001 | `login.microsoftonline.com` | yes | Entra token acquisition / PRT refresh |
-| BR-002 | — | **WITHDRAWN** | kept as negative memory; never emitted |
-| BR-003 | — | **WITHDRAWN** | device-code flow is a *path*, not a hostname |
-| BR-004 | `*.dm.microsoft.com` | yes | documented MDM device-management channel |
+| BR-001 | `login.microsoftonline.com` | yes | Entra token acquisition / PRT refresh (`R-0005`, `R-0068`) |
+| BR-002 | — | **WITHDRAWN** | kept as negative memory; never emitted (`R-0006`) |
+| BR-003 | — | **WITHDRAWN** | device-code flow is a *path*, not a hostname (`R-0007`) |
+| BR-004 | `*.dm.microsoft.com` | yes | documented MDM device-management channel (`R-0006`, `R-0068`) |
+| BR-005 | `*.manage.microsoft.com` | yes | second documented Intune client/host wildcard (`R-0006`, `R-0068`, `PB-0033`) |
+| BR-006 | `enterpriseregistration.windows.net` | yes | Entra Device Registration Service / DRS Endpoint Set ID 59 (`R-0068`) |
+| BR-007 | `certauth.enterpriseregistration.windows.net` | yes | Entra DRS certificate-auth Endpoint Set ID 59 (`R-0068`) |
+| BR-008 | `device.login.microsoftonline.com` | yes | Entra device authentication endpoint (`R-0068`) |
 
-`BR-004` is a **wildcard** and will block every host under `dm.microsoft.com`,
-including ones nobody enumerated. That is the point, and it is also the main
-collateral risk. Read BR-004's `collateral` array before running T5.
+`BR-004` and `BR-005` are **wildcards** and will block every host under
+`dm.microsoft.com` and `manage.microsoft.com`, including ones nobody enumerated.
+Read each rule's `collateral` array before running T5.
+
+S5 also audits encrypted-DNS (DoH/DoT/DoQ) bypass posture read-only (`DoHPolicy`
+under `HKLM:\SOFTWARE\Policies\Microsoft\Windows NT\DNSClient`, Edge/Chrome
+`DnsOverHttpsMode`, and outbound `TCP/UDP 853` firewall rules) and emits a
+reversible hardening plan (`DoHPolicy = 1` Prohibit, NEVER `3` Require
+encryption; browser `DnsOverHttpsMode = off`; outbound `TCP/UDP 853` blocks
+`AntiTenant-DoT-TCP853` / `AntiTenant-DoQ-UDP853` reversed via
+`Remove-NetFirewallRule`). Note: Defender network protection inspects the TLS
+handshake (not DNS), and DoH rides on `TCP 443` so port blocks alone cannot stop
+hardcoded DoH endpoints.
 
 ---
 

@@ -817,6 +817,20 @@
       "status": "PASSING",
       "clause": "§8 S9, §9.1, §11.1",
       "where": "tests/test_state.py::ReadmeSurfaceParityTest (5 tests, 5/5 mutation) - pins README.md surface-status table parity with $script:PhaseRegistry plus verbatim Alex Eska attribution, GPLv3 notice, Linux caveat, zero-outbound-calls claim, and DFCI hazard"
+    },
+    {
+      "id": "G-107",
+      "pid": "PB-0133",
+      "status": "PASSING",
+      "clause": "§8 S5, §17.4",
+      "where": "tests/test_emit.py::EncryptedDnsAndDrsContainmentTest (12 tests, 8/8 mutation) - pins read-only OS/Edge/Chrome DoH & TCP/UDP 853 audit, REQUIRE-ENCRYPTION-HAZARD detection, Prohibit=1 / off / 853 rollback plan, and ban on DoHPolicy=3 / Require encryption"
+    },
+    {
+      "id": "G-108",
+      "pid": "PB-0134",
+      "status": "PASSING",
+      "clause": "§8 S5, §6.10",
+      "where": "tests/test_emit.py::EncryptedDnsAndDrsContainmentTest::test_intune_wildcard_pair_and_drs_endpoints_are_emittable - pins L2-backed NRPT containment for both Intune wildcards (BR-004/BR-005) and Entra DRS endpoints (BR-006/BR-007/BR-008) plus PB-0030/PB-0033 §6.10 calibration"
     }
   ],
   "version": 1

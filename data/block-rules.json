@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "S5 containment rule set. emittable=true means a research entry supports the exact hostname and the rule is structurally complete. WITHDRAWN means the rule was wrong or inexpressible and is kept as negative memory rather than deleted (PB-0032). BR-001 and BR-004 are emittable; BR-002 and BR-003 are withdrawn with reasons.",
+  "note": "S5 containment rule set. emittable=true means a research entry supports the exact hostname and the rule is structurally complete. WITHDRAWN means the rule was wrong or inexpressible and is kept as negative memory rather than deleted (PB-0032). BR-001, BR-004, BR-005, BR-006, BR-007, and BR-008 are emittable; BR-002 and BR-003 are withdrawn with reasons.",
   "layers": {
     "nrpt": {
       "rank": 1,
@@ -151,6 +151,129 @@
       "evidence": "L2",
       "emittable": true,
       "provenance_note": "Supported by R-0006: endpoint set ID 163 names these wildcards as Allow/Required."
+    },
+    {
+      "id": "BR-005",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "*.manage.microsoft.com",
+      "purpose": "Close the second documented Intune client and host service wildcard channel (enrollment, policy, IME/management) per Endpoint Set ID 163 (PB-0033).",
+      "breaks_if_wrong": "Severs Intune management, Company Portal sync, and Autopilot enrollment across ALL tenants on this endpoint; on a legitimately managed corporate machine this causes an immediate management outage.",
+      "scope_claim": "Wildcard covering all subdomains of manage.microsoft.com including enrollment.manage.microsoft.com and EnterpriseEnrollment.manage.microsoft.com; cannot distinguish hostile from benign tenants.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-005' (single command, idempotent).",
+      "collateral": [
+        {
+          "id": "COL-005a",
+          "expect": "allowed",
+          "what": "Windows Update endpoints still resolve after the block"
+        },
+        {
+          "id": "COL-005b",
+          "expect": "allowed",
+          "what": "Defender definition delivery and CRL/AIA revocation endpoints still resolve"
+        },
+        {
+          "id": "COL-005c",
+          "expect": "blocked",
+          "what": "*.manage.microsoft.com (including enrollment.manage.microsoft.com) no longer resolves to a routable address"
+        }
+      ],
+      "source": [
+        "R-0006",
+        "R-0068"
+      ],
+      "evidence": "L2",
+      "emittable": true,
+      "provenance_note": "Supported by R-0006 and R-0068: Endpoint Set ID 163 explicitly lists *.manage.microsoft.com alongside *.dm.microsoft.com."
+    },
+    {
+      "id": "BR-006",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "enterpriseregistration.windows.net",
+      "purpose": "Block Entra Device Registration Service (DRS, client 01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9) to prevent phantom device registration and workplace re-join without breaking local accounts.",
+      "breaks_if_wrong": "Prevents Entra ID join, hybrid join, Workplace Join, and Windows Hello for Business key registration for EVERY tenant on this endpoint; local accounts and existing offline sign-in continue unaffected.",
+      "scope_claim": "Host-level NRPT rule affecting Entra DRS for all tenants; cannot restrict to a single tenant ID.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-006' (single command, idempotent).",
+      "collateral": [
+        {
+          "id": "COL-006a",
+          "expect": "allowed",
+          "what": "Windows Update and local user account logon remain functional"
+        },
+        {
+          "id": "COL-006b",
+          "expect": "allowed",
+          "what": "Defender definition delivery still resolves"
+        },
+        {
+          "id": "COL-006c",
+          "expect": "blocked",
+          "what": "enterpriseregistration.windows.net no longer resolves to a routable address"
+        }
+      ],
+      "source": [
+        "R-0068"
+      ],
+      "evidence": "L2",
+      "emittable": true,
+      "provenance_note": "Supported by R-0068: Microsoft Learn Intune Endpoint Set ID 59 and Entra hybrid join docs name enterpriseregistration.windows.net."
+    },
+    {
+      "id": "BR-007",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "certauth.enterpriseregistration.windows.net",
+      "purpose": "Block Entra DRS certificate-based device registration authentication endpoint (Endpoint Set ID 59) so residual device certificates cannot silently re-register.",
+      "breaks_if_wrong": "Blocks certificate-authenticated Entra device registration and hybrid-join re-registration across ALL tenants on this endpoint; does not affect local account logon or non-Microsoft TLS.",
+      "scope_claim": "Host-level NRPT rule for the certificate-auth DRS endpoint across all tenants.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-007' (single command, idempotent).",
+      "collateral": [
+        {
+          "id": "COL-007a",
+          "expect": "allowed",
+          "what": "Windows Update endpoints still resolve after the block"
+        },
+        {
+          "id": "COL-007b",
+          "expect": "blocked",
+          "what": "certauth.enterpriseregistration.windows.net no longer resolves to a routable address"
+        }
+      ],
+      "source": [
+        "R-0068"
+      ],
+      "evidence": "L2",
+      "emittable": true,
+      "provenance_note": "Supported by R-0068: Microsoft Learn Intune Endpoint Set ID 59 explicitly lists certauth.enterpriseregistration.windows.net."
+    },
+    {
+      "id": "BR-008",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "device.login.microsoftonline.com",
+      "purpose": "Block Entra device authentication endpoint used during Entra join, hybrid join, and device-identity token exchange.",
+      "breaks_if_wrong": "Blocks Entra device authentication for EVERY tenant on this endpoint, breaking legitimate corporate Entra device sign-in and Conditional Access device compliance proofs if applied to a benign device.",
+      "scope_claim": "Host-level NRPT rule blocking Entra device authentication across all tenants; local accounts stay functional.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-008' (single command, idempotent).",
+      "collateral": [
+        {
+          "id": "COL-008a",
+          "expect": "allowed",
+          "what": "Windows Update and Defender definition endpoints still resolve"
+        },
+        {
+          "id": "COL-008b",
+          "expect": "blocked",
+          "what": "device.login.microsoftonline.com no longer resolves to a routable address"
+        }
+      ],
+      "source": [
+        "R-0068"
+      ],
+      "evidence": "L2",
+      "emittable": true,
+      "provenance_note": "Supported by R-0068: Microsoft Learn Entra hybrid join documentation explicitly lists device.login.microsoftonline.com."
     }
   ]
 }
