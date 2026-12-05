@@ -109,6 +109,11 @@ def expiring_within(claims: list[dict], today: dt.date, days: int = 30) -> list[
 def unrotated_expiring_claims(claims: list[dict], today: dt.date, days: int = 14) -> list[str]:
     """Return VALID claims expiring within (0, days] lacking a VALID L2+ superseding claim beyond horizon."""
     horizon = today + dt.timedelta(days=days)
+    supersedes_map = {
+        c["id"]: c.get("supersedes")
+        for c in claims
+        if c.get("status") == "VALID" and c.get("supersedes")
+    }
     rotated: set[str] = set()
     for c in claims:
         if c.get("status") != "VALID":
@@ -123,7 +128,12 @@ def unrotated_expiring_claims(claims: list[dict], today: dt.date, days: int = 14
         except (TypeError, ValueError):
             continue
         if exp > horizon:
-            rotated.add(sup)
+            cur = sup
+            seen: set[str] = set()
+            while cur and cur not in seen:
+                seen.add(cur)
+                rotated.add(cur)
+                cur = supersedes_map.get(cur)
     return [cid for cid in expiring_within(claims, today, days=days) if cid not in rotated]
 
 
@@ -457,6 +467,73 @@ class Lap7RCycleCurrencyTest(unittest.TestCase):
             "GhostCode",
             "Intune enrollment survived token revocation",
             "Suspicious Entra device join or registration",
+        ):
+            self.assertIn(tok, flat, f"COMPANION-ACTIONS.md missing {tok}")
+
+
+class Lap8RCycleCurrencyTest(unittest.TestCase):
+    """L8-02 (§7.4, §4.3): Rotate Jan-04 cohort (R-0087..R-0093) & Lap 8 firmware/servicing watchlist."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.claims = load_research()
+        cls.by_id = {c["id"]: c for c in cls.claims}
+        cls.companion = COMPANION_DOC.read_text(encoding="utf-8")
+
+    def test_zero_unrotated_30d_claims_remain_past_jan_04(self):
+        unrotated = unrotated_expiring_claims(self.claims, dt.date(2026, 12, 5), 30)
+        self.assertEqual(unrotated, [], f"unrotated 30-day expiring claims remain: {unrotated}")
+        exp30 = set(expiring_within(self.claims, dt.date(2026, 12, 5), 30))
+        for cid in ("R-0076", "R-0077", "R-0079", "R-0080", "R-0082", "R-0085", "R-0086"):
+            self.assertIn(cid, exp30)
+
+    def test_lap8_claims_rotate_all_seven_jan_04_claims_with_valid_l2_supersession(self):
+        expected = {
+            "R-0087": "R-0076",
+            "R-0088": "R-0077",
+            "R-0089": "R-0079",
+            "R-0090": "R-0080",
+            "R-0091": "R-0082",
+            "R-0092": "R-0085",
+            "R-0093": "R-0086",
+        }
+        for new_id, old_id in expected.items():
+            c = self.by_id[new_id]
+            self.assertEqual(c["status"], "VALID")
+            self.assertEqual(c["confidence"], "L2")
+            self.assertEqual(c.get("supersedes"), old_id)
+            self.assertGreater(dt.date.fromisoformat(c["expires_on"]), dt.date(2027, 1, 4))
+
+    def test_lap8_claims_meet_l2_distinct_urls_and_25_word_quote_cap(self):
+        for cid in ("R-0087", "R-0088", "R-0089", "R-0090", "R-0091", "R-0092", "R-0093"):
+            c = self.by_id[cid]
+            urls = {s["url"] for s in c["sources"] if s.get("url", "").startswith("https://")}
+            self.assertGreaterEqual(len(urls), 2, f"{cid} needs >=2 distinct https URLs")
+            for s in c["sources"]:
+                wc = len(s["quote"].split())
+                self.assertLessEqual(wc, 25, f"{cid} quote exceeds 25 words ({wc})")
+
+    def test_lap8_firmware_and_servicing_watchlist_facts_recorded(self):
+        r88 = self.by_id["R-0088"]
+        for tok in ("mu_basecore", "edk2-stable202611", "HPESBHF05190", "NOT in CISA KEV"):
+            self.assertIn(tok, r88["claim"])
+        r89 = self.by_id["R-0089"]
+        for tok in ("UEFICA2023Status", "1801", "1808", "GPO"):
+            self.assertIn(tok, r89["claim"])
+        r92 = self.by_id["R-0092"]
+        for tok in ("KB5132953", "2026-10-19", "NOT in CISA KEV"):
+            self.assertIn(tok, r92["claim"])
+
+    def test_companion_actions_documents_lap8_rotation_and_watchlist(self):
+        flat = " ".join(self.companion.split())
+        for tok in (
+            "Lap 8 R-Cycle",
+            "R-0087",
+            "R-0093",
+            "mu_basecore",
+            "KB5132953",
+            "User session compromised by device code phishing",
+            "no longer return accurate data",
         ):
             self.assertIn(tok, flat, f"COMPANION-ACTIONS.md missing {tok}")
 

@@ -10,11 +10,10 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **R / Lap 8** (**`L8-01` Turn-75 §6.10 `PB-0144` Calibration DONE (turn 75)**;
-  S9 Lap 7 wrap turn 74; `L7-03` `MC1509780`/`BR-009` readiness audit turn 73;
-  S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L8-02` Jan-04
-  R-Cycle rotation + Lap 8 watchlist, `L8-03` Lap 5 `STABLE` compaction
-  evaluation, or `L8-04` human lab**).
+- cursor: **R / Lap 8** (**`L8-02` Jan-04 R-Cycle Cohort Rotation & Watchlist DONE (turn 76)**;
+  `L8-01` Turn-75 §6.10 `PB-0144` Calibration turn 75; S9 Lap 7 wrap turn 74;
+  S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY; next: **`L8-03` Lap 5
+  `STABLE` compaction evaluation or `L8-04` human lab**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -42,20 +41,21 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   - **S7**: **EXIT READY (L1/L0 on Linux)** (journal, hash chain, fail-closed
     4-axis `Test-JournalInstallationBinding`, reversible/irreversible `-WhatIf`
     split, byte-identical multi-store disposable rollback symmetry; writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 811 tests OK; 127 guards all
-    PASSING; playbook `ACTIVE` compacted to 28 entries <= 64 KB cap with 122
+  - **S8**: Strong (`tools/validate.py` 55 checks; 816 tests OK; 128 guards all
+    PASSING; playbook `ACTIVE` compacted to 29 entries <= 64 KB cap with 122
     `STABLE`, 2 `SUPERSEDED`, 0 `pending:` `ACTIVE` guards; CI +
     `tools/sitrep.py` calibrated turn 75; `pwsh` absent).
   - **S9**: Synchronized & **EXIT MET** at turn 74 (Lap 7 wrap & Lap 8 rollover;
     `README.md` & Lap 7 archive parity guarded by `G-106`/`G-121`/`G-125`).
-- last 3 completed: **`L8-01` Turn-75 §6.10 `PB-0144` Calibration** (turn 75;
-  falsified `.github/workflows/ci.yml` `set -euo pipefail` validate step-log
-  masking bug & `tools/sitrep.py::evaluate_ci_gate` contradictory/arithmetic
-  spoofing gaps; hardened both + added `Pb0144CalibrationTest` +5 -> 811 tests,
-  5/5 mutation; `PB-0152`, bumped `PB-0144`, `G-126`) · **S9 Lap 7 wrap & Lap 8
-  rollover** (turn 74) · **`L7-03` Pre-`2027-01-15` `MC1509780` & `BR-009`
-  Readiness Audit** (turn 73).
-- open P1/P2: 0/3 · drift 0 (normal work).
+- last 3 completed: **`L8-02` Jan-04 R-Cycle Cohort Rotation & Watchlist** (turn
+  76; rotated all 7 `2027-01-04` claims `R-0076`/`R-0077`/`R-0079`/`R-0080`/
+  `R-0082`/`R-0085`/`R-0086` -> `L2` `R-0087`–`R-0093` expiring `2027-01-05`
+  within `5/5` budget, logged Lap 8 §7.4 firmware/UEFI + Windows servicing/Secure
+  Boot watchlist, updated `docs/COMPANION-ACTIONS.md` §16, added
+  `Lap8RCycleCurrencyTest` +5 -> 816 tests, 5/5 mutation; `PB-0153`, `G-127`) ·
+  **`L8-01` Turn-75 §6.10 `PB-0144` Calibration** (turn 75) · **S9 Lap 7 wrap &
+  Lap 8 rollover** (turn 74).
+- open P1/P2: 0/2 · drift 0 (normal work).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
@@ -67,10 +67,13 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   `[ FAIL  ]` / `VERDICT: RED` / duplicate `RESULT:` / arithmetic mismatches,
   and added `Pb0144CalibrationTest` (+5 -> 811 tests, 5/5 mutation; bumped
   `PB-0144`, added `PB-0152`, `G-126`).
-- **L8-02 [P2 · R-Cycle / Jan-04 Cohort]**: Rotate the 7-claim `2027-01-04`
-  expiring cohort (`R-0076`, `R-0077`, `R-0079`, `R-0080`, `R-0082`, `R-0085`,
-  `R-0086`) to `L2` within the `<= 5` search/fetch cap and run Lap 8 §7.4
-  watchlist checks (firmware/UEFI + Windows servicing/Secure Boot).
+- **L8-02 [DONE · turn 76 · R-Cycle / Jan-04 Cohort]**: Rotated all 7
+  `2027-01-04` expiring claims (`R-0076`, `R-0077`, `R-0079`, `R-0080`,
+  `R-0082`, `R-0085`, `R-0086`) to `L2` (`R-0087`–`R-0093`, `expires_on`
+  `2027-01-05`) within `5/5` search/fetch cap; ran Lap 8 §7.4 firmware/UEFI &
+  Windows servicing/Secure Boot watchlist; fixed transitive supersession in
+  `unrotated_expiring_claims`; added `docs/COMPANION-ACTIONS.md` §16 &
+  `Lap8RCycleCurrencyTest` (+5 -> 816 tests, 5/5 mutation; `PB-0153`, `G-127`).
 - **L8-03 [P2 · S8 Compaction]**: Evaluate Lap 5 guarded entries (`PB-0132`–
   `PB-0140`, reaching 3 completed laps in Lap 8) for `tools/playbook.py`
   `STABILIZE` compaction without disturbing `>=3`-lap or replay invariants.
@@ -87,8 +90,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - **Stubbed (`Implemented = $false`)**: **(none — 0 stub phases)**. Store-level
   rollback in S7, task registration in S6, and firmware mutation in S2 remain
   gated (`NOT RUN`).
-- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (152 entries
-  from 81 deltas: 28 `ACTIVE` <= 64 KB, 122 `STABLE`, 2 `SUPERSEDED`,
+- **Tooling**: `tools/validate.py` (55 checks), `tools/playbook.py` (153 entries
+  from 82 deltas: 29 `ACTIVE` <= 64 KB, 122 `STABLE`, 2 `SUPERSEDED`,
   idempotent), `tools/state.py`, `tools/sitrep.py`, `tools/s3_exit.py`,
   `tools/s{1,2,3}_coverage.py`, `tools/journal.py`, `.github/workflows/ci.yml`.
 - **Unverified**: **All PowerShell execution.** `pwsh` is absent in this Linux
@@ -128,6 +131,14 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 76 (2026-12-05T090000, ADOPT / R): **drift 0** — all components zero
+  (`L8-02` Jan-04 R-Cycle Cohort Rotation & Watchlist: rotated all 7
+  `2027-01-04` claims `R-0076`/`R-0077`/`R-0079`/`R-0080`/`R-0082`/`R-0085`/
+  `R-0086` -> `L2` `R-0087`–`R-0093` (`2027-01-05`) within `5/5` budget, checked
+  firmware/UEFI & Windows servicing/Secure Boot watchlists, updated
+  `docs/COMPANION-ACTIONS.md` §16, fixed transitive supersession in
+  `unrotated_expiring_claims`, added `Lap8RCycleCurrencyTest` +5 -> 816 tests,
+  5/5 mutation; `PB-0153`, `G-127`)
 - turn 75 (2026-12-05T080000, ADOPT / S8): **drift 0** — all components zero
   (`L8-01` Turn-75 §6.10 `PB-0144` Calibration: fixed `.github/workflows/ci.yml`
   `set -euo pipefail` validate step-log masking bug, hardened
@@ -151,13 +162,13 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 `archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md`]
 
 ## RESEARCH-SNAPSHOT
-- `agent/RESEARCH.jsonl`: **86 claims, 85 VALID, 1 EXPIRED** (`R-0004`, expired
+- `agent/RESEARCH.jsonl`: **93 claims, 92 VALID, 1 EXPIRED** (`R-0004`, expired
   2026-03-04, retained append-only and **superseded turn 58 by `L2` `R-0066`**;
-  0 unresolved expired claims, **0 unrotated <=29d (`2027-01-03`) claims**).
-  Turn 71 (`L7-01`) added `R-0083`–`R-0085` (rotating `R-0061`, `R-0067`,
-  `R-0075`) and `R-0086` (`GhostCode` Intune enrollment survival + Dec 2026
-  ROADtools watchlist); next 30-day cohort expires `2027-01-04` (`R-0076`,
-  `R-0077`, `R-0079`, `R-0080`, `R-0082`, `R-0085`, `R-0086`).
+  0 unresolved expired claims, **0 unrotated <=30d (`2027-01-04`) claims**).
+  Turn 76 (`L8-02`) added `R-0087`–`R-0093` (rotating `R-0076`, `R-0077`,
+  `R-0079`, `R-0080`, `R-0082`, `R-0085`, `R-0086` to `2027-01-05` + Lap 8 §7.4
+  firmware/UEFI & Windows servicing/Secure Boot watchlist); next 30-day cohort
+  expires `2027-01-05` (`R-0087`–`R-0093`).
 - Standing weaknesses: `R-0012` MDM issuer CN literals rest on community
   write-ups + CSP structure (no Microsoft literal retrieved); `R-0013` confirms
   PRT is opaque locally so only cloud session revocation proves invalidation.

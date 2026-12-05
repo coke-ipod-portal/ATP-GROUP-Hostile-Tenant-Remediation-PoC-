@@ -961,6 +961,14 @@
       "clause": "\u00a76.10, \u00a78 S8",
       "where": "tests/test_state.py::Pb0144CalibrationTest (5 tests, 5/5 mutation): .github/workflows/ci.yml set +e/set -e preserves 'validate' ci_steps logging on RED exits, and tools/sitrep.py::evaluate_ci_gate rejects [ FAIL ]/VERDICT: RED markers, duplicate RESULT/VERDICT lines, and passed+failed+not_run != total mismatches",
       "last_verified_turn": 75
+    },
+    {
+      "id": "G-127",
+      "pid": "PB-0153",
+      "status": "PASSING",
+      "clause": "\u00a74.3, \u00a77.4",
+      "where": "tests/test_research_currency.py::Lap8RCycleCurrencyTest (5 tests, 5/5 mutation): 0 unrotated <=30d claims past 2027-01-04 via transitive supersession (R-0087..R-0093 -> R-0076,R-0077,R-0079,R-0080,R-0082,R-0085,R-0086), >=2 distinct https URLs, <=25-word quotes, firmware/UEFI & Windows servicing/Secure Boot watchlist facts, and docs/COMPANION-ACTIONS.md \u00a716 parity",
+      "last_verified_turn": 76
     }
   ],
   "version": 1,

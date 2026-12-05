@@ -8,6 +8,24 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Changed & Verified (turn 76 — Lap 8 `L8-02` Jan-04 R-Cycle Cohort Rotation & Watchlist per §4.3 / §7.4)
+- **Jan-04 30-day cohort rotation & Lap 8 §7.4 watchlist (`agent/RESEARCH.jsonl`, `docs/COMPANION-ACTIONS.md`).**
+  Rotated all seven `2027-01-04` expiring claims past `2027-01-04` (`expires_on`
+  `2027-01-05`) within the `5/5` search/fetch cap: `R-0087` (`R-0076`),
+  `R-0088` (`R-0077`), `R-0089` (`R-0079`), `R-0090` (`R-0080`), `R-0091`
+  (`R-0082`), `R-0092` (`R-0085`), and `R-0093` (`R-0086`). Executed Lap 8
+  §7.4 watchlist checks across firmware/UEFI (`CVE-2026-97631` `mu_basecore`,
+  `edk2-stable202611`, HPE `HPESBHF05190`, Supermicro, NOT in CISA KEV) and
+  Windows servicing / Secure Boot (`KB5132953`, `UEFICA2023Status`, Events
+  `1801`/`1808`, Intune/GPO non-mixing warning), plus Microsoft Learn Intune
+  endpoints (`ID 163`, `AzureFrontDoor.MicrosoftSecurity`) and `GhostCode`/
+  ROADtools campaign currency; documented findings in `docs/COMPANION-ACTIONS.md` §16.
+- **Executable currency & transitive supersession guard (`tests/test_research_currency.py::Lap8RCycleCurrencyTest`, `PB-0153`, `G-127`).**
+  Fixed transitive supersession resolution in `unrotated_expiring_claims` and
+  added 5 `Lap8RCycleCurrencyTest` checks (`+5 -> 816` tests OK, `5/5` mutation
+  kills); merged `agent/deltas/20261205T090000.json` (`PB-0153`, `153` entries),
+  registered `G-127` (`128` PASSING guards), and regenerated `validation/records.json`.
+
 ### Changed & Hardened (turn 75 — Lap 8 `L8-01` Turn-75 §6.10 `PB-0144` Calibration per §6.10 / §8 S8)
 - **CI runner-blocker gate & workflow calibration (`tools/sitrep.py`, `.github/workflows/ci.yml`).**
   Falsifiability calibration of `PB-0144` uncovered and fixed two real defects:

@@ -151,3 +151,39 @@ signing certificates have expired:
   confirm expected Teams / Remote Help Trouter signaling collateral in T8, and
   remove all 7 `AntiTenant-BR-*` rules in T10.
 
+## 16. Lap 8 R-Cycle: Jan-04 cohort rotation (`R-0087`–`R-0093`) & firmware/servicing watchlist (2026-12-05)
+
+- **Zero unrotated `2027-01-04` claims (`R-0087`–`R-0093`).**
+  Rotated all seven `2027-01-04` expiring claims past `2027-01-04` (`expires_on`
+  `2027-01-05`) within the `5/5` search/fetch cap: `R-0087` (`R-0076`),
+  `R-0088` (`R-0077`), `R-0089` (`R-0079`), `R-0090` (`R-0080`), `R-0091`
+  (`R-0082`), `R-0092` (`R-0085`), and `R-0093` (`R-0086`).
+- **Watchlist Class 1 — Firmware / UEFI advisories (`R-0087`, `R-0088`, `R-0092`).**
+  Confirmed `CVE-2026-97631` (EDK II `NetworkPkg/UefiPxeBcDxe`, CVSS 4.0 `9.5`,
+  exposure limited to IPv4/IPv6 PXE boot window; disk-only boot unaffected)
+  remains **NOT in CISA KEV** while Microsoft Project Mu `mu_basecore`
+  (`release/202608` & `release/202511`), `edk2-stable202611` (`2026-11-23`),
+  HPE `HPESBHF05190`, Supermicro board-by-board BIOS, and RHEL/Fedora/Debian-sid
+  updates ship; downstream vendor firmware rollout still takes months, keeping
+  local `PatchState` `UNKNOWN`.
+- **Watchlist Class 2 — Windows servicing & Secure Boot trust-chain (`R-0089`, `R-0092`).**
+  Directly verified `KB5132953` (`2026-10-22`): 2011 Secure Boot CAs expired on
+  `2026-10-19`, devices continue booting normally, and unrotated endpoints
+  receive no new early-boot / Boot Manager security protections; Microsoft
+  warns not to mix Intune and GPO Secure Boot deployment methods (shared
+  registry keys) and confirms monitoring-only Intune Remediations scripts
+  read `UEFICA2023Status` and System Events `1801`/`1808` without mutating state.
+- **S5 / S1 / S6 currency (`R-0090`, `R-0091`, `R-0093`).**
+  Directly verified Microsoft Learn Intune Endpoints (`ID 163`,
+  `*.manage.microsoft.com`, `*.dm.microsoft.com`,
+  `EnterpriseEnrollment.manage.microsoft.com`, `AzureFrontDoor.MicrosoftSecurity`,
+  and notice that legacy O365 Endpoint PowerShell scripts no longer return
+  accurate data) while `BR-009` (`*.trouter.communications.svc.cloud.microsoft`)
+  carries `R-0082`; reaffirmed `GhostCode` (`9` calls/`78s`, `14`-day PRT,
+  Intune enrollment survived token revocation) and Nov/Dec 2026 `468`-device
+  ROADtools campaign (`5` rotating datacenter IPs, `1,186` failed / `197`
+  successful sign-ins, Defender alert `"User session compromised by device code
+  phishing"` on `25/47` monitored victims), keeping order **(1) delete rogue
+  devices -> (2) `revokeSignInSessions` -> (3) reset credentials**.
+
+
