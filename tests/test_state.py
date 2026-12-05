@@ -380,3 +380,64 @@ class RecordsParityTest(unittest.TestCase):
         self.assertEqual(res.status, "FAIL")
         self.assertIn("state_tool_sha256", res.detail)
         self.assertIn("po_c_bytes", res.detail)
+
+
+class ReadmeSurfaceParityTest(unittest.TestCase):
+    """Guard README.md surface-table parity against $script:PhaseRegistry and §9.1/§11.1 notices (PB-0132 / G-106)."""
+
+    def _surface_rows(self) -> dict[str, str]:
+        import re
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        rows: dict[str, str] = {}
+        for line in text.splitlines():
+            m = re.match(r"^\|\s*(S\d+)\s*—\s*[^|]+\|\s*([^|]+)\|", line)
+            if m:
+                rows[m.group(1)] = m.group(2).strip()
+        return rows
+
+    def test_every_poc_phase_has_a_readme_surface_row(self):
+        import validate as val  # noqa: E402
+        poc_text = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        impl, stub = val._poc_phase_registry(poc_text)
+        rows = self._surface_rows()
+        for phase in impl + stub:
+            self.assertIn(phase, rows, f"README.md surface status table is missing row for {phase}")
+
+    def test_implemented_phases_not_described_as_stubs_in_readme(self):
+        import validate as val  # noqa: E402
+        poc_text = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        impl, _ = val._poc_phase_registry(poc_text)
+        rows = self._surface_rows()
+        for phase in impl:
+            desc = rows[phase].lower()
+            self.assertNotIn("declared stub", desc, f"{phase} is Implemented=$true in PoC but marked stub in README.md")
+            self.assertNotIn("implemented = $false", desc, f"{phase} is Implemented=$true in PoC but says $false in README.md")
+
+    def test_stub_phases_not_claimed_implemented_in_readme(self):
+        import validate as val  # noqa: E402
+        poc_text = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        _, stub = val._poc_phase_registry(poc_text)
+        rows = self._surface_rows()
+        for phase in stub:
+            desc = rows[phase].lower()
+            self.assertIn("stub", desc, f"{phase} is Implemented=$false in PoC but README.md omits stub status")
+            self.assertNotIn("exit met", desc, f"{phase} is Implemented=$false in PoC but README.md claims EXIT MET")
+
+    def test_readme_preserves_attribution_gplv3_and_linux_caveat(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        self.assertIn(
+            "My name (Alex Eska) is a pseudonym -  my real name is not shared for for privacy purposes - everything else is real.",
+            text,
+        )
+        self.assertIn("GPLv3", text)
+        self.assertIn(
+            "Linux sandbox results do not establish Windows PowerShell, DISM, firmware, UEFI\nvariable, hardware, or boot behavior.",
+            text,
+        )
+
+    def test_readme_preserves_zero_outbound_and_dfci_hazard(self):
+        text = (ROOT / "README.md").read_text(encoding="utf-8")
+        norm = " ".join(text.split())
+        self.assertIn("zero outbound network calls", norm)
+        self.assertIn("Deleting an Intune DFCI profile or removing a device from its group does **not** unlock firmware.", norm)
+

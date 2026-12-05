@@ -810,6 +810,13 @@
       "status": "PASSING",
       "clause": "§7.4, §8 S5, §4.3",
       "where": "tests/test_research_currency.py::ResearchCurrencyAndSupersessionTest (9 tests, 5/5 mutation) - pins VALID/unexpired/L2+ provenance on every emittable S5 block rule, supersession of EXPIRED claims (R-0004 -> R-0066), L2 source/quote caps, and 30-day expiry window detection"
+    },
+    {
+      "id": "G-106",
+      "pid": "PB-0132",
+      "status": "PASSING",
+      "clause": "§8 S9, §9.1, §11.1",
+      "where": "tests/test_state.py::ReadmeSurfaceParityTest (5 tests, 5/5 mutation) - pins README.md surface-status table parity with $script:PhaseRegistry plus verbatim Alex Eska attribution, GPLv3 notice, Linux caveat, zero-outbound-calls claim, and DFCI hazard"
     }
   ],
   "version": 1

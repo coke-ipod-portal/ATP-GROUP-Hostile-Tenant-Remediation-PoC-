@@ -56,10 +56,10 @@ For live check counts, test counts, guard counts, and raw-byte digests, run
 | S1 — Enrollment, MDM, MMP-C, IME, identity | Read-only detectors implemented; §8 S1 EXIT MET | [`docs/S1-COVERAGE.md`](docs/S1-COVERAGE.md) | L0 (unrun on Windows) |
 | S2 — UEFI Device Link, OOBE guard, DFCI, key-store audit | Read-only detectors implemented; §8 S2 EXIT READY | [`docs/S2-COVERAGE.md`](docs/S2-COVERAGE.md) | L0 (unrun on Windows) |
 | S3 — WPBT, firmware CVEs, WDAC coverage, WinRE | Read-only audits implemented; §8 S3 EXIT MET (5/5 sub-clauses verified by `tools/s3_exit.py` + V-115) | [`docs/S3-COVERAGE.md`](docs/S3-COVERAGE.md) | L0 (unrun on Windows) |
-| S10 — Secure Boot 2011→2023 trust-chain currency | Servicing-key audit implemented; event-log audit queued for Lap 4 | [`docs/S2-COVERAGE.md`](docs/S2-COVERAGE.md) (`S10-01`) | L0 (unrun on Windows) |
-| S4 — BIOS auth, TPM, BitLocker safety | Declared stub (`Implemented = $false`), queued for Lap 4 | `MAINTENANCE.md` | L0 |
-| S5 — Network containment (NRPT layer 1) | Emittable NRPT rules (`BR-001`, `BR-004`) implemented | [`docs/RUNBOOK-LAB.md`](docs/RUNBOOK-LAB.md) (`NOT RUN`) | L0 |
-| S6 — Persistent watch, post-reboot evidence | Declared stub (`Implemented = $false`), queued for Lap 4 | `MAINTENANCE.md` | L0 |
+| S10 — Secure Boot 2011→2023 trust-chain currency | Read-only servicing-key & `System`/`TPM-WMI` event-log audit implemented; §8 S10 EXIT MET | [`docs/S2-COVERAGE.md`](docs/S2-COVERAGE.md) (`S10-01`, `S10-02`) | L0 (unrun on Windows) |
+| S4 — BIOS auth, vendor interfaces, TPM, BitLocker safety | Read-only BitLocker-first protector audit, 48-digit redaction, TPM ownership (`OwnerAuth` redaction), DFCI lock & OEM BIOS WMI audit implemented (`Implemented = $true`, `Mutating = $false`); §8 S4 EXIT MET | `MAINTENANCE.md`, `tests/test_bitlocker_safety.py`, `tests/test_s4_hardware_safety.py` | L0 (unrun on Windows) |
+| S5 — Network containment (NRPT layer 1) | Emittable NRPT rules (`BR-001`, `BR-004`) implemented; DoH/DoT/DoQ + DRS rules queued for Lap 5 (`R-0068`) | [`docs/RUNBOOK-LAB.md`](docs/RUNBOOK-LAB.md) (`NOT RUN`) | L0 |
+| S6 — Persistent watch, post-reboot evidence | Declared stub (`Implemented = $false`), queued for Lap 5 | `MAINTENANCE.md` | L0 |
 | S7 — Mutation journals, hash chain, installation binding | Journal & chain verification implemented; store rollback gated | `tools/journal.py` | L1 |
 | S8 — Static checks, isolated harnesses | Canonical validator + Python unit test suite | `tools/validate.py`, `tests/` | L2 (Linux only) |
 | Companion actions (cloud / OEM / BIOS) | Out of scope for local code; human-executed | [`docs/COMPANION-ACTIONS.md`](docs/COMPANION-ACTIONS.md) | Documented |
@@ -206,9 +206,24 @@ provisioning VLAN. All are companion actions; this tool changes no boot setting.
   opt-in `dbx` revocation of the Windows Production PCA 2011 signing chain is
   applied — and never invokes `Set-SecureBootUEFI` or applies the revocation
   automatically (it cannot be reverted while Secure Boot is on and can break PXE
-  or recovery media). S10 reads the Secure Boot servicing registry keys
-  read-only; resetting Secure Boot keys to factory defaults after 2023 rotation
-  can strip certificates the installed boot manager depends on and is prohibited.
+  or recovery media). S10 reads the Secure Boot servicing registry keys and
+  `System`/`TPM-WMI` event IDs (`1808`, `1801`, `1795`, `1802`, `1803`, `1032`,
+  `1797`) read-only with a BitLocker recovery-key escrow warning and UI
+  green-checkmark caveat; resetting Secure Boot keys to factory defaults after
+  2023 rotation can strip certificates the installed boot manager depends on and
+  is prohibited.
+- **BitLocker-first safety, TPM ownership, and vendor firmware interfaces (S4):**
+  S4 runs strictly read-only (`Mutating = $false`) in mandatory BitLocker-first
+  order: it inventories BitLocker volumes and protectors (`Get-BitLockerVolume`
+  with read-only `Win32_EncryptableVolume` CIM fallback, never calling
+  `GetKeyProtectorNumericalPassword`), immediately redacts plaintext 48-digit
+  `RecoveryPassword` strings and TPM `OwnerAuth` values to length-only markers,
+  distinguishes encrypted `ProtectionStatus = Off` (suspended / clear-key) drives
+  from `NOT-ENCRYPTED`, refuses to equate `Win32_Tpm` initial flags with
+  `TpmReady`, reuses `Get-DfciState` with the `G-009` DFCI non-unlock warning,
+  and probes HP/Lenovo/Dell BIOS WMI interfaces read-only with SMBIOS
+  degradation recording (`S3 X-4`). Every destructive companion action (TPM
+  clear, protector removal, DFCI unlock) remains human-only (`docs/COMPANION-ACTIONS.md`).
 - **App Control (WDAC) coverage of WPBT (S3-08) and WinRE recovery artifacts
   (S3-09):** both Microsoft App Control defaults point the wrong way for
   `wpbbin.exe` (option 0 UMCI is off by default; option 3 audit mode is on by

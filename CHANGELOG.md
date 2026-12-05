@@ -8,7 +8,28 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
-### Added
+### Added (turn 59 — S9 Lap 4 wrap, `README.md` parity guard & Lap 5 rollover)
+- **Documentation & surface-status sync (`README.md`, `MAINTENANCE.md`,
+  `HANDOFF.md`, `archive/MAINTENANCE-lap-4.md`,
+  `archive/MAINTENANCE-lap-4-turn54-58-drift-roll.md`).** Synchronized
+  `README.md` with Lap 4 outcomes (`S10` EXIT MET `S10-01`/`S10-02`, `S4`
+  `Implemented = $true` & §8 S4 EXIT MET BitLocker-first / TPM / DFCI / OEM WMI
+  read-only audits, `S5` `R-0068` currency & Lap 5 queue, `S6` Lap 5 queue)
+  while preserving verbatim Alex Eska attribution, GPLv3 legal notice, Linux
+  sandbox caveat, zero-outbound-calls guarantee, and DFCI lock-out hazard.
+  Archived Lap 4 outcomes and turns 54–58 DRIFT logs; compacted `MAINTENANCE.md`
+  to ~163/250 lines and seeded Lap 5 (`L5-01`..`L5-05`: S5 DoH/DoT/DoQ + DRS
+  containment, S6 read-only watch & post-reboot evidence, S6 EXIT, `R-0007`/
+  `R-0037` pre-`2026-12-18` rotation & turn-60 calibration, human hardware lab).
+- **Executable README parity guard (`tests/test_state.py`,
+  `agent/deltas/20261204Tah0000.json`, `agent/GUARDS.json`).** Added
+  `ReadmeSurfaceParityTest` (+5 tests -> 680 total, 5/5 mutation kill rate)
+  pinning every PoC `$script:PhaseRegistry` entry to its `README.md` surface
+  status row (failing if any `Implemented = $true` phase is described as a stub
+  or any `Implemented = $false` phase claims `EXIT MET`) plus verbatim
+  attribution, GPLv3, Linux caveat, zero-outbound, and DFCI hazard notices;
+  merged `PB-0132` (plus `BUMP` `helpful` on `PB-0122`, 132 playbook entries)
+  and registered `G-106` (107/107 guards PASSING).
 
 ### Added (turn 58 — Lap 4 R-Cycle `L4-04`: `R-0004` supersession, `AADSTS530036` L2, S5 denylist currency & guards)
 - **Research rotation & primary-source verification (`agent/RESEARCH.jsonl`,
