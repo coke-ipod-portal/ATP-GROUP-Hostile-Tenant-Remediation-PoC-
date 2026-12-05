@@ -1,0 +1,30 @@
+{
+  "turn": "T-69",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0146",
+        "sig": "s5_br009_trouter_push_containment_and_teams_collateral_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S5"],
+        "severity": "HIGH",
+        "status": "ACTIVE",
+        "trigger": "Emitting S5 NRPT containment rules to prevent immediate hostile-tenant Intune push actions",
+        "wrong_assumption": "Blocking only *.dm.microsoft.com and *.manage.microsoft.com stops immediate Intune push triggers, or blocking *.trouter.communications.svc.cloud.microsoft has no Teams/Remote Help collateral",
+        "root_cause": "Intune added *.trouter.communications.svc.cloud.microsoft (Endpoint Set ID 181, Nov 17 2026 What's New) for push notifications driving Device actions, Win32 apps, PowerShell scripts, and Remediations, which shares signaling with Microsoft Teams and Remote Help",
+        "correction": "Emit BR-009 (*.trouter.communications.svc.cloud.microsoft, layer nrpt, source R-0082) with explicit Teams/Remote Help breaks_if_wrong disclosure, allowed collateral assertions for Windows Update/Defender/WNS/CRL, and AntiTenant-BR-009 rollback in docs/RUNBOOK-LAB.md",
+        "oracle": "python3 -m unittest tests.test_block_rules -v exits 0 (Br009TrouterPushRuleTest 5 tests, 5/5 mutation) and python3 tools/validate.py V-100/V-102 pass",
+        "guard": "G-120: tests/test_block_rules.py::Br009TrouterPushRuleTest",
+        "src": ["R-0082"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

@@ -74,9 +74,11 @@ Current rule set (`data/block-rules.json`, version 1):
 | BR-006 | `enterpriseregistration.windows.net` | yes | Entra Device Registration Service / DRS Endpoint Set ID 59 (`R-0068`) |
 | BR-007 | `certauth.enterpriseregistration.windows.net` | yes | Entra DRS certificate-auth Endpoint Set ID 59 (`R-0068`) |
 | BR-008 | `device.login.microsoftonline.com` | yes | Entra device authentication endpoint (`R-0068`) |
+| BR-009 | `*.trouter.communications.svc.cloud.microsoft` | yes | Intune push notifications (Device actions, Win32 apps, PS scripts, Remediations, Remote Help; Endpoint Set ID 181, `R-0082`) |
 
-`BR-004` and `BR-005` are **wildcards** and will block every host under
-`dm.microsoft.com` and `manage.microsoft.com`, including ones nobody enumerated.
+`BR-004`, `BR-005`, and `BR-009` are **wildcards** and will block every host under
+`dm.microsoft.com`, `manage.microsoft.com`, and `trouter.communications.svc.cloud.microsoft`
+(including Teams/Remote Help Trouter signaling for `BR-009`), including hosts nobody enumerated.
 Read each rule's `collateral` array before running T5.
 
 S5 also audits encrypted-DNS (DoH/DoT/DoQ) bypass posture read-only (`DoHPolicy`
@@ -178,12 +180,14 @@ if ($before -ne $after) { Write-Error 'WHATIF MUTATED STATE - STOP' }
 else { Write-Host 'WhatIf clean: NRPT rule set unchanged' }
 ```
 
-Expected: two `would create` lines (BR-001, BR-004), zero `would overwrite`,
-then the collateral checklist, then `plan only`.
+Expected: seven `would create` lines (`BR-001`, `BR-004`, `BR-005`, `BR-006`,
+`BR-007`, `BR-008`, `BR-009`), zero `would overwrite`, then the collateral
+checklist, then `plan only`.
 
-> **Checkpoint T3.** If it says `would overwrite`, a rule named
-> `AntiTenant-BR-001` or `AntiTenant-BR-004` already exists on this device. Stop
-> and find out why before you overwrite somebody else's rule.
+> **Checkpoint T3.** If it says `would overwrite`, one or more `AntiTenant-BR-*`
+> rules (`AntiTenant-BR-001`, `AntiTenant-BR-004`–`AntiTenant-BR-009`) already
+> exist on this device. Stop and find out why before you overwrite somebody
+> else's rule.
 
 ### T4 — `-Mode Audit` report
 
@@ -231,18 +235,40 @@ Restart-Computer -Confirm
 Get-DnsClientNrptRule | Where-Object Name -like 'AntiTenant-*' | Format-Table -AutoSize
 ```
 
-Expected: both rules still present. Record any rule that vanished.
+Expected: all 7 `AntiTenant-BR-*` rules (`AntiTenant-BR-001`,
+`AntiTenant-BR-004`–`AntiTenant-BR-009`) still present. Record any rule that
+vanished.
 
 ### T7 — prove containment (human-measured; this replaces a NOT RUN line)
 
 The tool cannot do this. You can. Run each and record the result.
+Note on **`BR-009` (`*.trouter.communications.svc.cloud.microsoft`)**: do not
+pass a wildcard string to `Resolve-DnsName`; inspect
+`C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\NotificationInfra.log`
+on the lab device for the concrete `*.trouter.communications.svc.cloud.microsoft`
+hostname observed there and include it in `$ObservedTrouterHost`.
+Note on **`MC1509780` (`2027-01-15`)**: once Microsoft ends `EnterpriseEnrollment`
+CNAME auto-discovery for Windows MDM-only enrollment, attackers or admins can
+still target `https://enrollment.manage.microsoft.com/enrollmentserver/discovery.svc`
+manually (`BR-005`) or use Entra/hybrid join (`BR-006`/`BR-007`), so verify
+every host below.
 
 ```powershell
 $after = "C:\IR-BASELINE-<stamp>-after"
 New-Item -ItemType Directory -Path $after | Out-Null
 
 # BLOCKED expectations: these must now fail to resolve
-'login.microsoftonline.com','manage.microsoft.com','enterpriseenrollment.manage.microsoft.com' |
+$blockedHosts = @(
+  'login.microsoftonline.com',
+  'manage.microsoft.com',
+  'enrollment.manage.microsoft.com',
+  'enterpriseenrollment.manage.microsoft.com',
+  'enterpriseregistration.windows.net',
+  'certauth.enterpriseregistration.windows.net',
+  'device.login.microsoftonline.com'
+)
+# Also append a concrete *.dm.microsoft.com host and $ObservedTrouterHost from NotificationInfra.log when observed.
+$blockedHosts |
   ForEach-Object {
     [pscustomobject]@{
         Host     = $_
@@ -264,9 +290,13 @@ whether DoH is bypassing the client resolver (`dns-global-before.txt`).
 
 | Host | Expected | Resolved? | Address if any |
 |---|---|---|---|
-| login.microsoftonline.com | BLOCKED | | |
-| manage.microsoft.com | BLOCKED | | |
-| enterpriseenrollment.manage.microsoft.com | BLOCKED | | |
+| login.microsoftonline.com (`BR-001`) | BLOCKED | | |
+| `<observed>.dm.microsoft.com` (`BR-004`) | BLOCKED | | |
+| manage.microsoft.com / enrollment.manage.microsoft.com (`BR-005`) | BLOCKED | | |
+| enterpriseregistration.windows.net (`BR-006`) | BLOCKED | | |
+| certauth.enterpriseregistration.windows.net (`BR-007`) | BLOCKED | | |
+| device.login.microsoftonline.com (`BR-008`) | BLOCKED | | |
+| `<observed>.trouter.communications.svc.cloud.microsoft` (`BR-009`, from `NotificationInfra.log`) | BLOCKED | | |
 
 ### T8 — functional regression checklist (this is the collateral budget)
 
@@ -285,6 +315,7 @@ executes. A rule whose collateral test nobody ran is a landmine (§S5).
 | 8 | Printing (if used) | works | |
 | 9 | VPN (if used) | works | |
 | 10 | Local admin logon, local accounts | works | |
+| 11 | Expected intentional collateral: Teams / Remote Help Trouter signaling (`BR-009`) and Microsoft cloud sign-in (`BR-001`) | blocked as documented | |
 
 Any regression here is a **finding against the rule set**, not a reason to
 loosen the test. Amend `data/block-rules.json` (narrow the namespace, add the
@@ -308,8 +339,11 @@ Required for any L4 claim (§11.5):
 Do this **even if everything passed**. An unrehearsed rollback is a hope.
 
 ```powershell
-Remove-DnsClientNrptRule -Name 'AntiTenant-BR-001' -Confirm:$false
-Remove-DnsClientNrptRule -Name 'AntiTenant-BR-004' -Confirm:$false
+'AntiTenant-BR-001', 'AntiTenant-BR-004', 'AntiTenant-BR-005',
+'AntiTenant-BR-006', 'AntiTenant-BR-007', 'AntiTenant-BR-008',
+'AntiTenant-BR-009' | ForEach-Object {
+    Remove-DnsClientNrptRule -Name $_ -Confirm:$false
+}
 
 Get-DnsClientNrptRule | Where-Object Name -like 'AntiTenant-*'   # expect: nothing
 ```

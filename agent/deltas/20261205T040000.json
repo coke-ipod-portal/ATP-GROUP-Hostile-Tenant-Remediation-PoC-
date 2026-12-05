@@ -1,0 +1,30 @@
+{
+  "turn": "T-71",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0148",
+        "sig": "lap7_jan03_rotation_complete_and_ghostcode_intune_persistence_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S1", "S6", "S10", "R"],
+        "severity": "MEDIUM",
+        "status": "ACTIVE",
+        "trigger": "Evaluating device-code phishing remediation order, Intune enrollment survival after token revocation, or research claim rotation currency",
+        "wrong_assumption": "Revoking user refresh tokens ends GhostCode-style Intune MDM persistence, or any 2027-01-03 research claim remains unrotated",
+        "root_cause": "GhostCode automated device-code phishing (9 API calls in 78s) enrolled a rogue device into Intune whose MDM enrollment survived token revocation until explicit device deletion (R-0086); meanwhile R-0083..R-0085 rotated the remaining three 2027-01-03 claims (R-0061, R-0067, R-0075)",
+        "correction": "Enforce zero unrotated <=29d research claims via Lap7RCycleCurrencyTest and document GhostCode Intune enrollment survival alongside cloud remediation order (1) delete rogue devices -> (2) revoke sessions -> (3) reset credentials in docs/COMPANION-ACTIONS.md §14",
+        "oracle": "python3 -m unittest tests.test_research_currency -v exits 0 (28 tests, 5/5 mutation on Lap7RCycleCurrencyTest, 0 unrotated 2027-01-03 claims)",
+        "guard": "G-122: tests/test_research_currency.py::Lap7RCycleCurrencyTest",
+        "src": ["R-0083", "R-0084", "R-0085", "R-0086"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

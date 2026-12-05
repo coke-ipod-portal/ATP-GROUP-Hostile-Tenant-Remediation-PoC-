@@ -1,0 +1,30 @@
+{
+  "turn": "T-76",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0153",
+        "sig": "lap8_jan04_rcycle_transitive_supersession_and_watchlist_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["R", "S3", "S10"],
+        "severity": "HIGH",
+        "status": "ACTIVE",
+        "trigger": "Rotating a 30d cohort that superseded an earlier cohort (R-0043 -> R-0076 -> R-0087)",
+        "wrong_assumption": "One-hop supersedes checking clears ancestor claims after second-hop rotation",
+        "root_cause": "Single-hop lookup flags horizon-boundary ancestors unrotated when second-hop claims rotate past horizon",
+        "correction": "Walk VALID L2+ supersession transitively in unrotated_expiring_claims; guard R-0087..R-0093 & watchlists via Lap8RCycleCurrencyTest",
+        "oracle": "python3 -m unittest tests/test_research_currency.py -v exits 0 (33 tests, 5/5 mutation) and python3 tools/validate.py exits 0 GREEN",
+        "guard": "G-127: tests/test_research_currency.py::Lap8RCycleCurrencyTest",
+        "src": ["§4.3", "§7.4", "R-0087", "R-0088", "R-0089", "R-0090", "R-0091", "R-0092", "R-0093"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "note": "S5 containment rule set. emittable=true means a research entry supports the exact hostname and the rule is structurally complete. WITHDRAWN means the rule was wrong or inexpressible and is kept as negative memory rather than deleted (PB-0032). BR-001, BR-004, BR-005, BR-006, BR-007, and BR-008 are emittable; BR-002 and BR-003 are withdrawn with reasons.",
+  "note": "S5 containment rule set. emittable=true means a research entry supports the exact hostname and the rule is structurally complete. WITHDRAWN means the rule was wrong or inexpressible and is kept as negative memory rather than deleted (PB-0032). BR-001, BR-004, BR-005, BR-006, BR-007, BR-008, and BR-009 are emittable; BR-002 and BR-003 are withdrawn with reasons.",
   "layers": {
     "nrpt": {
       "rank": 1,
@@ -274,6 +274,39 @@
       "evidence": "L2",
       "emittable": true,
       "provenance_note": "Supported by R-0068: Microsoft Learn Entra hybrid join documentation explicitly lists device.login.microsoftonline.com."
+    },
+    {
+      "id": "BR-009",
+      "layer": "nrpt",
+      "match_kind": "namespace",
+      "namespace": "*.trouter.communications.svc.cloud.microsoft",
+      "purpose": "Block Intune push-notification channel (*.trouter.communications.svc.cloud.microsoft, Endpoint Set ID 181 / Nov 2026 Intune push) that triggers immediate Device actions, Win32 apps, PowerShell scripts, Remediations, and Remote Help signaling without waiting for scheduled polling.",
+      "breaks_if_wrong": "Blocks Microsoft Teams real-time notification/calling signaling and Intune Remote Help Trouter signaling under *.trouter.communications.svc.cloud.microsoft across ALL tenants on this endpoint; leaves Windows Update, Defender definitions, local accounts, and CRL/AIA unaffected.",
+      "scope_claim": "Wildcard NRPT namespace block for *.trouter.communications.svc.cloud.microsoft across all tenants; does not block WNS OS notifications (*.notify.windows.com, *.wns.windows.com) and pairs with BR-004/BR-005 which block OMA-DM/Intune polling.",
+      "rollback": "Remove-DnsClientNrptRule -Name 'AntiTenant-BR-009' (single command, idempotent).",
+      "collateral": [
+        {
+          "id": "COL-009a",
+          "expect": "allowed",
+          "what": "Windows Update and Defender definition endpoints still resolve after the block"
+        },
+        {
+          "id": "COL-009b",
+          "expect": "allowed",
+          "what": "WNS OS notifications (*.notify.windows.com) and CRL/AIA revocation endpoints still resolve"
+        },
+        {
+          "id": "COL-009c",
+          "expect": "blocked",
+          "what": "*.trouter.communications.svc.cloud.microsoft no longer resolves to a routable address"
+        }
+      ],
+      "source": [
+        "R-0082"
+      ],
+      "evidence": "L2",
+      "emittable": true,
+      "provenance_note": "Supported by R-0082: Microsoft Learn Intune Endpoints (Endpoint Set ID 181, TCP 443) and Microsoft Learn Intune What's New (2026-11-17) document *.trouter.communications.svc.cloud.microsoft for push-driven Device actions, Win32 apps, PowerShell scripts, Remediations, and Remote Help."
     }
   ]
 }

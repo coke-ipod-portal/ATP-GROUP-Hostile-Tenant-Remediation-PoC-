@@ -392,5 +392,109 @@ class MutationTest(unittest.TestCase):
             t.test_required_text_fields_are_specific()
 
 
+class Br009TrouterPushRuleTest(unittest.TestCase):
+    """L6-05 / S5 (R-0082): BR-009 blocks Intune Trouter push notifications with explicit collateral."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load()
+        cls.by_id = {r["id"]: r for r in cls.doc["rules"]}
+        cls.live = live_claims()
+
+    def test_br009_is_emittable_nrpt_wildcard_citing_valid_l2_r0082(self):
+        r = self.by_id["BR-009"]
+        self.assertTrue(r["emittable"])
+        self.assertEqual(r["layer"], "nrpt")
+        self.assertEqual(r["match_kind"], "namespace")
+        self.assertEqual(r["namespace"], "*.trouter.communications.svc.cloud.microsoft")
+        self.assertEqual(r["evidence"], "L2")
+        self.assertIn("R-0082", r["source"])
+        self.assertEqual(self.live["R-0082"]["confidence"], "L2")
+
+    def test_br009_states_teams_and_remote_help_collateral_plus_allowed_baselines(self):
+        r = self.by_id["BR-009"]
+        self.assertIn("teams", r["breaks_if_wrong"].lower())
+        self.assertIn("remote help", r["breaks_if_wrong"].lower())
+        self.assertIn("AntiTenant-BR-009", r["rollback"])
+        allowed = [c for c in r["collateral"] if c["expect"] == "allowed"]
+        blocked = [c for c in r["collateral"] if c["expect"] == "blocked"]
+        self.assertGreaterEqual(len(allowed), 2)
+        self.assertGreaterEqual(len(blocked), 1)
+        self.assertTrue(any("windows update" in c["what"].lower() for c in allowed))
+
+    def test_br009_is_documented_in_runbook_lab(self):
+        rb = (ROOT / "docs" / "RUNBOOK-LAB.md").read_text(encoding="utf-8")
+        self.assertIn("BR-009", rb)
+        self.assertIn("*.trouter.communications.svc.cloud.microsoft", rb)
+
+    def test_br009_mutation_without_r0082_or_wrong_layer_fails(self):
+        broken = json.loads(json.dumps(self.doc))
+        for r in broken["rules"]:
+            if r["id"] == "BR-009":
+                r["source"] = ["R-0001"]
+        problems = citation_problems(broken, self.live)
+        self.assertTrue(any(p[0] == "BR-009" and "never mentions" in p[1] for p in problems))
+
+    def test_br009_mutation_dropping_allowed_collateral_fails(self):
+        broken = json.loads(json.dumps(self.doc))
+        for r in broken["rules"]:
+            if r["id"] == "BR-009":
+                r["collateral"] = [c for c in r["collateral"] if c["expect"] == "blocked"]
+        t = RuleSetTest()
+        t.rules = broken["rules"]
+        with self.assertRaises(AssertionError):
+            t.test_every_rule_has_a_collateral_test_proving_something_still_works()
+
+
+class Mc1509780AndBr009RunbookParityTest(unittest.TestCase):
+    """L7-03 (§4.3, §8 S5, §11.4): RUNBOOK-LAB.md & COMPANION-ACTIONS.md cover all 7 emittable rules, MC1509780, and BR-009."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.doc = load()
+        cls.emittable = [r for r in cls.doc["rules"] if r.get("emittable")]
+        cls.runbook = (ROOT / "docs" / "RUNBOOK-LAB.md").read_text(encoding="utf-8")
+        cls.companion = (ROOT / "docs" / "COMPANION-ACTIONS.md").read_text(encoding="utf-8")
+
+    def test_runbook_t10_rollback_removes_every_emittable_rule(self):
+        t10 = self.runbook.split("### T10", 1)[1].split("### T11", 1)[0]
+        self.assertIn("Remove-DnsClientNrptRule", t10)
+        for r in self.emittable:
+            self.assertIn(f"AntiTenant-{r['id']}", t10, f"T10 omits rollback for {r['id']}")
+
+    def test_runbook_t3_and_t6_reflect_all_seven_rules_not_two(self):
+        t3 = self.runbook.split("### T3", 1)[1].split("### T4", 1)[0]
+        t6 = self.runbook.split("### T6", 1)[1].split("### T7", 1)[0]
+        self.assertNotIn("two `would create`", t3)
+        self.assertNotIn("both rules still present", t6)
+        self.assertIn("seven `would create`", t3)
+        self.assertIn("all 7 `AntiTenant-BR-*`", t6)
+
+    def test_runbook_t7_probes_all_non_wildcard_emittable_hosts_and_notification_infra_log(self):
+        t7 = self.runbook.split("### T7", 1)[1].split("### T8", 1)[0]
+        for host in (
+            "login.microsoftonline.com",
+            "enrollment.manage.microsoft.com",
+            "enterpriseregistration.windows.net",
+            "certauth.enterpriseregistration.windows.net",
+            "device.login.microsoftonline.com",
+            "NotificationInfra.log",
+        ):
+            self.assertIn(host, t7, f"T7 missing {host}")
+
+    def test_runbook_and_companion_cover_mc1509780_and_br009_readiness_without_queued_stale_note(self):
+        for tok in ("MC1509780", "2027-01-15", "discovery.svc", "NotificationInfra.log", "Remote Help"):
+            self.assertIn(tok, self.runbook, f"RUNBOOK-LAB.md missing {tok}")
+            self.assertIn(tok, self.companion, f"COMPANION-ACTIONS.md missing {tok}")
+        self.assertNotIn("queued for S5 BR-009", self.companion)
+
+    def test_r0081_and_r0082_supporting_mc1509780_and_br009_remain_valid_l2(self):
+        live = live_claims()
+        for cid in ("R-0081", "R-0082"):
+            self.assertIn(cid, live)
+            self.assertEqual(live[cid]["status"], "VALID")
+            self.assertEqual(live[cid]["confidence"], "L2")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -1,0 +1,30 @@
+{
+  "turn": "T-74",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0151",
+        "sig": "s9_lap7_wrap_readme_sync_archive_roll_and_lap8_seed_parity_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S9", "S8"],
+        "severity": "HIGH",
+        "status": "ACTIVE",
+        "trigger": "Wrapping Lap 7 via S9 into archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md and seeding Lap 8 in MAINTENANCE.md / HANDOFF.md",
+        "wrong_assumption": "Archiving DRIFT turns 70-73 without updating README.md Lap 7 deliverables or rolling Lap6WrapParityTest references keeps S9 parity green",
+        "root_cause": "Lap rollover changes MAINTENANCE.md PLAN-THIS-LAP and HANDOFF.md cursor/next-action; unrolled prior-lap tests break and README.md lags behind Lap 7 R-Cycle/compaction/runbook changes unless pinned together",
+        "correction": "Update README.md with Lap 7 deliverables (R-0086 GhostCode, R-0083 KB5016061, R-0084 AADSTS530036, NotificationInfra.log, discovery.svc, 7-rule T10 rollback), archive turns 70-73 and L7-01..L7-04, seed L8-01..L8-04, and enforce parity via Lap7WrapParityTest",
+        "oracle": "python3 -m unittest tests/test_state.py -v exits 0 (Lap7WrapParityTest 6 tests, 6/6 mutation) and python3 tools/validate.py exits 0 GREEN",
+        "guard": "G-125: tests/test_state.py::Lap7WrapParityTest",
+        "src": ["§5", "§8", "R-0083", "R-0084", "R-0086"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

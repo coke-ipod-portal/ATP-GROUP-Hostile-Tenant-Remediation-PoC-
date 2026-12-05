@@ -1,0 +1,30 @@
+{
+  "turn": "T-68",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0145",
+        "sig": "lap6_mc1509780_trouter_s5_denylist_and_roadtools_l2_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S1", "S5", "S6"],
+        "severity": "MEDIUM",
+        "status": "ACTIVE",
+        "trigger": "Evaluating Intune enrollment auto-discovery retirement (MC1509780), S5 denylist currency, or ROADtools/GraphSpy campaign IOCs",
+        "wrong_assumption": "Treating MC1509780 CNAME auto-discovery retirement on 2027-01-15 as ending Windows MDM-only enrollment, or assuming S5 denylist covers new Intune push endpoints without periodic R-Cycle checks",
+        "root_cause": "MC1509780 retires only EnterpriseEnrollment CNAME auto-discovery while manual discovery.svc MDM enrollment continues, and Microsoft Intune added *.trouter.communications.svc.cloud.microsoft (2026-11-17) for push-triggered Device actions, Win32 apps, PowerShell scripts, and Remediations",
+        "correction": "Keep EnterpriseEnrollment CNAME blocking active before and after 2027-01-15, queue *.trouter.communications.svc.cloud.microsoft for S5 BR-009 collateral testing, and enforce rogue-device deletion before revokeSignInSessions and credential reset (corroborated L2 R-0080)",
+        "oracle": "python3 -m unittest tests.test_research_currency -v exits 0 (23 tests, 5/5 mutation on Lap6RCycleCurrencyTest)",
+        "guard": "G-119: tests/test_research_currency.py::Lap6RCycleCurrencyTest",
+        "src": ["R-0080", "R-0081", "R-0082"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

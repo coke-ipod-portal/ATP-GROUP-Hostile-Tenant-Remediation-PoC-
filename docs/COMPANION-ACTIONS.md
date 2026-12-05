@@ -86,3 +86,104 @@ signing certificates have expired:
   updates (`CVE-2026-97631` fixed in `edk2-stable202611`, OEM delivery uneven ->
   local `PatchState` remains `UNKNOWN`, `R-0075`).
 
+## 13. Lap 6 R-Cycle: `MC1509780` CNAME deprecation, Intune push endpoint & ROADtools corroboration (2026-12-05)
+
+- **`MC1509780` (`2027-01-15` `EnterpriseEnrollment` CNAME deprecation, `R-0081`).**
+  Starting January 15, 2027, Intune ends DNS CNAME auto-discovery
+  (`EnterpriseEnrollment.<domain>`) in **Windows MDM-only enrollment** only.
+  Windows MDM-only enrollment remains supported via manual entry of
+  `https://enrollment.manage.microsoft.com/enrollmentserver/discovery.svc`, and
+  Entra join / hybrid join are unaffected. Proactive `EnterpriseEnrollment`
+  CNAME blocking remains required before and after `2027-01-15`.
+- **S5 denylist currency & new push endpoint (`R-0082`).** Microsoft Learn
+  Intune endpoints (2026-08-21) and What's New (2026-11-17) confirm existing
+  `BR-001`, `BR-004`–`BR-008` rules remain current alongside
+  `AzureFrontDoor.MicrosoftSecurity` ranges and `*.azureedge.net` ->
+  `manage.microsoft.com` CDN migration, and introduce
+  **`*.trouter.communications.svc.cloud.microsoft`** for push notifications
+  driving Device actions, Win32 apps, PowerShell scripts, and Remediations
+  (implemented as emittable rule `BR-009` in `data/block-rules.json`, turn 69).
+- **Corroborated ROADtools / GraphSpy campaign & cohort rotation (`R-0076`–`R-0080`).**
+  `R-0080` independently corroborates the November 2026 campaign (**468 rogue
+  devices / 326 identities / 305 organizations**, `AADSTS50199` CMSI interrupt,
+  `10.0.19041.928` / `10.0.26100`, `python-requests/2.32.5` & `2.34.2`),
+  reinforcing cloud order **(1) delete rogue devices -> (2) `revokeSignInSessions`
+  -> (3) reset credentials**. `R-0076`–`R-0079` rotate `R-0043`, `R-0047`,
+  `R-0048`, and `R-0060` past `2027-01-03`; `R-0061`, `R-0067`, and `R-0075`
+  remain `VALID` until `2027-01-03` and are queued for pre-expiry rotation.
+
+## 14. Lap 7 R-Cycle: Jan-03 cohort rotation (`R-0083`–`R-0085`) & GhostCode Intune-persistence watchlist (`R-0086`, 2026-12-05)
+
+- **Zero unrotated `2027-01-03` claims (`R-0083`, `R-0084`, `R-0085`).**
+  Re-verified `KB5016061` (`R-0083`, `Event ID 1032` under `System`/`TPM-WMI`
+  BitLocker recovery block — read-only audit only, never auto-suspend),
+  Microsoft Entra Authentication Flows (`R-0084`, `AADSTS530036` protocol
+  tracking, `Original transfer method`, DRS `01cb2876-7ebd-4aa4-9cc9-d28bd4d359a9`
+  all-resources enforcement), and `KB5132953` + `CVE-2026-97631` (`R-0085`,
+  `2026-10-19` PCA 2011 expiration, WDAC pinning hazard, NOT in CISA KEV
+  `2026.11.30`, no exploitation on record as of `2026-12-02`, local `PatchState`
+  `UNKNOWN`).
+- **Automated Intune enrollment survives token revocation (`GhostCode`, `R-0086`).**
+  eSentire analysis of `GhostCode` device-code phishing (`9` API calls in `78s`,
+  `3` rogue device registrations plus Intune MDM enrollment) confirms **Intune
+  enrollment survived token revocation** until the rogue device object was
+  explicitly removed — reinforcing cloud order **(1) delete rogue devices -> (2)
+  revoke sessions -> (3) reset credentials** alongside local enrollment & S5
+  containment. Dec 2026 reporting on the `468`-device ROADtools campaign further
+  documents `5` rotating datacenter IPs (`1,186` failed / `197` successful
+  sign-ins across `361` accounts / `337` organizations) and Defender XDR alert
+  `"Suspicious Entra device join or registration"` (`25/47` monitored victims).
+
+## 15. Pre-`2027-01-15` `MC1509780` & `BR-009` readiness audit (`L7-03`, 2026-12-05)
+
+- **MDM-only `discovery.svc` fallback remains reachable without `BR-005` (`MC1509780`, `R-0081`).**
+  After **January 15, 2027**, ending `EnterpriseEnrollment.<domain>` CNAME
+  auto-discovery in Windows MDM-only enrollment removes automatic DNS lookup
+  only; users/scripts can still enroll via explicit
+  `https://enrollment.manage.microsoft.com/enrollmentserver/discovery.svc`, and
+  Entra join / hybrid join remain unaffected (`R-0081`). Lab validation (`docs/RUNBOOK-LAB.md`
+  T3/T6/T7/T10) verifies all 7 emittable rules (`BR-001`, `BR-004`–`BR-009`)
+  together so manual `discovery.svc` and DRS channels remain contained.
+- **Concrete-host Trouter verification (`BR-009`, `R-0082`).** Wildcard literals
+  (`*.trouter.communications.svc.cloud.microsoft`) are not directly queryable via
+  `Resolve-DnsName`. Operators verify `BR-009` in T7 using the concrete push
+  hostname recorded in `C:\ProgramData\Microsoft\IntuneManagementExtension\Logs\NotificationInfra.log`,
+  confirm expected Teams / Remote Help Trouter signaling collateral in T8, and
+  remove all 7 `AntiTenant-BR-*` rules in T10.
+
+## 16. Lap 8 R-Cycle: Jan-04 cohort rotation (`R-0087`–`R-0093`) & firmware/servicing watchlist (2026-12-05)
+
+- **Zero unrotated `2027-01-04` claims (`R-0087`–`R-0093`).**
+  Rotated all seven `2027-01-04` expiring claims past `2027-01-04` (`expires_on`
+  `2027-01-05`) within the `5/5` search/fetch cap: `R-0087` (`R-0076`),
+  `R-0088` (`R-0077`), `R-0089` (`R-0079`), `R-0090` (`R-0080`), `R-0091`
+  (`R-0082`), `R-0092` (`R-0085`), and `R-0093` (`R-0086`).
+- **Watchlist Class 1 — Firmware / UEFI advisories (`R-0087`, `R-0088`, `R-0092`).**
+  Confirmed `CVE-2026-97631` (EDK II `NetworkPkg/UefiPxeBcDxe`, CVSS 4.0 `9.5`,
+  exposure limited to IPv4/IPv6 PXE boot window; disk-only boot unaffected)
+  remains **NOT in CISA KEV** while Microsoft Project Mu `mu_basecore`
+  (`release/202608` & `release/202511`), `edk2-stable202611` (`2026-11-23`),
+  HPE `HPESBHF05190`, Supermicro board-by-board BIOS, and RHEL/Fedora/Debian-sid
+  updates ship; downstream vendor firmware rollout still takes months, keeping
+  local `PatchState` `UNKNOWN`.
+- **Watchlist Class 2 — Windows servicing & Secure Boot trust-chain (`R-0089`, `R-0092`).**
+  Directly verified `KB5132953` (`2026-10-22`): 2011 Secure Boot CAs expired on
+  `2026-10-19`, devices continue booting normally, and unrotated endpoints
+  receive no new early-boot / Boot Manager security protections; Microsoft
+  warns not to mix Intune and GPO Secure Boot deployment methods (shared
+  registry keys) and confirms monitoring-only Intune Remediations scripts
+  read `UEFICA2023Status` and System Events `1801`/`1808` without mutating state.
+- **S5 / S1 / S6 currency (`R-0090`, `R-0091`, `R-0093`).**
+  Directly verified Microsoft Learn Intune Endpoints (`ID 163`,
+  `*.manage.microsoft.com`, `*.dm.microsoft.com`,
+  `EnterpriseEnrollment.manage.microsoft.com`, `AzureFrontDoor.MicrosoftSecurity`,
+  and notice that legacy O365 Endpoint PowerShell scripts no longer return
+  accurate data) while `BR-009` (`*.trouter.communications.svc.cloud.microsoft`)
+  carries `R-0082`; reaffirmed `GhostCode` (`9` calls/`78s`, `14`-day PRT,
+  Intune enrollment survived token revocation) and Nov/Dec 2026 `468`-device
+  ROADtools campaign (`5` rotating datacenter IPs, `1,186` failed / `197`
+  successful sign-ins, Defender alert `"User session compromised by device code
+  phishing"` on `25/47` monitored victims), keeping order **(1) delete rogue
+  devices -> (2) `revokeSignInSessions` -> (3) reset credentials**.
+
+

@@ -8,6 +8,206 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Changed & Verified (turn 76 — Lap 8 `L8-02` Jan-04 R-Cycle Cohort Rotation & Watchlist per §4.3 / §7.4)
+- **Jan-04 30-day cohort rotation & Lap 8 §7.4 watchlist (`agent/RESEARCH.jsonl`, `docs/COMPANION-ACTIONS.md`).**
+  Rotated all seven `2027-01-04` expiring claims past `2027-01-04` (`expires_on`
+  `2027-01-05`) within the `5/5` search/fetch cap: `R-0087` (`R-0076`),
+  `R-0088` (`R-0077`), `R-0089` (`R-0079`), `R-0090` (`R-0080`), `R-0091`
+  (`R-0082`), `R-0092` (`R-0085`), and `R-0093` (`R-0086`). Executed Lap 8
+  §7.4 watchlist checks across firmware/UEFI (`CVE-2026-97631` `mu_basecore`,
+  `edk2-stable202611`, HPE `HPESBHF05190`, Supermicro, NOT in CISA KEV) and
+  Windows servicing / Secure Boot (`KB5132953`, `UEFICA2023Status`, Events
+  `1801`/`1808`, Intune/GPO non-mixing warning), plus Microsoft Learn Intune
+  endpoints (`ID 163`, `AzureFrontDoor.MicrosoftSecurity`) and `GhostCode`/
+  ROADtools campaign currency; documented findings in `docs/COMPANION-ACTIONS.md` §16.
+- **Executable currency & transitive supersession guard (`tests/test_research_currency.py::Lap8RCycleCurrencyTest`, `PB-0153`, `G-127`).**
+  Fixed transitive supersession resolution in `unrotated_expiring_claims` and
+  added 5 `Lap8RCycleCurrencyTest` checks (`+5 -> 816` tests OK, `5/5` mutation
+  kills); merged `agent/deltas/20261205T090000.json` (`PB-0153`, `153` entries),
+  registered `G-127` (`128` PASSING guards), and regenerated `validation/records.json`.
+
+### Changed & Hardened (turn 75 — Lap 8 `L8-01` Turn-75 §6.10 `PB-0144` Calibration per §6.10 / §8 S8)
+- **CI runner-blocker gate & workflow calibration (`tools/sitrep.py`, `.github/workflows/ci.yml`).**
+  Falsifiability calibration of `PB-0144` uncovered and fixed two real defects:
+  (1) `.github/workflows/ci.yml` previously ran `python3 tools/validate.py | tee ...`
+  under `set -euo pipefail`, which terminated the step before `rc=${PIPESTATUS[0]}`
+  and `echo "validate"` executed, causing real `RED` validator failures to be
+  misreported as `RUNNER BLOCKER (steps_run=2 < 3)`; wrapped the pipe with
+  `set +e`/`set -e` so `"validate"` is recorded before exiting with `$rc`.
+  (2) `tools/sitrep.py::evaluate_ci_gate` previously accepted outputs carrying
+  `[ FAIL  ]` / `VERDICT: RED` alongside a trailing `VERDICT: GREEN`, duplicate
+  `RESULT:` lines, or `passed + failed + not_run != total` arithmetic mismatches.
+- **Executable calibration guard (`tests/test_state.py::Pb0144CalibrationTest`, `PB-0152`, `G-126`).**
+  Added 5 falsification and regression tests (`+5 -> 811` tests OK, `5/5`
+  mutation kills); merged `agent/deltas/20261205T080000.json` (bumping `PB-0144`
+  `helpful`, adding `PB-0152`, `152` entries), registered `G-126` (`127`
+  PASSING guards), and regenerated `validation/records.json`.
+
+### Changed (turn 74 — S9 Lap 7 Wrap & Lap 8 Rollover per §5 / §8 S9)
+- **Lap 7 wrap, `README.md` parity sync, and Lap 8 rollover (`README.md`, `archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md`, `MAINTENANCE.md`, `HANDOFF.md`).**
+  Synchronized `README.md` with Lap 7 deliverables (`GhostCode` Intune
+  persistence `R-0086`, `KB5016061` Event `1032` `R-0083`, `AADSTS530036`
+  cloud protocol tracking `R-0084`, `MC1509780` `discovery.svc` fallback,
+  `BR-009` `NotificationInfra.log` concrete-host verification & full 7-rule
+  `AntiTenant-BR-*` T10 rollback). Archived Lap 7 outcomes (`L7-01`–`L7-04`) and
+  rolled DRIFT turns 70–73 into `archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md`;
+  seeded Lap 8 (`L8-01`..`L8-04`, starting with Turn-75 §6.10 calibration).
+- **Executable S9 parity guard (`tests/test_state.py::Lap7WrapParityTest`, `PB-0151`, `G-125`).**
+  Rolled `Lap6WrapParityTest` Lap-7 checks to the Lap-7 archive and added 6
+  Lap-7 wrap parity tests (`+6 -> 806` tests OK, `6/6` mutation kills); merged
+  `agent/deltas/20261205T070000.json` (`PB-0151`, `151` entries), registered
+  `G-125` (`126` PASSING guards), and regenerated `validation/records.json`.
+
+### Changed & Hardened (turn 73 — Lap 7 `L7-03` Pre-`2027-01-15` `MC1509780` & `BR-009` Readiness Audit per §4.3 / §8 S5 / §11.4)
+- **Lab runbook & companion-actions alignment (`docs/RUNBOOK-LAB.md`, `docs/COMPANION-ACTIONS.md`).**
+  Updated `docs/RUNBOOK-LAB.md` T3, T6, T7, T8, and T10 from the stale two-rule
+  (`BR-001`, `BR-004`) baseline to all seven emittable rules (`BR-001`,
+  `BR-004`–`BR-009`), closing the T10 rollback omission that left
+  `AntiTenant-BR-005`–`AntiTenant-BR-009` behind; documented `MC1509780`
+  (`2027-01-15`) manual `discovery.svc` fallback (`BR-005`/`BR-006`/`BR-007`),
+  `NotificationInfra.log` concrete-host verification for `BR-009`, and Teams /
+  Remote Help collateral. Updated `docs/COMPANION-ACTIONS.md` §13 (clearing
+  stale `"queued"` wording for `BR-009`) and added §15 readiness summary.
+- **Executable parity guard (`tests/test_block_rules.py::Mc1509780AndBr009RunbookParityTest`, `PB-0150`, `G-124`).**
+  Added 5 parity tests (`+5 -> 800` total, `5/5` mutation kills), merged
+  `agent/deltas/20261205T060000.json` (`PB-0150`, `150` entries), registered
+  `G-124` (`125` PASSING guards), and regenerated `validation/records.json`.
+
+### Changed & Hardened (turn 72 — Lap 7 `L7-02` Lap 3–4 `STABLE` Compaction & Pending-Guard Resolution per §5 / §6.5 / §6.10)
+- **Lap 3–4 `STABLE` playbook compaction & `PB-0006` pending-guard resolution (`agent/deltas/20261205T050000.json`, `agent/PLAYBOOK.jsonl`).**
+  Evaluated all Lap 3–5 guarded playbook entries for §6.5 compaction: stabilized
+  10 replay-clean `>=3`-lap guarded entries (`PB-0120`, `PB-0122`, `PB-0124`–`PB-0131`)
+  carrying `PASSING` guards in `agent/GUARDS.json`, and superseded stale `PB-0006`
+  (`pending:GUARD-0016`) with `G-016`-linked `PB-0149` (eliminating all `pending:`
+  guards on `ACTIVE` entries). Reduced `ACTIVE` footprint from `51,194 B` (`35`
+  entries) to `35,371 B` (`25 ACTIVE`, `122 STABLE`, `2 SUPERSEDED`; `149` total,
+  `0` deletions) and pinned Turn-75 §6.10 calibration readiness (`PB-0144`–`PB-0146`)
+  in `tests/test_playbook.py::Lap4CompactionAndPendingGuardAuditTest` (`+5 -> 795`
+  tests OK, `5/5` mutation; `G-123` `124` guards).
+
+### Added (turn 71 — Lap 7 `L7-01` Complete Jan-03 Cohort Rotation & GhostCode Intune-Persistence Watchlist per §7.4)
+- **Zero unrotated `2027-01-03` research claims (`agent/RESEARCH.jsonl`, `R-0083`–`R-0085`).**
+  Re-verified and rotated the remaining three `2027-01-03` claims to `L2` within
+  the 5-call research budget: `R-0083` (supersedes `R-0061`, `KB5016061` Event
+  `1032` BitLocker recovery block), `R-0084` (supersedes `R-0067`, Entra
+  Authentication Flows `AADSTS530036` / `Original transfer method` / Sep 2024
+  DRS enforcement), and `R-0085` (supersedes `R-0075`, `KB5132953` `2026-10-19`
+  PCA 2011 expiration & WDAC pinning + `CVE-2026-97631` `edk2-stable202611` NOT
+  in CISA KEV `2026.11.30`, no exploitation on record as of `2026-12-02`).
+- **Lap 7 §7.4 watchlist & Intune-persistence documentation (`R-0086`,
+  `docs/COMPANION-ACTIONS.md` §14).** Recorded `L2` claim `R-0086` capturing
+  eSentire `GhostCode` analysis (9 API calls in 78s registering 3 devices and
+  enrolling into Intune, where **Intune enrollment survived token revocation**
+  until explicit device deletion) plus corroborated December 2026 ROADtools
+  campaign infrastructure (`5` rotating datacenter IPs, `1,186` failed / `197`
+  successful sign-ins across `361` accounts / `337` orgs, Defender XDR alert
+  `"Suspicious Entra device join or registration"`).
+- **Executable currency & watchlist guard (`tests/test_research_currency.py::Lap7RCycleCurrencyTest`,
+  `agent/deltas/20261205T040000.json`, `agent/GUARDS.json`).** Tightened
+  `test_remaining_unrotated_jan_03_cohort_reduced_to_three` to assert `0`
+  remaining unrotated claims and added `Lap7RCycleCurrencyTest` (+5 tests ->
+  790 tests OK, 5/5 mutation kill rate); merged `PB-0148` idempotently and
+  registered `G-122` `PASSING` (`123` total guards).
+
+### Added (turn 70 — S9 Lap 6 wrap, `README.md` sync, Turn-70 §6.10 `PB-0132` calibration & Lap 7 rollover)
+- **Lap 6 archive & DRIFT rollover (`archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md`,
+  `MAINTENANCE.md`, `HANDOFF.md`).** Archived Lap 6 (`L6-01`–`L6-06`, turns
+  64–69) and rolled turns 64–69 DRIFT to keep `MAINTENANCE.md` compact (~170/250
+  lines); seeded Lap 7 (`L7-01` Jan-03 `R-0061`/`R-0067`/`R-0075` pre-expiry
+  rotation & §7.4 watchlist, `L7-02` Turn-75 calibration & Lap 4/5 `STABLE`
+  compaction, `L7-03` pre-`2027-01-15` `MC1509780`/`BR-009` readiness audit,
+  `L7-04` human-only physical hardware lab & `Q-4`); advanced cursor to
+  `S9 / Lap 7`.
+- **Documentation parity (`README.md`).** Synced S5 (`7 emittable` L2-backed
+  NRPT rules `BR-001`, `BR-004`–`BR-009` incl.
+  `*.trouter.communications.svc.cloud.microsoft` with Teams/Remote Help
+  collateral disclosure), S7 (`Test-JournalInstallationBinding` 4-axis binding &
+  `§8 S7 EXIT READY`), S8 (`STABLE` compaction, `tools/sitrep.py`,
+  `.github/workflows/ci.yml`), and Lap 6 containment/identity-eviction notes
+  (`MC1509780` `R-0081`, corroborated `468`-device ROADtools/GraphSpy `R-0080`).
+- **Turn-70 §6.10 `PB-0132` calibration & Lap 6 wrap guard (`tests/test_state.py::Lap6WrapParityTest`,
+  `agent/deltas/20261205T030000.json`, `agent/GUARDS.json`).** Added 6 tests
+  (-> 785 tests OK, 6/6 mutation kill rate) proving `PB-0132` catches stale
+  phase stub claims, migrating `Lap5WrapParityTest` Lap 6 plan checks to the
+  Lap 6 archive, and enforcing dynamic `README.md` emittable-rule-count, S7/S8
+  tooling, archive, `HANDOFF.md`, `MAINTENANCE.md` (`<= 250` lines), and zero
+  advisory-debt / `<= 64 KB` active-playbook invariants (`PB-0147`, `G-121`).
+
+### Added (turn 69 — Lap 6 `L6-06` S5 / `BR-009` Intune Trouter Push Containment per §8 S5 & G-012)
+- **Intune push-notification NRPT block (`data/block-rules.json`, `BR-009`).**
+  Verified Microsoft Learn Intune Endpoints (Endpoint Set ID 181, TCP 443)
+  and Nov 17, 2026 What's New (`R-0082`) and added emittable L2 NRPT wildcard
+  rule `BR-009` (`*.trouter.communications.svc.cloud.microsoft`) to block
+  immediate push triggers for Intune Device actions, Win32 apps, PowerShell
+  scripts, Remediations, and Remote Help, bringing S5 to **7 emittable rules**
+  (`BR-001`, `BR-004`–`BR-009`) plus 2 withdrawn negative-memory rules
+  (`BR-002`, `BR-003`).
+- **Explicit collateral disclosure & lab runbook sync (`docs/RUNBOOK-LAB.md`).**
+  Documented `BR-009` wildcard blast radius (`breaks_if_wrong`: Microsoft Teams
+  real-time notification/calling signaling and Remote Help Trouter signaling
+  across all tenants), verified `allowed` collateral assertions for Windows
+  Update, Defender definitions, WNS OS notifications (`*.notify.windows.com`),
+  and CRL/AIA, plus idempotent rollback (`Remove-DnsClientNrptRule -Name
+  'AntiTenant-BR-009'`).
+- **Tests & substrate (`tests/test_block_rules.py::Br009TrouterPushRuleTest`,
+  `agent/deltas/20261205T020000.json`, `agent/GUARDS.json`).** Added 5 tests
+  (-> **779 tests OK**, **5/5 mutation kill rate** on `Br009TrouterPushRuleTest`)
+  registered as `G-120` / `PB-0146` (121 guards all PASSING; 146 playbook
+  entries, idempotent); logged turn 69 in `agent/TURNLOG.jsonl` (`drift: 0`);
+  updated `MAINTENANCE.md`, `HANDOFF.md` (`head: b643ade`), and mechanically
+  regenerated `validation/records.json`.
+
+### Added (turn 68 — Lap 6 `L6-04` R-Cycle Cohort Rotation, `MC1509780` & S5 Currency per §7.3–§7.4)
+- **Lap 6 R-Cycle research rotation & corroboration (`agent/RESEARCH.jsonl`,
+  `R-0076`–`R-0082`).** Rotated 5 of 8 entries in the `2027-01-03` cohort:
+  `R-0076`/`R-0077` (`CVE-2026-97631` `edk2-stable202611` + HPE/Supermicro/RHEL
+  OEM lag, superseding `R-0043`/`R-0047`), `R-0078`/`R-0079` (Secure Boot 2023
+  CA names & `TPM-WMI` `1808`/`1801`/`1795`/`1803` + `0x5944`, superseding
+  `R-0048`/`R-0060`), and `R-0080` (independently corroborating the November
+  2026 `468`-device / `326`-identity / `305`-org ROADtools/GraphSpy campaign and
+  `AADSTS50199` / `python-requests/2.32.5` & `2.34.2` IOCs, superseding
+  `R-0071`). Remaining `2027-01-03` entries (`R-0061`, `R-0067`, `R-0075`) stay
+  `VALID` and queued for pre-expiry rotation (5/5 search budget spent).
+- **§7.4 Watchlist checks: `MC1509780` & S5 denylist (`R-0081`, `R-0082`,
+  `docs/COMPANION-ACTIONS.md` §13).** Documented `MC1509780` (`2027-01-15`
+  retirement of `EnterpriseEnrollment` DNS CNAME auto-discovery for Windows
+  MDM-only enrollment while `discovery.svc` manual MDM enrollment and Entra/hybrid
+  join continue) and confirmed `BR-001`/`BR-004`–`BR-008` currency alongside
+  `AzureFrontDoor.MicrosoftSecurity`, while identifying Intune's Nov 17, 2026
+  push endpoint **`*.trouter.communications.svc.cloud.microsoft`** as a
+  queued candidate S5 `BR-009` containment namespace rule.
+- **Tests & substrate (`tests/test_research_currency.py::Lap6RCycleCurrencyTest`,
+  `agent/deltas/20261205T010000.json`, `agent/GUARDS.json`).** Added 6 tests
+  (-> **774 tests OK**, **5/5 mutation kill rate** on `Lap6RCycleCurrencyTest`)
+  registered as `G-119` / `PB-0145` (120 guards all PASSING; 145 playbook
+  entries, idempotent); logged turn 68 in `agent/TURNLOG.jsonl` (`drift: 0`);
+  updated `MAINTENANCE.md`, `HANDOFF.md` (`head: 8c77ef0`), and mechanically
+  regenerated `validation/records.json`.
+
+### Added (turn 67 — Lap 6 `L6-03` S8 / Linux CI Workflow & Machine-Derived SITREP per §8 S8 & §13.0)
+- **Machine-derived 6-line SITREP (`tools/sitrep.py`).** Added `tools/sitrep.py`
+  deriving all six §13.1 SITREP lines (`mode`/`repo`/`branch`/`head`,
+  `cursor`/`contract`/`last verified`/`open P1/P2`, `memory`/`guards`/`debt`/
+  `drift`, `research`/`watchlist`/`searches`/`budget`, `plan`, `unverified`) from
+  live repository state and git commands, degrading absent files/commands to
+  `UNKNOWN` rather than carrying remembered values (§13.0), plus `--json` and
+  `--ci-gate` zero-step/zero-check runner-blocker evaluation.
+- **Linux CI workflow with zero-step detection (`.github/workflows/ci.yml`).**
+  Added GitHub Actions workflow on `ubuntu-latest` (`fetch-depth: 0` and PR
+  head checkout so `V-108` ancestor checks see branch history) running
+  `python3 tools/state.py`, `python3 tools/sitrep.py`, and
+  `python3 tools/validate.py`, gated by `if: always()` `--ci-gate --min-steps 3`
+  so zero-step or zero-check runner executions fail loudly as `RUNNER BLOCKER`
+  instead of passing (§8 S8).
+- **Tests & substrate (`tests/test_state.py::SitrepAndLinuxCiTest`,
+  `agent/deltas/20261205T000000.json`, `agent/GUARDS.json`).** Added 7 tests
+  (-> **768 tests OK**, **6/6 mutation kill rate** on `tools/sitrep.py` and
+  `.github/workflows/ci.yml`) registered as `G-118` / `PB-0144` (119 guards
+  all PASSING; 144 playbook entries, idempotent); fixed `HANDOFF.md` `head` to
+  live `c127a2e` resolving `V-108`; logged turn 67 in `agent/TURNLOG.jsonl`
+  (`drift: 0`); updated `MAINTENANCE.md` and mechanically regenerated
+  `validation/records.json`.
+
 ### Added (turn 66 — Lap 6 `L6-02` S8 / Playbook `STABLE` Lifecycle Compaction per §6.5 & §5.3)
 - **§6.5 `STABLE` lifecycle ops (`tools/playbook.py`, `tools/validate.py`).**
   Added fail-closed `STABILIZE` (supporting single `pid` or batch `pids`,

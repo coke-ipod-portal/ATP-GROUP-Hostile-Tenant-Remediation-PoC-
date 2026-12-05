@@ -23,7 +23,7 @@
     "S8": "L2",
     "S9": "L1"
   },
-  "generated": "2026-12-04",
+  "generated": "2026-12-05",
   "guards": {
     "G-001": "PASSING",
     "G-002": "PASSING",
@@ -142,10 +142,20 @@
     "G-114": "PASSING",
     "G-115": "PASSING",
     "G-116": "PASSING",
-    "G-117": "PASSING"
+    "G-117": "PASSING",
+    "G-118": "PASSING",
+    "G-119": "PASSING",
+    "G-120": "PASSING",
+    "G-121": "PASSING",
+    "G-122": "PASSING",
+    "G-123": "PASSING",
+    "G-124": "PASSING",
+    "G-125": "PASSING",
+    "G-126": "PASSING",
+    "G-127": "PASSING"
   },
   "guards_summary": {
-    "PASSING": 118
+    "PASSING": 128
   },
   "implementation": {
     "implemented_phases": [
@@ -165,7 +175,7 @@
   "lab_attestation": null,
   "note": "Windows PowerShell, firmware, UEFI, hardware, and boot behaviour are NOT RUN. Linux sandbox results do not establish them. Digests and counts here are checked against the repository by V-109; a stale record fails the build rather than reading as audited.",
   "runtime": {
-    "block_rules_sha256": "ca5817738cd35b30a59dbccd7d9aa2420f145f93e73b4a0a5222273f5f278741",
+    "block_rules_sha256": "46819546ff42cd84d26395f5190c585e623ea0163f48f9b1051402b70f06a514",
     "check_count": 55,
     "check_split": {
       "fail": 0,
@@ -173,21 +183,21 @@
       "pass": 53
     },
     "guards_summary": {
-      "PASSING": 118
+      "PASSING": 128
     },
     "journal_tool_sha256": "95d1754d0b1afbd62164899b92e50aea8597d165d49c93ecc404cf906d048c09",
     "merger_sha256": "b0bb76053e46051ee7303cb5924c7293bb4c530760b20e0cec928998c627430a",
-    "oracle_tier": "UNIT (Ran 761 tests) + 55 python structural checks (53 pass, 0 fail, 2 NOT RUN: V-030 pwsh absent, V-031 tree-sitter-powershell absent); PS RUNTIME on Windows NOT RUN",
+    "oracle_tier": "UNIT (Ran 816 tests) + 55 python structural checks (53 pass, 0 fail, 2 NOT RUN: V-030 pwsh absent, V-031 tree-sitter-powershell absent); PS RUNTIME on Windows NOT RUN",
     "po_c_bytes": 505328,
     "po_c_file": "Invoke-AdversarialTenantIR.ps1",
     "po_c_lines": 9441,
     "po_c_sha256": "a0940381e55068de521f46aa416f44a6d46d44ec347342c0aefc143dc475139a",
-    "research_sha256": "22de34f98a3335df34f317580f99da1852bca983575e1877ae3ce377e758c627",
-    "runbook_sha256": "f9c932ea6d0dce7efb4df4e644a4c6875794e44f1c9c8fc6c5cebd54dfb2c103",
+    "research_sha256": "debc5947030df41f39fc020f4af42b18d95d4107b2cb120c21e7d6a64f69a2b7",
+    "runbook_sha256": "bda5c9198c014b4f6540bfdc4eca3b06bbf11c8933c52021b52f9665771aaf1a",
     "s1_coverage_sha256": "bf1a61e288371503f9467a3b4b73d90bd123fb636cc583ead87f4635509b1aae",
     "state_tool_sha256": "beecf2f224a590e223a46845677a8dda2a3416827d215636b068c99898cfeea8",
     "test_suite": {
-      "count": 761,
+      "count": 816,
       "result": "OK"
     },
     "test_suite_exit": 0,

@@ -58,10 +58,10 @@ For live check counts, test counts, guard counts, and raw-byte digests, run
 | S3 — WPBT, firmware CVEs, WDAC coverage, WinRE | Read-only audits implemented; §8 S3 EXIT MET (5/5 sub-clauses verified by `tools/s3_exit.py` + V-115) | [`docs/S3-COVERAGE.md`](docs/S3-COVERAGE.md) | L0 (unrun on Windows) |
 | S10 — Secure Boot 2011→2023 trust-chain currency | Read-only servicing-key & `System`/`TPM-WMI` event-log audit implemented; §8 S10 EXIT MET | [`docs/S2-COVERAGE.md`](docs/S2-COVERAGE.md) (`S10-01`, `S10-02`) | L0 (unrun on Windows) |
 | S4 — BIOS auth, vendor interfaces, TPM, BitLocker safety | Read-only BitLocker-first protector audit, 48-digit redaction, TPM ownership (`OwnerAuth` redaction), DFCI lock & OEM BIOS WMI audit implemented (`Implemented = $true`, `Mutating = $false`); §8 S4 EXIT MET | `MAINTENANCE.md`, `tests/test_bitlocker_safety.py`, `tests/test_s4_hardware_safety.py` | L0 (unrun on Windows) |
-| S5 — Network containment (NRPT, DoH/DoT/DoQ, DRS) | 6 emittable L2-backed NRPT rules (`BR-001`, `BR-004`–`BR-008`) + read-only OS/Edge/Chrome DoH & port 853 audit/plan (`DoHPolicy=1` Prohibit, never `3` Require); §8 S5 EXIT READY | [`docs/RUNBOOK-LAB.md`](docs/RUNBOOK-LAB.md) (`NOT RUN`) | L0 |
+| S5 — Network containment (NRPT, DoH/DoT/DoQ, DRS) | 7 emittable L2-backed NRPT rules (`BR-001`, `BR-004`–`BR-009`, incl. `*.trouter.communications.svc.cloud.microsoft` Intune push containment with Teams/Remote Help collateral disclosure) + read-only OS/Edge/Chrome DoH & port 853 audit/plan (`DoHPolicy=1` Prohibit, never `3` Require); §8 S5 EXIT READY | [`docs/RUNBOOK-LAB.md`](docs/RUNBOOK-LAB.md) (`NOT RUN`) | L0 |
 | S6 — Persistent watch, post-reboot evidence | **§8 S6 EXIT READY (L0 on Linux)**: read-only post-reboot evidence diff across all S6 channels with hash-chained S7 baseline verification (`Get-S6BaselineFromJournal`, fail-closed on tampered chain), L2 rogue-device pattern matcher + `-ExtraPatterns`, opt-in bounded watch plan & `Test-WatchTaskSymmetry` (`Implemented = $true`, `Mutating = $false`) | `MAINTENANCE.md`, `tests/test_s6_watch.py` | L0 (unrun on Windows) |
-| S7 — Mutation journals, hash chain, installation binding | Journal & chain verification implemented; store rollback gated | `tools/journal.py` | L1 |
-| S8 — Static checks, isolated harnesses | Canonical validator + Python unit test suite | `tools/validate.py`, `tests/` | L2 (Linux only) |
+| S7 — Mutation journals, hash chain, installation binding | Journal, hash chain, fail-closed 4-axis `Test-JournalInstallationBinding`, and byte-identical multi-store disposable rollback symmetry verified; store writes gated; §8 S7 EXIT READY | `tools/journal.py`, `tests/test_s7_rollback.py` | L1 |
+| S8 — Static checks, isolated harnesses | Canonical validator, Python unit suite, `STABLE` playbook compaction (`tools/playbook.py`), machine-derived SITREP (`tools/sitrep.py`), and Linux CI zero-step gate (`.github/workflows/ci.yml`) | `tools/validate.py`, `tests/`, `tools/sitrep.py` | L2 (Linux only) |
 | Companion actions (cloud / OEM / BIOS) | Out of scope for local code; human-executed | [`docs/COMPANION-ACTIONS.md`](docs/COMPANION-ACTIONS.md) | Documented |
 
 ### What a negative Device Link result actually means
@@ -236,6 +236,24 @@ provisioning VLAN. All are companion actions; this tool changes no boot setting.
   absence at `C:\Windows\System32\Recovery` is the healthy state on a registered
   device; `ReAgent.xml` is reported as historical state only, and the PoC is
   restricted by test to `reagentc /info` (never `/disable`).
+- **Lap 6 & Lap 7 containment, firmware, and identity-eviction currency (`MC1509780`,
+  `BR-009`, `R-0080`, `R-0083`–`R-0086`, `docs/COMPANION-ACTIONS.md` §13–§15):**
+  `MC1509780` (`R-0081`) retires `EnterpriseEnrollment.<domain>` CNAME
+  auto-discovery for Windows MDM-only enrollment on January 15, 2027, while
+  manual `discovery.svc` enrollment and Entra/hybrid join remain active —
+  `BR-001`..`BR-008` blocking remains required both before and after that date.
+  `BR-009` (`R-0082`) adds opt-in NRPT containment for
+  `*.trouter.communications.svc.cloud.microsoft` (Intune push channel for
+  immediate Device actions, Win32 apps, PowerShell scripts, and Remediations)
+  with explicit Microsoft Teams and Remote Help collateral disclosure, verified
+  in `docs/RUNBOOK-LAB.md` via concrete hostnames logged in
+  `NotificationInfra.log` alongside full 7-rule `AntiTenant-BR-*` T10 rollback.
+  Corroborated `R-0080` (`468` rogue devices) and `GhostCode` (`R-0086`,
+  Intune enrollment surviving token revocation) confirm rogue-device deletion
+  must precede `revokeSignInSessions` and credential rotation; `R-0083`
+  (`KB5016061` Event `1032`) and `R-0084` (`AADSTS530036` cloud protocol
+  tracking) remain current alongside `CVE-2026-97631` (NOT in CISA KEV
+  `2026.11.30`, `R-0085`).
 
 ### Validation reality and VM-vs-physical split
 

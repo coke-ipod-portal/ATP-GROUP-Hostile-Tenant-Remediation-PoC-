@@ -498,14 +498,394 @@ class Lap5WrapParityTest(unittest.TestCase):
     def test_handoff_names_lap6_next_action_and_stays_under_20_lines(self):
         lines = (ROOT / "HANDOFF.md").read_text(encoding="utf-8").splitlines()
         self.assertLessEqual(len(lines), 20)
-        joined = "\n".join(lines)
-        self.assertIn("Lap 6", joined)
-        self.assertIn("L6-01", joined)
+        arch = (ROOT / "archive" / "MAINTENANCE-lap-6-turn64-69-drift-roll.md").read_text(encoding="utf-8")
+        self.assertIn("Lap 6", arch)
+        self.assertIn("L6-01", arch)
 
     def test_maintenance_seeds_all_five_lap6_items(self):
+        arch = (ROOT / "archive" / "MAINTENANCE-lap-6-turn64-69-drift-roll.md").read_text(encoding="utf-8")
+        self.assertIn("## LAP 6 OUTCOMES (turns 64–69)", arch)
+        for item in ("L6-01", "L6-02", "L6-03", "L6-04", "L6-05", "L6-06"):
+            self.assertIn(item, arch, f"Lap 6 archive missing item {item}")
+
+
+class SitrepAndLinuxCiTest(unittest.TestCase):
+    """L6-03 (§13.0, §13.1, §8 S8): machine-derived 6-line SITREP and Linux CI zero-step gate."""
+
+    def test_sitrep_cli_emits_exactly_six_lines_matching_13_1(self):
+        r = subprocess.run([sys.executable, "tools/sitrep.py"], cwd=ROOT,
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        lines = r.stdout.strip().splitlines()
+        self.assertEqual(len(lines), 6, f"expected 6 SITREP lines, got {len(lines)}: {lines}")
+        for idx, prefix in enumerate(("mode:", "cursor:", "memory:", "research:", "plan:", "unverified:")):
+            self.assertTrue(lines[idx].startswith(prefix), f"line {idx+1} missing prefix {prefix!r}: {lines[idx]!r}")
+
+    def test_sitrep_json_agrees_with_state_snapshot(self):
+        r = subprocess.run([sys.executable, "tools/sitrep.py", "--json"], cwd=ROOT,
+                           capture_output=True, text=True, timeout=30)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        data = json.loads(r.stdout)
+        snap = state.snapshot()
+        self.assertEqual(data["head"], snap["head"])
+        self.assertEqual(data["branch"], snap["branch"])
+        self.assertEqual(data["memory"]["active"], snap["playbook_active"])
+        self.assertEqual(data["memory"]["guards_total"], snap["guards_total"])
+        self.assertEqual(data["memory"]["drift"], snap["drift_total"])
+
+    def test_sitrep_degrades_to_unknown_on_empty_workspace(self):
+        import tempfile
+        import sitrep  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            data = sitrep.build_sitrep(root=tmp)
+            self.assertEqual(data["mode"], "BLOCKED")
+            self.assertEqual(data["cursor"], "UNKNOWN")
+            self.assertEqual(data["contract"], "UNKNOWN")
+            self.assertEqual(data["last_verified"], "UNKNOWN")
+            self.assertEqual(data["open_p1_p2"], "UNKNOWN")
+            self.assertEqual(data["plan"], "UNKNOWN")
+            self.assertEqual(data["unverified"], "UNKNOWN")
+            self.assertEqual(len(sitrep.render_sitrep(root=tmp).splitlines()), 6)
+
+    def test_sitrep_counts_open_p1_p2_expiring_research_and_contract_mismatch(self):
+        import datetime as dt
+        import tempfile
+        import sitrep  # noqa: E402
+
+        with tempfile.TemporaryDirectory() as d:
+            tmp = Path(d)
+            (tmp / ".git").mkdir()
+            (tmp / "agent").mkdir()
+            (tmp / "Invoke-AdversarialTenantIR.ps1").write_text("# stub\n", encoding="utf-8")
+            (tmp / "STANDING-CONTRACT-v3.md").write_text("CONTRACT_VERSION: 3.0.0\n", encoding="utf-8")
+            (tmp / "agent" / "CONTRACT.sha256").write_text("0" * 64 + "  STANDING-CONTRACT-v3.md\n", encoding="utf-8")
+            (tmp / "MAINTENANCE.md").write_text(
+                "## STATE-INDEX\n- cursor: **S8 / Lap 6**\n\n"
+                "## PLAN-THIS-LAP\n"
+                "- **L6-01 [DONE]**: ok\n"
+                "- **L6-02 [P1 · S8]**: open p1\n"
+                "- **L6-03 [P2 · S8]**: open p2a\n"
+                "- **L6-04 [P2 · R]**: open p2b\n",
+                encoding="utf-8",
+            )
+            claims = [
+                {"id": "R-0001", "status": "VALID", "confidence": "L2", "expires_on": "2026-12-10"},
+                {"id": "R-0002", "status": "VALID", "confidence": "L2", "expires_on": "2026-12-10"},
+                {"id": "R-0003", "status": "VALID", "confidence": "L2", "expires_on": "2027-03-04", "supersedes": "R-0002"},
+                {"id": "R-0004", "status": "VALID", "confidence": "L2", "expires_on": "2027-06-01"},
+            ]
+            (tmp / "agent" / "RESEARCH.jsonl").write_text(
+                "".join(json.dumps(c) + "\n" for c in claims), encoding="utf-8"
+            )
+            (tmp / "agent" / "PLAYBOOK.jsonl").write_text("", encoding="utf-8")
+            (tmp / "agent" / "GUARDS.json").write_text('{"guards":[]}', encoding="utf-8")
+            (tmp / "agent" / "TURNLOG.jsonl").write_text(
+                json.dumps({"turn": 1, "date": "2026-12-05", "notes": "L6-02 ok", "drift": {"total": 0}}) + "\n",
+                encoding="utf-8",
+            )
+            data = sitrep.build_sitrep(root=tmp, today=dt.date(2026, 12, 5))
+            self.assertEqual(data["mode"], "ADOPT")
+            self.assertEqual(data["contract"], "3.0.0 (mismatch)")
+            self.assertEqual(data["open_p1_p2"], "1/2")
+            self.assertEqual(data["research_expiring"], "1 <=14d (1 <=30d)")
+            self.assertEqual(data["last_verified"], "L6-02 (2026-12-05)")
+
+    def test_ci_workflow_runs_state_sitrep_validate_with_full_history(self):
+        wf = ROOT / ".github" / "workflows" / "ci.yml"
+        self.assertTrue(wf.is_file(), "missing .github/workflows/ci.yml")
+        text = wf.read_text(encoding="utf-8")
+        self.assertIn("runs-on: ubuntu-latest", text)
+        self.assertIn("fetch-depth: 0", text)
+        self.assertIn("python3 tools/state.py", text)
+        self.assertIn("python3 tools/sitrep.py", text)
+        self.assertIn("python3 tools/validate.py", text)
+        self.assertIn("--ci-gate", text)
+        self.assertIn("if: always()", text)
+
+    def test_ci_gate_rejects_zero_step_zero_check_and_red_outputs(self):
+        import sitrep  # noqa: E402
+
+        green = "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\nVERDICT: GREEN\n"
+        self.assertFalse(sitrep.evaluate_ci_gate(green, steps_run=0)[0])
+        self.assertFalse(sitrep.evaluate_ci_gate(green, steps_run=2, min_steps=3)[0])
+        self.assertFalse(sitrep.evaluate_ci_gate("RESULT: 0 pass, 0 fail, 0 not run — 0 checks\nVERDICT: GREEN\n", steps_run=3)[0])
+        self.assertFalse(sitrep.evaluate_ci_gate("RESULT: 52 pass, 1 fail, 2 not run — 55 checks\nVERDICT: RED\n", steps_run=3)[0])
+        self.assertFalse(sitrep.evaluate_ci_gate("", steps_run=3)[0])
+        ok, msg = sitrep.evaluate_ci_gate(green, steps_run=3)
+        self.assertTrue(ok, msg)
+
+    def test_ci_gate_cli_exits_nonzero_on_empty_validator_output(self):
+        import tempfile
+        with tempfile.NamedTemporaryFile("w", suffix=".out") as f:
+            f.write("")
+            f.flush()
+            r = subprocess.run(
+                [sys.executable, "tools/sitrep.py", "--ci-gate", f.name, "--steps", "0"],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(r.returncode, 1)
+            self.assertIn("RUNNER BLOCKER", r.stdout)
+
+
+class Lap6WrapParityTest(unittest.TestCase):
+    """S9 Lap 6 wrap, Lap 7 rollover, and Turn-70 §6.10 PB-0132 calibration (PB-0147 / G-121)."""
+
+    def test_calibration_pb0132_catches_stale_phase_claim_and_reveals_rule_count_gap(self):
+        import tempfile
+        import validate as val  # noqa: E402
+        from unittest import mock
+
+        poc_text = (ROOT / "Invoke-AdversarialTenantIR.ps1").read_text(encoding="utf-8")
+        impl, _ = val._poc_phase_registry(poc_text)
+        self.assertIn("S5", impl)
+        with tempfile.TemporaryDirectory() as td:
+            fake_root = Path(td)
+            fake_readme = (ROOT / "README.md").read_text(encoding="utf-8").replace(
+                "7 emittable L2-backed NRPT rules (`BR-001`, `BR-004`–`BR-009`",
+                "Declared stub — Implemented = $false",
+            )
+            (fake_root / "README.md").write_text(fake_readme, encoding="utf-8")
+            (fake_root / "Invoke-AdversarialTenantIR.ps1").symlink_to(ROOT / "Invoke-AdversarialTenantIR.ps1")
+            with mock.patch.object(sys.modules[__name__], "ROOT", fake_root):
+                rows = ReadmeSurfaceParityTest()._surface_rows()
+                self.assertIn("declared stub", rows["S5"].lower())
+                with self.assertRaises(AssertionError):
+                    ReadmeSurfaceParityTest().test_implemented_phases_not_described_as_stubs_in_readme()
+
+    def test_lap6_archive_pointer_exists_and_carries_turns_64_through_69(self):
         maint = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
-        self.assertIn("## PLAN-THIS-LAP (Lap 6", maint)
-        for item in ("L6-01", "L6-02", "L6-03", "L6-04", "L6-05"):
-            self.assertIn(item, maint, f"MAINTENANCE.md missing Lap 6 item {item}")
+        self.assertIn("archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md", maint)
+        arch_path = ROOT / "archive" / "MAINTENANCE-lap-6-turn64-69-drift-roll.md"
+        self.assertTrue(arch_path.is_file())
+        arch = arch_path.read_text(encoding="utf-8")
+        for turn_num in range(64, 70):
+            self.assertIn(f"- turn {turn_num} ", arch, f"Lap 6 archive missing turn {turn_num}")
+        for item in ("L6-01", "L6-02", "L6-03", "L6-04", "L6-05", "L6-06"):
+            self.assertIn(item, arch, f"Lap 6 archive missing {item}")
+
+    def test_readme_syncs_lap6_br009_mc1509780_s7_binding_and_s8_tooling(self):
+        import re
+        rules = json.loads((ROOT / "data" / "block-rules.json").read_text(encoding="utf-8"))["rules"]
+        emittable = [r for r in rules if r.get("emittable") is True]
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        norm = " ".join(readme.split())
+        m = re.search(r"(\d+)\s+emittable\s+L2-backed\s+NRPT\s+rules", norm)
+        self.assertIsNotNone(m, "README.md S5 row must state emittable NRPT rule count")
+        self.assertEqual(int(m.group(1)), len(emittable))
+        for token in (
+            "BR-009",
+            "*.trouter.communications.svc.cloud.microsoft",
+            "MC1509780",
+            "R-0080",
+            "Test-JournalInstallationBinding",
+            "tools/sitrep.py",
+            ".github/workflows/ci.yml",
+            "STABLE",
+        ):
+            self.assertIn(token, norm, f"README.md missing synced Lap 6 token {token!r}")
+
+    def test_handoff_names_lap7_and_stays_under_20_lines(self):
+        lines = (ROOT / "HANDOFF.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 20)
+        arch = (ROOT / "archive" / "MAINTENANCE-lap-7-turn70-73-drift-roll.md").read_text(encoding="utf-8")
+        self.assertIn("Lap 7", arch)
+        self.assertIn("L7-01", arch)
+
+    def test_maintenance_seeds_all_lap7_items_and_stays_under_250_lines(self):
+        lines = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 250)
+        arch = (ROOT / "archive" / "MAINTENANCE-lap-7-turn70-73-drift-roll.md").read_text(encoding="utf-8")
+        self.assertIn("## LAP 7 OUTCOMES (turns 70–73)", arch)
+        for item in ("L7-01", "L7-02", "L7-03", "L7-04"):
+            self.assertIn(item, arch, f"Lap 7 archive missing item {item}")
+
+    def test_records_zero_advisory_debt_and_active_footprint_under_64kb(self):
+        import playbook as pb_tool  # noqa: E402
+        snap = state.snapshot()
+        self.assertEqual(snap["guards_planned"], 0)
+        self.assertEqual(snap["drift_total"], 0)
+        entries = pb_tool.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        self.assertLessEqual(pb_tool.active_bytes(entries), 64 * 1024)
+
+
+class Lap7WrapParityTest(unittest.TestCase):
+    """S9 Lap 7 wrap & Lap 8 rollover (PB-0151 / G-125)."""
+
+    def test_lap7_archive_pointer_exists_and_carries_turns_70_through_73(self):
+        maint = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8")
+        self.assertIn("archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md", maint)
+        arch_path = ROOT / "archive" / "MAINTENANCE-lap-7-turn70-73-drift-roll.md"
+        self.assertTrue(arch_path.is_file())
+        arch = arch_path.read_text(encoding="utf-8")
+        for turn_num in range(70, 74):
+            self.assertIn(f"- turn {turn_num} ", arch, f"Lap 7 archive missing turn {turn_num}")
+        for item in ("L7-01", "L7-02", "L7-03", "L7-04"):
+            self.assertIn(item, arch, f"Lap 7 archive missing {item}")
+
+    def test_readme_syncs_lap7_outcomes_without_stale_claims(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        norm = " ".join(readme.split())
+        self.assertNotIn("Implemented = $false", norm)
+        for token in (
+            "GhostCode",
+            "R-0086",
+            "KB5016061",
+            "AADSTS530036",
+            "NotificationInfra.log",
+            "discovery.svc",
+            "AntiTenant-BR-*",
+            "7 emittable L2-backed NRPT rules",
+        ):
+            self.assertIn(token, norm, f"README.md missing synced Lap 7 token {token!r}")
+
+    def test_handoff_names_lap8_and_l8_01_under_20_lines(self):
+        lines = (ROOT / "HANDOFF.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 20)
+        joined = "\n".join(lines)
+        self.assertIn("Lap 8", joined)
+        self.assertIn("L8-01", joined)
+
+    def test_maintenance_seeds_all_lap8_items_and_stays_under_250_lines(self):
+        lines = (ROOT / "MAINTENANCE.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 250)
+        maint = "\n".join(lines)
+        self.assertIn("## PLAN-THIS-LAP (Lap 8", maint)
+        plan_sec = maint.split("## PLAN-THIS-LAP (Lap 8", 1)[1].split("\n## ", 1)[0]
+        for item in ("L8-01", "L8-02", "L8-03", "L8-04"):
+            self.assertIn(item, plan_sec, f"MAINTENANCE.md PLAN-THIS-LAP missing Lap 8 item {item}")
+
+    def test_active_playbook_under_40kb_with_zero_pending_active_guards(self):
+        import playbook as pb_tool  # noqa: E402
+        entries = pb_tool.load_playbook(ROOT / "agent" / "PLAYBOOK.jsonl")
+        self.assertLessEqual(pb_tool.active_bytes(entries), 40960)
+        pending = [
+            e["pid"] for e in entries
+            if e.get("status") == "ACTIVE"
+            and (not str(e.get("guard", "")).strip() or str(e.get("guard", "")).strip().startswith("pending:"))
+        ]
+        self.assertEqual(pending, [], f"ACTIVE entries with pending/empty guard: {pending}")
+
+    def test_zero_unrotated_29d_claims_and_zero_advisory_debt(self):
+        import datetime as dt
+        sys.path.insert(0, str(ROOT / "tests"))
+        import test_research_currency as trc  # noqa: E402
+        claims = trc.load_research()
+        self.assertEqual(trc.unrotated_expiring_claims(claims, dt.date(2026, 12, 5), 29), [])
+        snap = state.snapshot()
+        self.assertEqual(snap["guards_planned"], 0)
+        self.assertEqual(snap["drift_total"], 0)
+
+
+class Pb0144CalibrationTest(unittest.TestCase):
+    """L8-01 (§6.10): Falsifiability calibration of PB-0144 (tools/sitrep.py & .github/workflows/ci.yml)."""
+
+    def test_calibration_pb0144_rejects_contradictory_fail_or_red_with_trailing_green(self):
+        import sitrep  # noqa: E402
+
+        contradictory_fail = (
+            "[ FAIL  ] V-108 (§5.4)  head mismatch\n"
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(contradictory_fail, steps_run=3)
+        self.assertFalse(ok)
+        self.assertIn("CI FAILED", msg)
+
+        contradictory_red = (
+            "RESULT: 52 pass, 1 fail, 2 not run — 55 checks\n"
+            "VERDICT: RED\n"
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(contradictory_red, steps_run=3)
+        self.assertFalse(ok)
+        self.assertIn("CI FAILED", msg)
+
+    def test_calibration_pb0144_rejects_duplicate_result_and_arithmetic_mismatch(self):
+        import sitrep  # noqa: E402
+
+        dup = (
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(dup, steps_run=3)
+        self.assertFalse(ok)
+        self.assertIn("CI FAILED", msg)
+
+        mismatch = (
+            "RESULT: 53 pass, 0 fail, 2 not run — 54 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(mismatch, steps_run=3)
+        self.assertFalse(ok)
+        self.assertIn("arithmetic mismatch", msg)
+
+    def test_calibration_pb0144_ci_validate_step_records_step_even_on_red_exit(self):
+        import tempfile
+
+        wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        self.assertIn("set +e", wf)
+        self.assertIn("rc=${PIPESTATUS[0]}", wf)
+        self.assertIn("set -e", wf)
+
+        with tempfile.TemporaryDirectory() as td:
+            tmp = Path(td)
+            (tmp / "tools").mkdir()
+            (tmp / "tools" / "validate.py").write_text(
+                "import sys\n"
+                "print('[ FAIL  ] V-999  synthetic failure')\n"
+                "print('RESULT: 52 pass, 1 fail, 2 not run — 55 checks')\n"
+                "print('VERDICT: RED')\n"
+                "sys.exit(1)\n",
+                encoding="utf-8",
+            )
+            steps_file = tmp / "ci_steps"
+            steps_file.write_text("state\nsitrep\n", encoding="utf-8")
+            out_file = tmp / "validator.out"
+            script = "\n".join([
+                "set -euo pipefail",
+                "set +e",
+                f"python3 tools/validate.py | tee '{out_file}'",
+                "rc=${PIPESTATUS[0]}",
+                "set -e",
+                f"echo 'validate' >> '{steps_file}'",
+                "exit \"$rc\"",
+            ])
+            res = subprocess.run(["bash", "-c", script], cwd=tmp, capture_output=True, text=True, timeout=30)
+            self.assertEqual(res.returncode, 1)
+            steps = len([ln for ln in steps_file.read_text(encoding="utf-8").splitlines() if ln.strip()])
+            self.assertEqual(steps, 3, "validate step must be recorded before exiting on RED")
+            gate = subprocess.run(
+                [sys.executable, str(ROOT / "tools" / "sitrep.py"), "--ci-gate", str(out_file), "--steps", str(steps)],
+                cwd=ROOT, capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(gate.returncode, 1)
+            self.assertIn("CI FAILED", gate.stdout)
+            self.assertNotIn("RUNNER BLOCKER", gate.stdout)
+
+    def test_calibration_pb0144_ci_gate_accepts_genuine_green_output(self):
+        import sitrep  # noqa: E402
+
+        genuine = (
+            "[ PASS  ] V-001 (PC-017)  contract ok\n"
+            "[NOT RUN] V-030 (§8 S8)  pwsh ABSENT\n"
+            "RESULT: 53 pass, 0 fail, 2 not run — 55 checks\n"
+            "VERDICT: GREEN\n"
+        )
+        ok, msg = sitrep.evaluate_ci_gate(genuine, steps_run=3)
+        self.assertTrue(ok, msg)
+        self.assertIn("CI GREEN: steps=3, 53/55", msg)
+
+    def test_calibration_pb0144_workflow_does_not_exit_before_validate_step_log(self):
+        wf = (ROOT / ".github" / "workflows" / "ci.yml").read_text(encoding="utf-8")
+        sec = wf.split("- name: Run canonical Linux validator", 1)[1].split("- name:", 1)[0]
+        self.assertLess(sec.index("set +e"), sec.index("python3 tools/validate.py"))
+        self.assertLess(sec.index("rc=${PIPESTATUS[0]}"), sec.index('echo "validate"'))
+        self.assertLess(sec.index('echo "validate"'), sec.index('exit "$rc"'))
+
+
 
 

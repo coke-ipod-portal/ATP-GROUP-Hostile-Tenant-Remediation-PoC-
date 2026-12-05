@@ -1,0 +1,51 @@
+{
+  "turn": "T-72",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0149",
+        "sig": "l7_02_lap4_stable_compaction_and_g016_pending_resolution_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S1", "S2", "S5", "S8"],
+        "severity": "MEDIUM",
+        "status": "ACTIVE",
+        "trigger": "Auditing ACTIVE playbook footprint against the 64 KB §5 cap or checking for stale pending:GUARD-* tags on entries whose guards already pass",
+        "wrong_assumption": "Pending guard labels like pending:GUARD-0016 mean G-016 is unimplemented, or Lap 3-4 guarded entries must stay ACTIVE indefinitely above 50 KB",
+        "root_cause": "PB-0006 retained pending:GUARD-0016 even after G-016 (V-101 phase-switch coverage) passed, and 10 replay-clean Lap 3-4 guarded entries (PB-0120, PB-0122, PB-0124..PB-0131) remained ACTIVE after >=3 green laps",
+        "correction": "Supersede PB-0006 with G-016-linked PB-0149, STABILIZE the 10 replay-clean guarded Lap 3-4 entries without touching <3-lap entries, enforce zero pending: guards on ACTIVE entries, and keep ACTIVE <= 40 KB in Lap4CompactionAndPendingGuardAuditTest",
+        "oracle": "python3 -m unittest tests/test_playbook.py -v exits 0 (Lap4CompactionAndPendingGuardAuditTest 5 tests, 5/5 mutation) and python3 tools/validate.py exits 0 GREEN",
+        "guard": "G-123: tests/test_playbook.py::Lap4CompactionAndPendingGuardAuditTest",
+        "src": ["§5", "§6.5", "§6.10"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": "PB-0006"
+      }
+    },
+    {
+      "op": "SUPERSEDE",
+      "old": "PB-0006",
+      "new": "PB-0149"
+    },
+    {
+      "op": "STABILIZE",
+      "pids": [
+        "PB-0120",
+        "PB-0122",
+        "PB-0124",
+        "PB-0125",
+        "PB-0126",
+        "PB-0127",
+        "PB-0128",
+        "PB-0129",
+        "PB-0130",
+        "PB-0131"
+      ],
+      "reason": "L7-02 §6.5 compaction: replay-clean guarded Lap 3-4 entries verified green across >=3 consecutive laps (Lap 4-7) with PASSING guards in GUARDS.json"
+    }
+  ]
+}
