@@ -56,8 +56,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     reversible vs irreversible `-WhatIf` split, and byte-identical multi-store
     newest-first disposable rollback symmetry verified in
     `tests/test_s7_rollback.py`, 8/8 mutation; Windows store writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 779 tests OK; 122 guards all
-    PASSING; playbook `ACTIVE` 34 entries / 48.6 KB <= 64 KB cap with 112
+  - **S8**: Strong (`tools/validate.py` 55 checks; 781 tests OK; 123 guards all
+    PASSING; playbook `ACTIVE` 35 entries / 49.8 KB <= 64 KB cap with 112
     `STABLE` guarded entries; Linux CI `validate.yml` with zero-step guard +
     `tools/sitrep.py` machine-derived SITREP; `pwsh` and
     `tree-sitter-powershell` absent in sandbox).
@@ -162,6 +162,11 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 72 (2026-12-05Tae0000, ADOPT / S9): **drift 0** — all components zero
+  (`L7-03` Pre-Lab Convergence & §6.10 Calibration: falsifiability-tested
+  `PB-0144` and §11.2/§16.2 convergence invariants in
+  `ConvergenceCalibrationTest` +2 -> 781, `PB-0148`, `G-122` 123 guards
+  PASSING, `records.json` regenerated; ready for human `L7-04` lab phase)
 - turn 71 (2026-12-05Tad0000, ADOPT / S9): **drift 0** — all components zero
   (`L7-02` Companion Actions Parity: verified `docs/COMPANION-ACTIONS.md`
   against §17.3 9-row matrix, added `CompanionActionsParityTest` +2 -> 779,

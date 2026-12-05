@@ -925,6 +925,14 @@
       "status": "PASSING",
       "file": "tests/test_sitrep.py",
       "symbol": "CompanionActionsParityTest"
+    },
+    {
+      "id": "G-122",
+      "pid": "PB-0148",
+      "clause": "§6.10",
+      "status": "PASSING",
+      "file": "tests/test_sitrep.py",
+      "symbol": "ConvergenceCalibrationTest"
     }
   ],
   "version": 1

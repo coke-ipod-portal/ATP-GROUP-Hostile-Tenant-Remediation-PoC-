@@ -8,6 +8,15 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 72 — Lap 7 `L7-03` Pre-Lab Convergence & §6.10 Calibration)
+- **Pre-lab convergence & §6.10 calibration guard (`tests/test_sitrep.py`).**
+  Falsifiability-tested `PB-0144` (`tools/sitrep.py --json` turn-local
+  `UNKNOWN` invariants) and §11.2/§16.2 convergence (`drift_total == 0`,
+  `guards_failing == 0`, `guards_planned == 0`) in
+  `ConvergenceCalibrationTest` (+2 -> **781 tests OK**), `PB-0148`, and
+  `G-122` (123 guards PASSING); logged turn 72 (`drift: 0`) and regenerated
+  `validation/records.json`.
+
 ### Added (turn 71 — Lap 7 `L7-02` Companion Actions Parity per §17.3)
 - **Companion actions matrix parity guard (`tests/test_sitrep.py`, `docs/COMPANION-ACTIONS.md`).**
   Verified `docs/COMPANION-ACTIONS.md` against §17.3 (9-row matrix + ordering

@@ -1,0 +1,30 @@
+{
+  "turn": "72",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0148",
+        "sig": "s9_l7_03_pre_lab_convergence_calibration_v1",
+        "kind": "STRATEGY",
+        "scope": ["S9", "S8"],
+        "severity": "MED",
+        "status": "ACTIVE",
+        "trigger": "Turn-72 §6.10 falsifiability calibration and §11.2 pre-lab convergence check",
+        "wrong_assumption": "Assuming §16.2 convergence and §6.10 calibration hold without an executable test",
+        "root_cause": "Pre-lab convergence (drift=0, guards_fail=0, guards_planned=0) and PB-0144 turn-local UNKNOWN invariants must be continuously verified by an executable guard",
+        "correction": "Falsifiability-test PB-0144 and §11.2/§16.2 convergence invariants in ConvergenceCalibrationTest (G-122)",
+        "oracle": "python3 -m unittest tests.test_sitrep.ConvergenceCalibrationTest -v",
+        "guard": "tests/test_sitrep.py::ConvergenceCalibrationTest",
+        "src": [],
+        "helpful": 1,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

@@ -166,5 +166,33 @@ class CompanionActionsParityTest(unittest.TestCase):
         self.assertIn("BitLocker escrow verification", ca)
 
 
+class ConvergenceCalibrationTest(unittest.TestCase):
+    def test_pb0144_calibration_sitrep_reports_unknown_for_turn_local_fields(self):
+        proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "sitrep.py"), "--json"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        data = json.loads(proc.stdout)
+        self.assertEqual(data["watchlist"], "UNKNOWN")
+        self.assertEqual(data["searches_left"], "UNKNOWN")
+        self.assertEqual(data["budget"], "UNKNOWN")
+
+    def test_pre_lab_convergence_invariants_hold(self):
+        state_proc = subprocess.run(
+            [sys.executable, str(ROOT / "tools" / "state.py"), "json"],
+            cwd=str(ROOT),
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        snap = json.loads(state_proc.stdout)
+        self.assertEqual(snap["drift_total"], 0)
+        self.assertEqual(snap["guards_failing"], 0)
+        self.assertEqual(snap["guards_planned"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()
