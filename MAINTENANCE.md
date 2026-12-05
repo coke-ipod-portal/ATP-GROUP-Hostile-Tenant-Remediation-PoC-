@@ -10,11 +10,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
 - `agent/TURNLOG.jsonl` — `turn, mode, predicted, observed, verdict, retrieved[], drift{}, notes` (§4.5, §6.9)
 
 ## STATE-INDEX
-- cursor: **S8 / Lap 6** (**`L6-04` Lap 6 R-Cycle DONE (turn 68)**; `L6-03` S8
-  Linux CI & Machine-Derived SITREP turn 67; `L6-02` S8 Playbook `STABLE`
-  Compaction turn 66; `L6-01` S7 EXIT READY & Turn-65 §6.10 calibration turn 65;
-  S9 Lap 5 wrap turn 64; S1/S3/S10/S4/S9 EXIT MET; S2/S5/S6/S7 EXIT READY;
-  next: **`L6-05` S9 Lap 6 Wrap & Lap 7 Rollover**).
+- cursor: **S9 / Lap 7** (**`L6-05` S9 Lap 6 Wrap & Lap 7 Rollover DONE (turn 69)**;
+  `L6-04` Lap 6 R-Cycle turn 68; `L6-03` S8 Linux CI & Machine-Derived SITREP
+  turn 67; `L6-02` S8 Playbook `STABLE` Compaction turn 66; `L6-01` S7 EXIT
+  READY & Turn-65 §6.10 calibration turn 65; S1/S3/S10/S4/S9 EXIT MET;
+  S2/S5/S6/S7 EXIT READY; next: **`L7-01` Lab-Readiness & Runbook Parity**).
 - contract: 3.0.0, hash match (`3ba5da65…`).
 - surface status:
   - **S1**: EXIT MET (19 rows, **0 lack a test**, every row has a detector; S1-07
@@ -162,6 +162,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 69 (2026-12-05Tab0000, ADOPT / S9): **drift 0** — all components zero
+  (`L6-05` S9 Lap 6 Wrap & Lap 7 Rollover: synchronized `MAINTENANCE.md`,
+  `HANDOFF.md`, `CHANGELOG.md`, `validation/records.json`; seeded Lap 7
+  `L7-01`..`L7-04`; 775 tests OK, 120 guards PASSING, 53/0/2 GREEN)
 - turn 68 (2026-12-05Taa0000, ADOPT / R): **drift 0** — all components zero
   (`L6-04` Lap 6 R-Cycle: rotated 2027-01-03 8-claim cohort to 2027-01-04,
   recorded `R-0076` L2 [MC1509780, Learn Intune endpoints, Huntress/Howler Cell],

@@ -8,6 +8,12 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 69 — Lap 6 `L6-05` S9 Lap 6 Wrap & Lap 7 Rollover per §8 S9)
+- **S9 Lap 6 wrap & Lap 7 rollover (`MAINTENANCE.md`, `HANDOFF.md`, `CHANGELOG.md`, `validation/records.json`).**
+  Closed Lap 6 (`L6-01`..`L6-05`) with 775 tests OK, 120 guards PASSING, 32
+  `ACTIVE` / 112 `STABLE` playbook entries, and `drift: 0`; rolled cursor to
+  `S9 / Lap 7` and seeded `L7-01` (Lab-Readiness & Runbook Parity).
+
 ### Added (turn 68 — Lap 6 `L6-04` R-Cycle per §7.4)
 - **Lap 6 R-Cycle & 30-day cohort rotation (`agent/RESEARCH.jsonl`, `tests/test_sitrep.py`, `tests/test_research_currency.py`).**
   Rotated the 8-claim `2027-01-03` cohort (`R-0043`, `R-0047`, `R-0048`, `R-0060`,
