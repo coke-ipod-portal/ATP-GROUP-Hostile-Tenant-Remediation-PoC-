@@ -1,0 +1,38 @@
+name: validate
+on:
+  push:
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  linux-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Derived state
+        id: state
+        run: python3 tools/state.py
+      - name: Canonical validator
+        id: validator
+        run: |
+          set -euo pipefail
+          python3 tools/validate.py | tee validator.log
+          test -s validator.log
+          grep -q "RESULT:" validator.log
+          grep -q "VERDICT: GREEN" validator.log
+      - name: Unit tests
+        id: tests
+        run: python3 -m unittest discover -s tests
+      - name: Zero-step guard
+        if: always()
+        run: |
+          set -euo pipefail
+          test "${{ steps.state.outcome }}" = "success"
+          test "${{ steps.validator.outcome }}" = "success"
+          test "${{ steps.tests.outcome }}" = "success"
+          echo "zero-step guard: all 3 validation steps succeeded"

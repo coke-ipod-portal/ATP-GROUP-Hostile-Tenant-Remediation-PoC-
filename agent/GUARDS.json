@@ -894,6 +894,13 @@
       "status": "PASSING",
       "clause": "§6.5 / §5.3 / L6-02 — STABILIZE/REACTIVATE fail-closed lifecycle, retrieve exclusion of STABLE, and <=64 KB ACTIVE footprint without deleting entries",
       "where": "tests/test_playbook.py::StableCompactionTest"
+    },
+    {
+      "id": "G-118",
+      "pid": "PB-0144",
+      "status": "PASSING",
+      "clause": "§8 S8 / §13.0 / L6-03 — Linux CI with zero-step detection and machine-derived SITREP",
+      "where": "tests/test_sitrep.py (12 tests: SitrepDerivationTest, SitrepJsonTest, CiWorkflowTest)"
     }
   ],
   "version": 1

@@ -8,6 +8,22 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 67 — Lap 6 `L6-03` S8 / Linux CI & Machine-Derived SITREP per §8 S8 & §13.0)
+- **Linux CI workflow (`.github/workflows/validate.yml`).** Added `ubuntu-latest`
+  workflow running `tools/state.py`, `tools/validate.py` (with `VERDICT: GREEN`
+  grep), and `python3 -m unittest discover -s tests`, plus a `Zero-step guard`
+  step asserting `steps.state/validator/tests.outcome == success` so a
+  zero-step runner run is a blocker, never a pass (§8 S8).
+- **Machine-derived SITREP (`tools/sitrep.py`, `tests/test_sitrep.py`).** Added
+  `tools/sitrep.py` deriving all 6 §13.1 lines from live files/git (pure parsers
+  + `state.snapshot()`, `UNKNOWN` for turn-local fields) with `--json` mode, and
+  `tests/test_sitrep.py` (+12 -> **773 tests OK**) proving derivation, JSON
+  parity, CI workflow LF/UTF-8, state/validate/unittest presence, zero-step
+  guard, and secret-scan cleanliness. Fixed HANDOFF head `d50f584` ->
+  `c127a2e` (V-108) and mechanically regenerated `validation/records.json`
+  (V-109); merged `PB-0144` & `G-118` (119 guards PASSING); logged turn 67
+  (`drift: 0`).
+
 ### Added (turn 66 — Lap 6 `L6-02` S8 / Playbook `STABLE` Lifecycle Compaction per §6.5 & §5.3)
 - **§6.5 `STABLE` lifecycle ops (`tools/playbook.py`, `tools/validate.py`).**
   Added fail-closed `STABILIZE` (supporting single `pid` or batch `pids`,

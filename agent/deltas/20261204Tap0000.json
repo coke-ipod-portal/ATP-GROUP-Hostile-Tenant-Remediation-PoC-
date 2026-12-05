@@ -1,0 +1,30 @@
+{
+  "turn": "T-67",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0144",
+        "sig": "s8_ci_machine_derived_sitrep_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S8"],
+        "severity": "HIGH",
+        "status": "ACTIVE",
+        "trigger": "SITREP fields are hand-typed or CI runs without a zero-step guard, letting a zero-step runner pass as GREEN",
+        "wrong_assumption": "tools/state.py alone satisfies §13.0, or a GitHub Actions workflow that lists validator steps is sufficient without an explicit zero-step guard",
+        "root_cause": "No tools/sitrep.py existed to machine-derive all 6 §13.1 lines (turn-local fields defaulting to UNKNOWN), and no .github/workflows/validate.yml ran state+validator+tests with VERDICT: GREEN and steps.*.outcome checks, so §8 S8 CI and §13.0 derivation were prose-only",
+        "correction": "Derive every SITREP field via tools/sitrep.py (pure parsers + state.snapshot(), UNKNOWN for turn-local fields) and run Linux CI (.github/workflows/validate.yml) with set -euo pipefail, VERDICT: GREEN grep, and a Zero-step guard asserting steps.state/validator/tests outcomes are success",
+        "oracle": "python3 tools/sitrep.py exits 0 with 6 lines and python3 -m unittest tests/test_sitrep.py exits 0 (12 tests: derivation, JSON, CI workflow LF/UTF-8, state/validate/unittest presence, zero-step guard, secret scan)",
+        "guard": "G-118: tests/test_sitrep.py",
+        "src": ["R-0001"],
+        "helpful": 0,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-04",
+        "last_used": "2026-12-04",
+        "supersedes": null
+      }
+    }
+  ]
+}
