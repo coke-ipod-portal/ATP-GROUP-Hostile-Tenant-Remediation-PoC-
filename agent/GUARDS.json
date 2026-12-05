@@ -909,6 +909,14 @@
       "status": "PASSING",
       "file": "tests/test_sitrep.py",
       "symbol": "ResearchRCycleLap6Test"
+    },
+    {
+      "id": "G-120",
+      "pid": "PB-0146",
+      "clause": "§11.4",
+      "status": "PASSING",
+      "file": "tests/test_sitrep.py",
+      "symbol": "RunbookLabParityTest"
     }
   ],
   "version": 1

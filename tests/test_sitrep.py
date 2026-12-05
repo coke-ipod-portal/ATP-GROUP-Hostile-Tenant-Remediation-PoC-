@@ -140,5 +140,18 @@ class ResearchRCycleLap6Test(unittest.TestCase):
                 self.assertEqual(r["expires_on"], "2027-01-04", r["id"])
 
 
+class RunbookLabParityTest(unittest.TestCase):
+    def test_runbook_lab_covers_t0_through_t11(self):
+        rb = (ROOT / "docs" / "RUNBOOK-LAB.md").read_text(encoding="utf-8")
+        for step in [f"### T{i} " for i in range(12)]:
+            self.assertIn(step, rb, f"Missing {step} in docs/RUNBOOK-LAB.md")
+
+    def test_runbook_lab_documents_whatif_and_rollback(self):
+        rb = (ROOT / "docs" / "RUNBOOK-LAB.md").read_text(encoding="utf-8")
+        self.assertIn("-WhatIf", rb)
+        self.assertIn("-Mode Audit", rb)
+        self.assertIn("Get-DnsClientNrptPolicy -Effective", rb)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -56,8 +56,8 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
     reversible vs irreversible `-WhatIf` split, and byte-identical multi-store
     newest-first disposable rollback symmetry verified in
     `tests/test_s7_rollback.py`, 8/8 mutation; Windows store writes gated).
-  - **S8**: Strong (`tools/validate.py` 55 checks; 775 tests OK; 120 guards all
-    PASSING; playbook `ACTIVE` 32 entries / 46.2 KB <= 64 KB cap with 112
+  - **S8**: Strong (`tools/validate.py` 55 checks; 777 tests OK; 121 guards all
+    PASSING; playbook `ACTIVE` 33 entries / 47.4 KB <= 64 KB cap with 112
     `STABLE` guarded entries; Linux CI `validate.yml` with zero-step guard +
     `tools/sitrep.py` machine-derived SITREP; `pwsh` and
     `tree-sitter-powershell` absent in sandbox).
@@ -162,6 +162,10 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
   truth is `python3 tools/state.py`).
 
+- turn 70 (2026-12-05Tac0000, ADOPT / S9): **drift 0** — all components zero
+  (`L7-01` Lab-Readiness & Runbook Parity: verified `docs/RUNBOOK-LAB.md`
+  T0–T11 against §11.4, added `RunbookLabParityTest` +2 -> 777, `PB-0146`,
+  `G-120` 121 guards PASSING, `records.json` regenerated)
 - turn 69 (2026-12-05Tab0000, ADOPT / S9): **drift 0** — all components zero
   (`L6-05` S9 Lap 6 Wrap & Lap 7 Rollover: synchronized `MAINTENANCE.md`,
   `HANDOFF.md`, `CHANGELOG.md`, `validation/records.json`; seeded Lap 7

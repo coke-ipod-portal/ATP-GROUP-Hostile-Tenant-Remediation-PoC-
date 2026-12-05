@@ -1,0 +1,30 @@
+{
+  "turn": "70",
+  "ops": [
+    {
+      "op": "ADD",
+      "entry": {
+        "pid": "PB-0146",
+        "sig": "s9_l7_01_runbook_lab_t0_t11_parity_v1",
+        "kind": "CONSTRAINT",
+        "scope": ["S9", "S8"],
+        "severity": "MED",
+        "status": "ACTIVE",
+        "trigger": "Verifying docs/RUNBOOK-LAB.md T0-T11 parity against §11.4 and §11.5",
+        "wrong_assumption": "Assuming docs/RUNBOOK-LAB.md remains aligned with §11.4 T0-T11 without an executable guard",
+        "root_cause": "Human-executed lab runbook steps T0-T11, -WhatIf, -Mode Audit, and Get-DnsClientNrptPolicy -Effective can drift from §11.4 if unguarded",
+        "correction": "Guard docs/RUNBOOK-LAB.md T0-T11 step presence and key checkpoints in RunbookLabParityTest (G-120)",
+        "oracle": "python3 -m unittest tests.test_sitrep.RunbookLabParityTest -v",
+        "guard": "tests/test_sitrep.py::RunbookLabParityTest",
+        "src": [],
+        "helpful": 1,
+        "harmful": 0,
+        "seen": 1,
+        "rrr": 0,
+        "created": "2026-12-05",
+        "last_used": "2026-12-05",
+        "supersedes": null
+      }
+    }
+  ]
+}

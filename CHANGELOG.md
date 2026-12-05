@@ -8,6 +8,13 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Added (turn 70 — Lap 7 `L7-01` Lab-Readiness & Runbook Parity per §11.4)
+- **Lab runbook parity guard (`tests/test_sitrep.py`, `docs/RUNBOOK-LAB.md`).**
+  Verified `docs/RUNBOOK-LAB.md` T0–T11 against §11.4 and added
+  `RunbookLabParityTest` (+2 -> **777 tests OK**), `PB-0146`, and `G-120`
+  (121 guards PASSING); logged turn 70 (`drift: 0`) and regenerated
+  `validation/records.json`.
+
 ### Added (turn 69 — Lap 6 `L6-05` S9 Lap 6 Wrap & Lap 7 Rollover per §8 S9)
 - **S9 Lap 6 wrap & Lap 7 rollover (`MAINTENANCE.md`, `HANDOFF.md`, `CHANGELOG.md`, `validation/records.json`).**
   Closed Lap 6 (`L6-01`..`L6-05`) with 775 tests OK, 120 guards PASSING, 32
