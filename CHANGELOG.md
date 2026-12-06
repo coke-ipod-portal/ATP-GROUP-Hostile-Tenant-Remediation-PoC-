@@ -8,6 +8,46 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Fixed & Recorded (turn 77 — Lap 8 `L8-02b` Baseline Restore + contract v3.1.0 freshness per §5.1 / §5.4 / PC-021)
+- **V-108 baseline restore (`HANDOFF.md`).** Regenerated the `last green` head
+  hint from live git state: `1d806e7` (turn-76 pre-commit head) does not resolve
+  in this depth-1 shallow sandbox clone, so V-108 reported "not an ancestor of
+  HEAD" and the validator was RED (51/2/2). Rewrote `HANDOFF.md` to name
+  `6c2d70b` (current HEAD, legitimate pre-commit lag of 1) and merged the §5.4
+  v3.1 shape (`as-of hints`, `base:`) with the V-108 line-leading keys. V-109's
+  `check_split` self-settled to the recorded `53/0/2` once V-107/V-108 passed;
+  `validation/records.json` unchanged. Final run: 55 checks, 53/0/2 GREEN +
+  816 tests OK; PoC digest unchanged
+  (`a0940381e55068de521f46aa416f44a6d46d44ec347342c0aefc143dc475139a`).
+- **Contract 3.1.0 freshness protocol (§5.1.2).** The pasted contract is
+  `3.1.0`; the repository copy (`STANDING-CONTRACT-v3.md`) is `3.0.0` (hash
+  `3ba5da65…`, matches `agent/CONTRACT.sha256`). Pasted newer → ran the turn
+  under the new text; the agent did **not** edit the contract copy. Human must
+  commit the new copy + recomputed hash (open question Q-6). Noted the v3.1
+  tool-name gaps (`tools/sitrep.sh`, `research.py`, `embed_data.py`,
+  `contract_hash.sh`, `signals.py` — repo implements `sitrep.py`, `state.py`,
+  `journal.py`, `validate.py`) and seeded `agent/BACKLOG.jsonl` (`BL-001`..`BL-003`).
+- **PC-021 unmerged prior work (read-only detection).** Two remote arena
+  branches are not ancestors of HEAD: `arena/430e3eba-atp-group-hostile-tenant-remed`
+  (`cb8dd0f`, PR #4 open) and `arena/803ced05-atp-group-hostile-tenant-remed`
+  (`32c3d88`, no PR). Ancestry is indeterminate in a depth-1 shallow clone, so
+  fail-closed treated as unmerged: human must merge or reconcile before the next
+  session (Q-5). Nothing merged or cherry-picked by the agent.
+- **MISMATCH lesson recorded (`PB-0154`, TRAP, `G-125`).** The whole-file
+  HANDOFF rewrite dropped the `L8-01` cursor-history token pinned by
+  `tests/test_state.py::Lap7WrapParityTest::test_handoff_names_lap8_and_l8_01_under_20_lines`;
+  the first post-rewrite run was RED (51/2/2, `V-095` suite failure). Token
+  restored (the guard was never weakened), lesson compiled as `PB-0154` whose
+  oracle is that same test; merged `agent/deltas/20261206T160000.json`
+  (`154` entries, `84` deltas).
+- **Cap-forced `STABILIZE` (`PB-0135`, `PB-0138`; `G-123`/`PB-0149` cap).** The
+  `PB-0154` ADD pushed the ACTIVE footprint to `42088` B over the 40 KB cap the
+  suite enforces. Stabilized the two largest Lap-5-cohort entries (guards
+  `G-109`/`G-112` keep running; >=3 lap-end green runs) via
+  `agent/deltas/20261206T170000.json` + BUMP `PB-0149`; ACTIVE footprint now
+  `38949` B (28 ACTIVE / 124 STABLE). The remainder of `PB-0132`–`PB-0140`
+  stays open for full `L8-03` evaluation (`BL-001`).
+
 ### Changed & Verified (turn 76 — Lap 8 `L8-02` Jan-04 R-Cycle Cohort Rotation & Watchlist per §4.3 / §7.4)
 - **Jan-04 30-day cohort rotation & Lap 8 §7.4 watchlist (`agent/RESEARCH.jsonl`, `docs/COMPANION-ACTIONS.md`).**
   Rotated all seven `2027-01-04` expiring claims past `2027-01-04` (`expires_on`
