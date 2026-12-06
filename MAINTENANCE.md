@@ -55,7 +55,7 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   **`L8-02` Jan-04 R-Cycle** (turn 76; rotated seven claims to `R-0087`–`R-0093`,
   documented Lap 8 watchlist, `Lap8RCycleCurrencyTest`, 816 tests) ·
   **`L8-01` Turn-75 §6.10 `PB-0144` Calibration** (turn 75; 811 tests).
-- open P1/P2: 0/2 · drift 0 (current turn reset; turn 82 closed at 0).
+- open P1/P2: 0/2 · drift 0 (current turn reset; turn 84 closed at 0).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
@@ -153,6 +153,7 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 (none)
 
 ## DRIFT
+- turn 84 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — GitHub connector unsupported; authenticated `gh` CLI opened PR #4 against `main`. Commit `140deeb` was pushed on the managed branch. Canonical validator before commit: 53 pass, 0 fail, 2 NOT RUN; 819 tests. GitHub checks were in progress when queried. No lab or Windows/VM/hardware/firmware/reboot/WinRE tests ran; all Review-52 findings remain open.
 - turn 83 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — connector `unsupported`, so no source/test implementation. The predicted Linux validator recheck exited 0: 53 pass, 0 fail, 2 NOT RUN, 819 tests. No Windows, VM, hardware, firmware, reboot, or lab tests ran; all Review-52 findings remain open.
 - turn 82 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — user deferred lab testing; the plan, maintenance note, and handoff now keep lab/VM/hardware/firmware/reboot domains `NOT RUN`. Connector `unsupported`, so no source/test work. Linux validator stayed GREEN (53/0/2, 819 tests).
 - turn 81 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — connector `unsupported`; static triage recorded for #1/#4/#42 only. Initial validator was RED (51/2/2) because stale HANDOFF `head: d3b183b` was not an ancestor of shallow HEAD `6c2d70b` (V-108; V-109 split mismatch followed); updating the handoff to observed HEAD restored GREEN 53/0/2 with 819 tests. No source/test/records changes made this turn; pre-existing dirty diffs were preserved. Windows PowerShell NOT RUN.

@@ -8,6 +8,9 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Research-only (turn 84 — PR #4 opened)
+- Published the S5 Audit plan-only guard and Review-52 acceptance tracker. All 52 findings remain open; #1/#34 snapshots, #4, and #42 are still outstanding. Linux validator: 53 pass, 0 fail, 2 NOT RUN; 819 tests. GitHub reported checks in progress when queried; Windows and lab evidence remain NOT RUN.
+
 ### Research-only (turn 83 — validation recheck)
 - GitHub connector lookup returned unsupported, so source/test implementation remained blocked by §3.1. The canonical Linux validator exited 0: 53 pass, 0 fail, 2 NOT RUN; 819 tests. Windows, VM, hardware, firmware, reboot, and WinRE behavior remain unverified; all Review-52 findings remain open.
 
