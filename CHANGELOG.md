@@ -8,6 +8,10 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Research-only (turn 85 — CI cause isolated, memory compacted)
+- Hosted CI on `arena/803ced05-…` (run `47664775506`) was observed **FAILURE** while local runs were GREEN. Cause reproduced in a detached-HEAD clone: `actions/checkout` with `ref: …head.sha || github.sha` leaves no current branch, `tools/sitrep.py` reports `UNKNOWN` and `tools/state.py` reports `''`, failing `test_sitrep_json_agrees_with_state_snapshot` and cascading into V-095/V-109 (51/2/2 RED). Not fixed this turn; queued as `L8-07` with its guard, because an unguarded HIGH playbook entry would itself be advisory debt.
+- Compacted memory to respect the §5 cap: rolled Lap 8 DRIFT turns 74–76 and 80–84 into `archive/MAINTENANCE-lap-8-turn74-76-drift-roll.md` and `archive/MAINTENANCE-lap-8-turn80-84-drift-roll.md` (`MAINTENANCE.md` 236 → 243 lines including the new CI block). No source, guard, or PoC change.
+
 ### Research-only (turn 85 — HANDOFF head/branch resync)
 - Repaired the red validator by syncing `HANDOFF.md` to live session state: `head:` `140deeb` → `cb8dd0f` and `branches:` `arena/430e3eba-…` → `arena/803ced05-…`, with the open-blocker line now stating that the current branch has no remote/PR yet. No source, test, records, or PoC change. Linux validator: 53 pass, 0 fail, 2 NOT RUN; 819 tests. No Windows, VM, hardware, firmware, reboot, or WinRE behavior was run; all 52 review findings remain open.
 

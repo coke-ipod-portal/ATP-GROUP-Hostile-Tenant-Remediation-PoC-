@@ -56,6 +56,11 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   documented Lap 8 watchlist, `Lap8RCycleCurrencyTest`, 816 tests) ·
   **`L8-01` Turn-75 §6.10 `PB-0144` Calibration** (turn 75; 811 tests).
 - open P1/P2: 0/2 · drift 0 (current turn reset; turn 85 closed at 0).
+- **CI truth (turn 85, OBSERVED):** hosted CI is **RED**, local GREEN. Run
+  `47664775506` failed the validator step; reproduced at detached HEAD: `branch
+  --show-current` is empty, `sitrep`→`UNKNOWN`, `state`→`''`, so
+  `test_sitrep_json_agrees_with_state_snapshot` fails and V-095/V-109 cascade.
+  Next `L8-07` (guard + entry land together). PR #4 is unrelated (`arena/430e3eba-…`).
 - **continuation bridge: `HANDOFF.md`** — read this file, then `HANDOFF.md`,
   then any failing guard.
 
@@ -79,7 +84,15 @@ JSONL files live here because JSONL cannot hold comments. Never hand-edit
   child-process test that mocks `Add-DnsClientNrptRule` for default Audit and
   explicit `-Phase S5` Audit. Linux suite: 819 tests OK, 1 Windows-only skip;
   PowerShell execution NOT RUN.
-- **L8-04 [NEXT · Review-52 #1/#34]**: Complete the Audit no-write regression with
+- **L8-07 [NEXT · P1 · S8 CI truth]**: Fix branch identity for detached-HEAD
+  checkouts in ONE place so `tools/state.py`, `tools/sitrep.py`, and
+  `tools/validate.py` agree on a documented sentinel, and make the CI checkout step
+  leave a named branch. Guard: `tests/test_state.py::DetachedHeadBranchIdentityTest`
+  over a fixture repo checked out detached (entry and guard land together; no
+  unguarded playbook row, so advisory debt stays 0). Oracle: a
+  detached-HEAD clone of the exact pushed SHA must reach the same check_split as a
+  named-branch run. Reproduced at `/tmp/cisim` (HEAD `83a2a41`, 51/2/2 RED).
+- **L8-04 [after L8-07 · Review-52 #1/#34]**: Complete the Audit no-write regression with
   before/after NRPT-rule and DNS-policy-key snapshots for default Audit and
   explicit S5 Audit. Preserve the existing writer mock; no live remediation.
 - **Earlier S5/S7 review (numbering distinct from Review-52)**: non-zero S5 failure
@@ -153,12 +166,19 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 (none)
 
 ## DRIFT
-- turn 85 (2026-12-06, RESEARCH-ONLY / S5): **drift 0** — connector `unsupported`; HANDOFF head/branch synced to live `cb8dd0f` / `arena/803ced05-…` (V-108 stale `140deeb` unresolvable in shallow clone; V-109 split followed). Validator GREEN 53/0/2, 819 tests. No source/test/records change; Windows/VM/hardware/firmware/reboot/WinRE NOT RUN; all Review-52 findings remain open.
-- turn 84 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — GitHub connector unsupported; authenticated `gh` CLI opened PR #4 against `main`. Commit `140deeb` was pushed on the managed branch. Canonical validator before commit: 53 pass, 0 fail, 2 NOT RUN; 819 tests. GitHub checks were in progress when queried. No lab or Windows/VM/hardware/firmware/reboot/WinRE tests ran; all Review-52 findings remain open.
-- turn 83 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — connector `unsupported`, so no source/test implementation. The predicted Linux validator recheck exited 0: 53 pass, 0 fail, 2 NOT RUN, 819 tests. No Windows, VM, hardware, firmware, reboot, or lab tests ran; all Review-52 findings remain open.
-- turn 82 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — user deferred lab testing; the plan, maintenance note, and handoff now keep lab/VM/hardware/firmware/reboot domains `NOT RUN`. Connector `unsupported`, so no source/test work. Linux validator stayed GREEN (53/0/2, 819 tests).
-- turn 81 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — connector `unsupported`; static triage recorded for #1/#4/#42 only. Initial validator was RED (51/2/2) because stale HANDOFF `head: d3b183b` was not an ancestor of shallow HEAD `6c2d70b` (V-108; V-109 split mismatch followed); updating the handoff to observed HEAD restored GREEN 53/0/2 with 819 tests. No source/test/records changes made this turn; pre-existing dirty diffs were preserved. Windows PowerShell NOT RUN.
-- turn 80 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — prediction matched; connector `unsupported`, so the turn added only the 52-row open/unverified acceptance plan and navigation/state notes. Post-edit validator 53/0/2 GREEN, 819 tests (1 Windows-only skip), plan structure 52/52, PoC digest unchanged. No source/test changes, remote check, commit, or push.
+- turn 85b (2026-12-06, RESEARCH-ONLY / S8, `seq 2`): **drift 0** — `seq 1` resynced
+  HANDOFF and validated GREEN 53/0/2 on a named branch. `seq 2`: hosted CI run `47664775506`
+  was **FAILURE**; `--log-failed` returned EOF, so it was reproduced at detached HEAD
+  `83a2a41` → validate exit 1, **51/2/2 RED**, V-095 (`test_sitrep_json_agrees_with_state_
+  snapshot`) + V-109 (`53 != 52`), because `sitrep` reports branch `UNKNOWN` and `state`
+  reports `''`. Same commit on a named branch is GREEN → detached-HEAD checkout is the sole
+  cause. No source change this turn; the fix needs its guard in the same turn (`L8-07`).
+- turn 85 (2026-12-06, RESEARCH-ONLY / S5, `seq 1`): **drift 0** — HANDOFF synced from live
+  git (`head: 140deeb` → `cb8dd0f`, branch → `arena/803ced05-…`); pre-edit RED was V-108
+  "named head is not an ancestor" (shallow clone) with V-109 cascading. 0 source/test deltas.
+- turn 85c (2026-12-06, VOID record, no drift): TURNLOG line 88 restates turn 85 after a
+  read-modify-write instead of an append; marked `VOID` in place because §5.2 forbids deleting
+  history. Authoritative rows are lines 87 and 89.
 - turn 79 (2026-12-05, RESEARCH-ONLY / S5): **drift 0** — prediction matched; read-only preflight exit 0, 819 tests OK (1 Windows-only skip), validator 53/0/2 GREEN, PoC digest unchanged. Repo SITREP reports ADOPT; the GitHub connector lookup was `unsupported`, so §3.1 required RESEARCH-ONLY. No source or test changes; no remote check or push.
 - turn 78 (2026-12-05, RESEARCH-ONLY / S5): **drift 3** — false_claims=1 for misattributing V-109’s temporary count mismatch to stale records; inspection showed the V-108 uppercase `HEAD` label caused V-109 to fail, while `validation/records.json` already held the correct 53/0/2 tally. After changing the label to `head:`, the validator was GREEN (53/0/2), including 819 tests (1 Windows-only skip). Repo SITREP showed ADOPT, but GitHub connector was `unsupported`, so §3.1 required RESEARCH-ONLY.
 - Ledger-derived, one line per TURNLOG entry (§6.9 totals as recorded; source of
@@ -172,20 +192,6 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   Windows PowerShell runtime NOT RUN; initial validator run exposed stale
   maintenance/record counts and handoff parity; synchronized state, handoff, and
   records, then validator passed 53/0/2 GREEN)
-- turn 76 (2026-12-05T090000, ADOPT / R): **drift 0** — all components zero
-  (`L8-02` Jan-04 R-Cycle Cohort Rotation & Watchlist: rotated all 7
-  `2027-01-04` claims `R-0076`/`R-0077`/`R-0079`/`R-0080`/`R-0082`/`R-0085`/
-  `R-0086` -> `L2` `R-0087`–`R-0093` (`2027-01-05`) within `5/5` budget, checked
-  firmware/UEFI & Windows servicing/Secure Boot watchlists, updated
-  `docs/COMPANION-ACTIONS.md` §16, fixed transitive supersession in
-  `unrotated_expiring_claims`, added `Lap8RCycleCurrencyTest` +5 -> 816 tests,
-  5/5 mutation; `PB-0153`, `G-127`)
-- turn 75 (2026-12-05T080000, ADOPT / S8): **drift 0** — all components zero
-  (`L8-01` Turn-75 §6.10 `PB-0144` Calibration: fixed `.github/workflows/ci.yml`
-  `set -euo pipefail` validate step-log masking bug, hardened
-  `tools/sitrep.py::evaluate_ci_gate` against `[ FAIL  ]`/`VERDICT: RED`/
-  duplicate `RESULT:`/arithmetic mismatches, added `Pb0144CalibrationTest`
-  +5 -> 811 tests, 5/5 mutation; bumped `PB-0144`, added `PB-0152`, `G-126`)
 - turn 74 (2026-12-05T070000, ADOPT / S9): **drift 0** — all components zero
   (S9 Lap 7 wrap & Lap 8 rollover: synced `README.md` with Lap 7 outcomes
   `GhostCode` `R-0086`/`KB5016061` `R-0083`/`AADSTS530036` `R-0084`/
@@ -200,7 +206,9 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
 `archive/MAINTENANCE-lap-4-turn54-58-drift-roll.md`,
 `archive/MAINTENANCE-lap-5-turn59-63-drift-roll.md`,
 `archive/MAINTENANCE-lap-6-turn64-69-drift-roll.md`, and
-`archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md`]
+`archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md`, and
+`archive/MAINTENANCE-lap-8-turn80-84-drift-roll.md`,
+`archive/MAINTENANCE-lap-8-turn74-76-drift-roll.md`]
 
 ## RESEARCH-SNAPSHOT
 - `agent/RESEARCH.jsonl`: **93 claims, 92 VALID, 1 EXPIRED** (`R-0004`, expired
@@ -234,3 +242,5 @@ Device Association requires physical hardware + TPM 2.0 (VMs unsupported, §11.6
   and rolled DRIFT logs (turns 64–69).
 - `archive/MAINTENANCE-lap-7-turn70-73-drift-roll.md` — Lap 7 wrap (`L7-01`..`L7-04`)
   and rolled DRIFT logs (turns 70–73).
+- `archive/MAINTENANCE-lap-8-turn74-76-drift-roll.md` & `…-turn80-84-drift-roll.md`
+  — rolled Lap 8 DRIFT logs (turns 74–76, 80–84), rolled on turn 85 for the §5 cap.

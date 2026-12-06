@@ -1,7 +1,7 @@
-cursor: S5/Lap 8 | L8-01 calibration, L8-02 R-cycle, L8-03 Audit safety | contract: 3.0.0 | branches: arena/803ced05-atp-group-hostile-tenant-remed
-last green: turn 85 python3 tools/validate.py → 819 tests; validator 53/0/2 GREEN | head: cb8dd0f
-next action (single, after §3.1 permits source work): Add before/after NRPT and DNS-policy snapshots to tests/test_audit_safety.py for default Audit and explicit S5 Audit; preserve the existing writer mock.
+cursor: S5/Lap 8 | L8-01 calibration, L8-02 R-cycle, L8-03 Audit safety, L8-07 CI truth NEXT | contract: 3.0.0 | branches: arena/803ced05-atp-group-hostile-tenant-remed
+last green: turn 85 python3 tools/validate.py → 819 tests; 53/0/2 GREEN on a NAMED branch; head: cb8dd0f
+next action (single): Fix detached-HEAD branch identity in ONE place (tools/state.py + tools/sitrep.py + tools/validate.py agree on a documented sentinel) and add tests/test_state.py::DetachedHeadBranchIdentityTest over a fixture repo checked out detached — the playbook entry and the guard must land in the SAME turn or advisory debt breaks the suite.
 start command: python3 tools/sitrep.py && python3 tools/state.py && python3 tools/validate.py
-trap: Lab testing is deferred; mocked/Linux results do not prove Windows, VM, firmware, hardware, reboot, or WinRE behavior.
-do not: Run lab/physical-host tests or live remediation; do not claim all 52 findings are fixed.
-open blocker: GitHub connector lookup returned unsupported; current branch arena/803ced05-atp-group-hostile-tenant-remed has no remote/PR yet (PR #4 is on prior branch arena/430e3eba-…). Source/test implementation remains RESEARCH-ONLY until mode permits.
+trap: Local GREEN does not prove hosted GREEN. actions/checkout uses `ref: github.event.pull_request.head.sha || github.sha`, so the runner sits on a DETACHED HEAD where `git branch --show-current` is empty; sitrep says UNKNOWN, state says '', and CI goes RED while every local run stays GREEN. Reproduce with `git clone && git checkout <sha>` in /tmp before editing.
+do not: Run lab/physical-host tests or live remediation; do not claim all 52 findings are fixed; do not report a hosted CI conclusion you did not read this turn.
+open blocker: GitHub connector lookup returned unsupported, so source/test work stays RESEARCH-ONLY by §3.1. PR #4 belongs to the prior branch arena/430e3eba-… and is not this branch's PR.
