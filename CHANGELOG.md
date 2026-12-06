@@ -8,6 +8,24 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Research-only (turn 83 — validation recheck)
+- GitHub connector lookup returned unsupported, so source/test implementation remained blocked by §3.1. The canonical Linux validator exited 0: 53 pass, 0 fail, 2 NOT RUN; 819 tests. Windows, VM, hardware, firmware, reboot, and WinRE behavior remain unverified; all Review-52 findings remain open.
+
+### Research-only (turn 81 — Review-52 priority triage)
+- Static inspection recorded for #1/#4/#42 in `docs/REVIEW-52-REMEDIATION-PLAN.md`: the current worktree has an Audit plan-only latch and writer-order guard but lacks before/after NRPT/DNS-policy snapshots; S1 push-task lookup uses a non-recursive root and compares a task name with an enrollment GUID; no `LibraryOnly` path is present. All three remain open pending guards/implementation and Windows validation. GitHub connector lookup was unsupported, so no source/test edits were made.
+
+### Documentation (turn 80 — Review-52 acceptance plan)
+- Added `docs/REVIEW-52-REMEDIATION-PLAN.md` with all 52 supplied findings as open acceptance targets and proposed guards/oracles. Claims remain unverified; no source or test fixes are claimed. The GitHub connector was unsupported, so contract §3.1 limited the turn to research/planning.
+
+### Changed & Hardened (turn 77 — S5 Audit fail-closed boundary)
+- **Audit no longer reaches the S5 NRPT writer.** The invocation latches Audit,
+  `-WhatIf`, and `-PlanOnly` into the plan-only gate before any phase dispatch;
+  S5 emits its plan and returns before `Add-DnsClientNrptRule`. Added
+  `tests/test_audit_safety.py` with two source guards and a Windows-only child
+  process test that mocks the NRPT read/write cmdlets for default Audit and
+  explicit `-Phase S5` Audit. Linux: 819 tests OK, one Windows test skipped;
+  Windows PowerShell execution remains NOT RUN.
+
 ### Changed & Verified (turn 76 — Lap 8 `L8-02` Jan-04 R-Cycle Cohort Rotation & Watchlist per §4.3 / §7.4)
 - **Jan-04 30-day cohort rotation & Lap 8 §7.4 watchlist (`agent/RESEARCH.jsonl`, `docs/COMPANION-ACTIONS.md`).**
   Rotated all seven `2027-01-04` expiring claims past `2027-01-04` (`expires_on`
