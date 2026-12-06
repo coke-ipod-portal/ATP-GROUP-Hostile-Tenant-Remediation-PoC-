@@ -1,0 +1,10 @@
+{
+  "turn": "T-85",
+  "ops": [
+    {
+      "op": "BUMP",
+      "pid": "PB-0123",
+      "field": "helpful"
+    }
+  ]
+}

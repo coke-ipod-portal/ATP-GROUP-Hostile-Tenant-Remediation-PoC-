@@ -8,6 +8,9 @@ This project does not yet follow semantic versioning; the PoC version is pinned 
 
 ## [Unreleased]
 
+### Research-only (turn 85 — HANDOFF head/branch resync)
+- Repaired the red validator by syncing `HANDOFF.md` to live session state: `head:` `140deeb` → `cb8dd0f` and `branches:` `arena/430e3eba-…` → `arena/803ced05-…`, with the open-blocker line now stating that the current branch has no remote/PR yet. No source, test, records, or PoC change. Linux validator: 53 pass, 0 fail, 2 NOT RUN; 819 tests. No Windows, VM, hardware, firmware, reboot, or WinRE behavior was run; all 52 review findings remain open.
+
 ### Research-only (turn 84 — PR #4 opened)
 - Published the S5 Audit plan-only guard and Review-52 acceptance tracker. All 52 findings remain open; #1/#34 snapshots, #4, and #42 are still outstanding. Linux validator: 53 pass, 0 fail, 2 NOT RUN; 819 tests. GitHub reported checks in progress when queried; Windows and lab evidence remain NOT RUN.
 
