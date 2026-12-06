@@ -16,6 +16,7 @@ pasted verbatim into every Arena Agent Mode turn.
   `agent/*`, `validation/records.json`.
 - **Next turn's starting point:** `HANDOFF.md` — a 20-line briefing written for a
   model that has never seen the conversation.
+- **Review intake:** [`docs/REVIEW-52-REMEDIATION-PLAN.md`](docs/REVIEW-52-REMEDIATION-PLAN.md) — 52 open, unverified acceptance targets; fixes are not claimed.
 
 Paste the contract, keep the GitHub connector on, and the agent locates itself,
 takes exactly one verified step, and leaves the repository resumable. Nothing else

@@ -117,9 +117,11 @@ Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
 # Script-scope handles so Invoke-Phase can see the invocation settings without
-# threading them through every call. Set once, after the param block is bound.
+# threading them through every call. Audit must be read-only even when a phase is
+# marked Mutating; route its S5 body through the detailed plan-only exit before
+# any NRPT write. WhatIf is latched too, so phase bodies cannot miss the preference.
 $script:BlockRulePath      = $BlockRulePath
-$script:PlanOnlyActive     = [bool]$PlanOnly
+$script:PlanOnlyActive     = [bool]($PlanOnly -or $WhatIfPreference -or $Mode -eq 'Audit')
 
 # ------------------------------------------------ S1-A1: enrollment inventory ---
 # S1-A1 is READ-ONLY. It enumerates classic MDM enrollment records and reports
@@ -9074,8 +9076,8 @@ function Invoke-Phase {
                 Write-Output ("  plan {0} -> {1} = {2}  (rollback: {3})" -f $step.Id, $step.Target, $step.DesiredValue, $step.Rollback)
             }
 
-            # -WhatIf / PlanOnly: enumerate and stop. No write, no journal entry
-            # claiming a mutation. G-006 applies to this phase like any other.
+            # -WhatIf / PlanOnly / Audit: enumerate and stop. No write, no journal
+            # entry claiming a mutation. The Audit latch is set before dispatch.
             if ($WhatIfPreference -or $script:PlanOnlyActive) {
                 foreach ($p in $plan) {
                     Write-Output ("  would {0,-9} {1}  ({2})" -f $p.Action, $p.Namespace, $p.Name)
