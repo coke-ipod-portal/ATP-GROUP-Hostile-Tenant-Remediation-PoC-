@@ -173,6 +173,8 @@ PC-001 … PC-020 as seeded by contract §14. Additions:
   snapshot`) + V-109 (`53 != 52`), because `sitrep` reports branch `UNKNOWN` and `state`
   reports `''`. Same commit on a named branch is GREEN → detached-HEAD checkout is the sole
   cause. No source change this turn; the fix needs its guard in the same turn (`L8-07`).
+  CI runs `47665421478` (`2053f0a`) and `47665499663` (`c955108`) also FAILED, so the
+  branch stayed RED after the commits: the memory/doc turn did not repair CI.
 - turn 85 (2026-12-06, RESEARCH-ONLY / S5, `seq 1`): **drift 0** — HANDOFF synced from live
   git (`head: 140deeb` → `cb8dd0f`, branch → `arena/803ced05-…`); pre-edit RED was V-108
   "named head is not an ancestor" (shallow clone) with V-109 cascading. 0 source/test deltas.
